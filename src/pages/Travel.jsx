@@ -20,6 +20,7 @@ import WakeUpModal from "@/components/travel/WakeUpModal";
 import RealLocationModal from "@/components/travel/RealLocationModal";
 import EnvironmentSelectorModal, { getLocationEnvironments, isEnvironmentAccessibleNow } from "@/components/location/EnvironmentSelectorModal";
 import GatheringRoomCard from "@/components/travel/GatheringRoomCard";
+import WorldDestinationCard from "@/components/travel/WorldDestinationCard";
 import { getCharacterTravelAvailability, isCharacterHome } from "@/lib/travelAvailability";
 import { isLocationActiveNow, isCharacterAtWork } from "@/lib/workScheduleUtils";
 import { isCharacterAsleep } from "@/lib/sleepUtils";
@@ -857,14 +858,20 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
               <p className="text-xs font-medium text-primary uppercase tracking-wider">Worlds</p>
               <span className="text-[10px] text-muted-foreground">{travelWorlds.length}</span>
             </div>
-            <TravelLocationGrid
-              locations={travelWorlds}
-              selectedLocation={selectedLocation}
-              onSelect={handleSelectDestination}
-              characters={mapCharacters}
-              presenceEntities={allPresenceEntities}
-              sharedOccupancy={gatewayOccupancy}
-            />
+            {/* Wide rectangular cards, each showing its World Cover Image — the same
+                picture the Places page shows, fixed until the admin changes it. */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {travelWorlds.map((world) => (
+                <WorldDestinationCard
+                  key={world.id}
+                  world={world}
+                  isSelected={selectedLocation?.id === world.id}
+                  onSelect={handleSelectDestination}
+                  presenceEntities={allPresenceEntities}
+                  sharedOccupancy={gatewayOccupancy}
+                />
+              ))}
+            </div>
           </div>
         )}
 
