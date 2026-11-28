@@ -50,6 +50,30 @@ function buildCanonicalFamilyKey(char) {
   return `${type}::name::${normName}`;
 }
 
+// A group shows at most this many cards before it scrolls inside itself. It is a
+// maximum, never a minimum: a group with two characters occupies two cards' height.
+const MAX_VISIBLE_CARDS = 5;
+
+/**
+ * ScrollableGroup — one existing character group with its own vertical scrolling.
+ *
+ * The list only becomes a scroll area when it holds more than MAX_VISIBLE_CARDS, so
+ * short groups keep their natural height and the page below stays close by. The scroll
+ * area is not a trap: reaching its end keeps passing the gesture on to the page.
+ */
+function ScrollableGroup({ label, items, renderCard, spacingClass = "pt-2" }) {
+  if (items.length === 0) return null;
+  const scrolls = items.length > MAX_VISIBLE_CARDS;
+  return (
+    <>
+      <p className={`text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 ${spacingClass}`}>{label}</p>
+      <div className={`space-y-2 ${scrolls ? "max-h-[23rem] overflow-y-auto pr-0.5" : ""}`}>
+        {items.map(renderCard)}
+      </div>
+    </>
+  );
+}
+
 export default function TravelCharacterSelector({ characters, currentUser, displayName, selectedIds, locationMap, onToggle, presenceEntities = [], userSelected = true, onToggleUser }) {
   const avatarUrl = currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null;
 
@@ -249,29 +273,14 @@ export default function TravelCharacterSelector({ characters, currentUser, displ
         </div>
       </button>
 
-      {/* Active created characters */}
-      {activeCreatedChars.length > 0 && (
-        <>
-          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 pt-1">Characters</p>
-          {activeCreatedChars.map(renderCharCard)}
-        </>
-      )}
+      {/* Active created characters — its own scroll area */}
+      <ScrollableGroup label="Characters" items={activeCreatedChars} renderCard={renderCharCard} spacingClass="pt-1" />
 
-      {/* NPC Fictitious — shown only if they exist */}
-      {npcFictitiousChars.length > 0 && (
-        <>
-          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 pt-2">NPCs</p>
-          {npcFictitiousChars.map(renderCharCard)}
-        </>
-      )}
+      {/* NPC Fictitious — shown only if they exist, its own scroll area */}
+      <ScrollableGroup label="NPCs" items={npcFictitiousChars} renderCard={renderCharCard} />
 
-      {/* NPC Family Members — shown only if they exist */}
-      {npcFamilyChars.length > 0 && (
-        <>
-          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1 pt-2">Family</p>
-          {npcFamilyChars.map(renderCharCard)}
-        </>
-      )}
+      {/* NPC Family Members — shown only if they exist, its own scroll area */}
+      <ScrollableGroup label="Family" items={npcFamilyChars} renderCard={renderCharCard} />
 
       {activeCreatedChars.length === 0 && npcFictitiousChars.length === 0 && npcFamilyChars.length === 0 && (
         <p className="text-xs text-muted-foreground text-center py-4">No characters available</p>

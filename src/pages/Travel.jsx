@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
 import TravelLocationGrid from "@/components/travel/TravelLocationGrid";
 import TravelCharacterSelector from "@/components/travel/TravelCharacterSelector";
+import { sortWorldsByName, withoutWorlds } from "@/lib/worlds";
 import CharacterAvailabilityPopup from "@/components/travel/CharacterAvailabilityPopup";
 import BusyCharacterPopup from "@/components/travel/BusyCharacterPopup";
 import WakeUpModal from "@/components/travel/WakeUpModal";
@@ -702,13 +703,30 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     return null;
   };
 
-  const sortedLocations = [...locationsData]
+  // A World is an expansive environment, so it is offered as its own destination
+  // section rather than mixed in with the ordinary places.
+  const travelWorlds = sortWorldsByName(locationsData);
+
+  const sortedLocations = withoutWorlds([...locationsData])
     .sort((a, b) => {
       const aHasImages = (a.zones || []).some(z => z.image_urls?.length > 0);
       const bHasImages = (b.zones || []).some(z => z.image_urls?.length > 0);
       if (aHasImages !== bHasImages) return bHasImages ? 1 : -1;
       return (a.name || "").localeCompare(b.name || "");
     });
+
+  // Choosing a destination is the same for an ordinary place and a World: a property
+  // with environments asks which one first, everything else is selected directly.
+  const handleSelectDestination = (loc) => {
+    const envs = getLocationEnvironments(loc);
+    if (envs.length > 0) {
+      setPendingEnvironmentLocation(loc);
+      setSelectedEnvironment(null);
+      setShowEnvironmentModal(true);
+    } else {
+      setSelectedLocation(loc);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background pt-16 pb-28">
@@ -831,6 +849,25 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
           </div>
         )}
 
+        {/* Worlds — each expansive environment is a destination of its own */}
+        {travelWorlds.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-primary" />
+              <p className="text-xs font-medium text-primary uppercase tracking-wider">Worlds</p>
+              <span className="text-[10px] text-muted-foreground">{travelWorlds.length}</span>
+            </div>
+            <TravelLocationGrid
+              locations={travelWorlds}
+              selectedLocation={selectedLocation}
+              onSelect={handleSelectDestination}
+              characters={mapCharacters}
+              presenceEntities={allPresenceEntities}
+              sharedOccupancy={gatewayOccupancy}
+            />
+          </div>
+        )}
+
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Search or select location:</p>
           <input
@@ -854,16 +891,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
           <TravelLocationGrid
             locations={sortedLocations}
             selectedLocation={selectedLocation}
-            onSelect={(loc) => {
-              const envs = getLocationEnvironments(loc);
-              if (envs.length > 0) {
-                setPendingEnvironmentLocation(loc);
-                setSelectedEnvironment(null);
-                setShowEnvironmentModal(true);
-              } else {
-                setSelectedLocation(loc);
-              }
-            }}
+            onSelect={handleSelectDestination}
             characters={mapCharacters}
             presenceEntities={allPresenceEntities}
             sharedOccupancy={gatewayOccupancy}
