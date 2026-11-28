@@ -24,6 +24,7 @@ import LocationMatchSuggestion from "@/components/approvals/LocationMatchSuggest
 import LocationDetailPanel from "@/components/location/LocationDetailPanel";
 import SavedPlaces from "@/components/location/SavedPlaces";
 import WorldsSection from "@/components/location/WorldsSection";
+import WorldCoverImageField from "@/components/location/WorldCoverImageField";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
 import ZonesSection from "@/components/location/ZonesSection";
 import JailInmatePanel from "@/components/location/JailInmatePanel";
@@ -571,6 +572,9 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     description: editingLocation?.description || "",
     keywords: editingLocation?.keywords?.join(", ") || "",
     zones: editingLocation?.zones || [],
+    // The World's own cover image — a single picture of the whole environment. It lives
+    // on the record itself, never in a zone's image list.
+    images: editingLocation?.images || [],
     resident_character_ids: editingLocation?.resident_character_ids || [],
     resident_family_members: editingLocation?.resident_family_members || [],
     resident_housing_context: editingLocation?.resident_housing_context || {},
@@ -987,12 +991,20 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           A World has one top-level designation. The venue classifications it contains are
           not competing designations at the top: they are the categories added inside it. */}
       {isWorldMode ? (
-        <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5">
-          <p className="text-sm font-semibold text-foreground">🌍 World</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            An expansive environment — a city, a district, a campus. Add the categories it contains below;
-            each keeps its own zones, reference images and existing functionality.
-          </p>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5">
+            <p className="text-sm font-semibold text-foreground">🌍 World</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              An expansive environment — a city, a district, a campus. Add the categories it contains below;
+              each keeps its own zones, reference images and existing functionality.
+            </p>
+          </div>
+          {/* The World's own cover image, directly under the designation and above Add Category. */}
+          <WorldCoverImageField
+            value={form.images?.[0] || ""}
+            onChange={(url) => update("images", url ? [url] : [])}
+            readOnly={currentUser?.role !== "admin"}
+          />
         </div>
       ) : (
         <div>

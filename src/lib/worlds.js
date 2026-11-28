@@ -30,7 +30,11 @@ export function withoutWorlds(locations = []) {
   return (locations || []).filter((location) => !isWorldLocation(location));
 }
 
-/** The World's own cover image — separate from the images belonging to its zones. */
+/**
+ * The World's own cover image — separate from the images belonging to its zones.
+ * It is only ever the picture the admin assigned as the cover; an existing zone image
+ * is never promoted to it.
+ */
 export function worldCoverImage(location) {
-  return location?.image_urls?.[0] || null;
+  return location?.images?.[0] || null;
 }
