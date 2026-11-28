@@ -98,7 +98,7 @@ export default function GroupedCharacterSelector({
             <div className="space-y-0.5">
               {availLabel && <p className={`text-xs font-medium ${availColor}`}>{availLabel}</p>}
               {avail.allJobs?.map((job, i) => (
-                <p key={i} className="text-[10px] text-muted-foreground truncate">
+                <p key={i} className="text-[10px] text-muted-foreground leading-snug break-words">
                   📍 {job.name}{job.title ? ` · ${job.title}` : ''}{job.shift ? ` · ${job.shift}` : ''}
                 </p>
               ))}
@@ -106,7 +106,7 @@ export default function GroupedCharacterSelector({
                   schedules so an employee is never scheduled over a class. One line per
                   set of class hours: days sharing the same hours stay on one line. */}
               {avail.allEducation?.map((edu, i) => (
-                <p key={`edu-${i}`} className="text-[10px] text-muted-foreground truncate">
+                <p key={`edu-${i}`} className="text-[10px] text-muted-foreground leading-snug break-words">
                   🎓 {edu.school}{edu.program ? ` · ${edu.program}` : ''} · {edu.schedule}
                 </p>
               ))}
