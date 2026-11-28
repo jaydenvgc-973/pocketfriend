@@ -40,6 +40,8 @@ import LocationHousingCostFields from "@/components/location/LocationHousingCost
 import { hasOnSiteResidence } from "@/lib/onsiteResidence";
 import { isRecoveryYard, isLockedRecoveryYardZone, lockedRecoveryYardZoneNames, withLockedRecoveryYardZones } from "@/lib/recoveryYardZones";
 import { isSharedResidencyLocation } from "@/lib/sharedResidency";
+import { isWorldLocation, sortWorldsByName, withoutWorlds, worldCoverImage, WORLD_VENUE_TYPE } from "@/lib/worlds";
+import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
 import { describeCharacterResidence } from "@/lib/residenceDisplay";
 import { getVenuePositions } from "@/lib/venuePositions";
 import PositionInput from "@/components/location/PositionInput";
@@ -74,8 +76,12 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
   const isSharedResidency = isSharedResidencyLocation(location);
   const canManageResidency = isSharedResidency && !canEdit && !!onManageResidency;
   // The administrator-shared residence keeps its established purple. Every other
-  // location shared across accounts is marked in yellow.
-  const isOtherShared = isShared && !isSharedResidency;
+  // location shared across accounts is marked by the account that owns it: the admin's
+  // shared places are green, a regular account's stay yellow. The colour follows the
+  // record's own ownership, never the account currently looking at it.
+  const isWorld = isWorldLocation(location);
+  const isAdminShared = isShared && !isSharedResidency && location.created_by_role === 'admin';
+  const isOtherShared = isShared && !isSharedResidency && !isAdminShared;
   const [expanded, setExpanded] = useState(false);
 
   const handleUniformSave = async (updatedLocation) => {
@@ -100,18 +106,26 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
       className={`border rounded-2xl overflow-hidden transition-colors bg-card ${
         isSharedResidency
           ? "border-purple-500/40 bg-gradient-to-br from-purple-950/50 to-card"
-          : isOtherShared
-            ? "border-amber-500/40 bg-gradient-to-br from-amber-950/30 to-card"
-            : "border-border"
+          : isAdminShared
+            ? "border-emerald-500/40 bg-gradient-to-br from-emerald-950/30 to-card"
+            : isOtherShared
+              ? "border-amber-500/40 bg-gradient-to-br from-amber-950/30 to-card"
+              : isWorld
+                ? "border-primary/40 bg-gradient-to-br from-primary/10 to-card"
+                : "border-border"
       }`}
     >
       <div className="flex items-center gap-3 p-4">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-lg ${
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-lg overflow-hidden ${
           isSharedResidency
             ? "bg-purple-500/20 ring-1 ring-purple-400/30"
-            : isOtherShared ? "bg-amber-500/15 ring-1 ring-amber-400/30" : "bg-primary/10"
+            : isAdminShared
+              ? "bg-emerald-500/15 ring-1 ring-emerald-400/30"
+              : isOtherShared ? "bg-amber-500/15 ring-1 ring-amber-400/30" : isWorld ? "bg-primary/15 ring-1 ring-primary/30" : "bg-primary/10"
         }`}>
-          {catDef.emoji}
+          {isWorld && worldCoverImage(location) ? (
+            <img src={worldCoverImage(location)} alt={location.name} className="w-full h-full object-cover" />
+          ) : isWorld ? "🌍" : catDef.emoji}
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground truncate">{location.name}</p>
@@ -224,7 +238,10 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
           {isSharedResidency ? (
             <span className="text-[9px] text-purple-200 bg-purple-500/25 px-1.5 py-0.5 rounded-full font-medium whitespace-nowrap">🏛 Shared Residence</span>
           ) : isShared && (
-            <span className="text-[9px] text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded-full font-medium">🔗 Shared</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${isAdminShared ? "text-emerald-400/80 bg-emerald-400/10" : "text-amber-400/80 bg-amber-400/10"}`}>🔗 Shared</span>
+          )}
+          {isWorld && (
+            <span className="text-[9px] text-primary bg-primary/10 px-1.5 py-0.5 rounded-full font-medium whitespace-nowrap">🌍 World</span>
           )}
           {canManageResidency && (
             <button
@@ -431,7 +448,7 @@ function getWorkerAvailabilityV2(character, allLocations, currentLocationId = nu
   };
 }
 
-function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplicate, isWorkerTooYoung, getNPCAge, allLocations = [], currentUser = {}, userSettings = null, sharedOccupancy = null }) {
+function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplicate, isWorkerTooYoung, getNPCAge, allLocations = [], currentUser = {}, userSettings = null, sharedOccupancy = null, worldMode = false }) {
   const queryClient = useQueryClient();
   // Active characters via RLS
   // LEGACY COMPATIBILITY: Do NOT filter by character_type here.
@@ -546,7 +563,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     // This is read compatibility only — it never drives a write of location_type.
     is_shared: editingLocation?.scope === "shared" || false,
     character_id: editingLocation?.character_id || "",
-    category: editingLocation?.category || "home",
+    // A World is built on the Generic designation: its categories are added inside it.
+    category: worldMode ? "generic" : (editingLocation?.category || "home"),
     subtype: Array.isArray(editingLocation?.subtype) ? editingLocation.subtype : (editingLocation?.subtype ? [editingLocation.subtype] : []),
     features: editingLocation?.features || [],
     description: editingLocation?.description || "",
@@ -594,6 +612,33 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
   });
   const worldName = userSettings?.fictional_world_name || currentUser?.full_name || "You";
   const userAvatarUrl = currentUser?.selected_avatar_url || currentUser?.user_avatar_url || currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null;
+
+  // A World is edited with this same editor — its designation comes from the record, or
+  // from the Worlds section the admin opened it from.
+  const isWorldMode = worldMode || isWorldLocation(editingLocation);
+
+  // People already assigned to this place whose own character record belongs to another
+  // account. The place's existing assignments are the authorization, so a shared location
+  // keeps the real name and avatar of every employee and resident it already lists.
+  const unresolvedAssignedIds = React.useMemo(() => {
+    const known = new Set(allCharacters.map(c => c.id));
+    const ids = new Set();
+    [...(form.worker_character_ids || []), ...(form.resident_character_ids || [])].forEach(id => {
+      if (id && id !== currentUser?.id && !known.has(id)) ids.add(id);
+    });
+    return [...ids];
+  }, [form.worker_character_ids, form.resident_character_ids, allCharacters, currentUser?.id]);
+
+  const crossAccountPeople = useLocationPeopleIdentities({
+    locationId: editingLocation?.id,
+    ids: unresolvedAssignedIds,
+  });
+
+  const peopleNameById = React.useMemo(() => {
+    const map = { ...characterNameById };
+    Object.values(crossAccountPeople).forEach(p => { if (p?.id && p?.name) map[p.id] = p.name; });
+    return map;
+  }, [characterNameById, crossAccountPeople]);
   // Administrator-set capacity for the shared residence (Gateway House only)
   const { data: sharedResidencyConfig = null } = useQuery({
     queryKey: ['sharedResidency', editingLocation?.id],
@@ -840,7 +885,11 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     onSave({
       ...formRest,
       ...(shouldWriteLocationType ? { location_type: effectiveType } : {}),
-      venue_types: source.venue_types || [],
+      // The World designation lives on the record's own venue types, so it travels with
+      // the place for every account that can reach it — no separate World record.
+      venue_types: isWorldMode
+        ? [...new Set([...(source.venue_types || []), WORLD_VENUE_TYPE])]
+        : (source.venue_types || []),
       // An Unhoused Living Space is always outdoors, whichever category it was created
       // under. A property that also holds conventional residences keeps exactly the setting
       // the user chose: its apartments and its outdoor living spaces each carry their own.
@@ -869,7 +918,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       exit={{ opacity: 0, y: 20 }}
       className="bg-card border border-border rounded-2xl p-5 space-y-5"
     >
-      <h3 className="text-sm font-semibold text-foreground">{editingLocation ? "Edit Location" : "Add Location"}</h3>
+      <h3 className="text-sm font-semibold text-foreground">{editingLocation ? "Edit Location" : isWorldMode ? "Add World" : "Add Location"}</h3>
 
       <Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Jayden's Apartment, Downtown Gym" className="h-11 rounded-xl" />
 
@@ -933,28 +982,43 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         </div>
       )}
 
-      <div>
-        <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">Category</label>
-        <div className="grid grid-cols-3 gap-2">
-          {CATEGORIES.map(cat => (
-            <button key={cat.value} onClick={() => update("category", cat.value)}
-              className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs transition-colors ${form.category === cat.value ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border text-muted-foreground hover:border-primary/40"}`}>
-              <span className="text-base">{cat.emoji}</span>
-              <span>{cat.label}</span>
-            </button>
-          ))}
+      {/* ── WORLD ──
+          A World has one top-level designation. The venue classifications it contains are
+          not competing designations at the top: they are the categories added inside it. */}
+      {isWorldMode ? (
+        <div className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5">
+          <p className="text-sm font-semibold text-foreground">🌍 World</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            An expansive environment — a city, a district, a campus. Add the categories it contains below;
+            each keeps its own zones, reference images and existing functionality.
+          </p>
         </div>
-      </div>
+      ) : (
+        <div>
+          <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">Category</label>
+          <div className="grid grid-cols-3 gap-2">
+            {CATEGORIES.map(cat => (
+              <button key={cat.value} onClick={() => update("category", cat.value)}
+                className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs transition-colors ${form.category === cat.value ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border text-muted-foreground hover:border-primary/40"}`}>
+                <span className="text-base">{cat.emoji}</span>
+                <span>{cat.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ── GENERIC PARENT ──
           What the parent itself is, and which kinds of child places it may contain.
           Neither one turns the parent into one of those places. */}
       {form.category === 'generic' && (
         <>
-          <ParentLocationTypeSelector
-            value={form.parent_location_type}
-            onChange={(value) => update("parent_location_type", value)}
-          />
+          {!isWorldMode && (
+            <ParentLocationTypeSelector
+              value={form.parent_location_type}
+              onChange={(value) => update("parent_location_type", value)}
+            />
+          )}
           <AdditionalCategoriesSelector
             value={form.additional_categories || []}
             onChange={(value) => update("additional_categories", value)}
@@ -1137,7 +1201,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
                     const resChar = isUser ? null : (allCharacters.find(c => c.id === resId) || characters.find(c => c.id === resId));
                     const displayName = isUser
                       ? (currentUser?.full_name || "You")
-                      : (resChar?.name || characterNameById[resId] || "Unknown resident");
+                      : (resChar?.name || crossAccountPeople[resId]?.name || peopleNameById[resId] || "Unknown resident");
                     const housingContext = (form.resident_housing_context || {})[resId];
                     return (
                       <div key={idx} className="space-y-2 p-3 rounded-lg bg-secondary/50 border border-border">
@@ -1427,10 +1491,10 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
             <div className="space-y-2 max-h-48 overflow-y-auto rounded-xl border border-border bg-card p-2">
               {form.worker_character_ids.map((workerId, idx) => {
                 const isUserWorker = workerId === currentUser?.id;
-                const worker = isUserWorker ? null : allCharacters.find(c => c.id === workerId);
+                const worker = isUserWorker ? null : (allCharacters.find(c => c.id === workerId) || crossAccountPeople[workerId] || null);
                 const workerName = isUserWorker
                   ? worldName
-                  : (worker?.name || characterNameById[workerId] || "Unknown character");
+                  : (worker?.name || peopleNameById[workerId] || "Unknown character");
                 return (
                   <div key={idx} className="bg-secondary/50 border border-border rounded-lg p-3 space-y-2">
                     <div className="flex items-center gap-2 justify-between">
@@ -1705,7 +1769,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       )}
       <div className="flex gap-2">
         <Button variant="outline" onClick={onCancel} className="flex-1 rounded-xl">Cancel</Button>
-        <Button onClick={() => handleSave()} disabled={!canSave} className="flex-1 rounded-xl">{editingLocation ? "Save Changes" : "Add Location"}</Button>
+        <Button onClick={() => handleSave()} disabled={!canSave} className="flex-1 rounded-xl">{editingLocation ? "Save Changes" : isWorldMode ? "Add World" : "Add Location"}</Button>
       </div>
       {!canSave && form.name.trim() && form.zones.length === 0 && !isGenericHome && (
         <p className="text-xs text-destructive text-center">Add at least one zone before saving.</p>
@@ -1726,6 +1790,8 @@ export default function Locations() {
   // The location waiting on a confirmed deletion. Nothing is removed until the user confirms.
   const [pendingLocationDelete, setPendingLocationDelete] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  // The Worlds section opens this same editor under the World designation.
+  const [newWorldMode, setNewWorldMode] = useState(false);
 
   const { data: currentUser } = useQuery({
     queryKey: ["user"],
@@ -2136,6 +2202,7 @@ export default function Locations() {
       queryClient.invalidateQueries({ queryKey: ['workLocations', charId] });
     });
     setShowAddForm(false);
+    setNewWorldMode(false);
     setInlineEditId(null);
   };
 
@@ -2182,7 +2249,8 @@ export default function Locations() {
   // character sharing still narrows the list when the user asks for it, but it is no
   // longer a section: every result stays inside its category group.
   const getFilteredAndGrouped = () => {
-    let allFiltered = [...locations];
+    // Worlds have their own section above; ordinary locations keep this organization.
+    let allFiltered = withoutWorlds(locations);
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -2203,6 +2271,9 @@ export default function Locations() {
   };
 
   const grouped = getFilteredAndGrouped();
+  // Every World this account can reach, alphabetically — the record's own designation
+  // decides, so a shared World appears for every account that can access it.
+  const worlds = sortWorldsByName(locations);
 
   const renderLocationCard = (loc) => (
     <React.Fragment key={loc.id}>
@@ -2262,7 +2333,7 @@ export default function Locations() {
           <h1 className="text-base font-bold text-foreground truncate">Location References</h1>
           <p className="text-xs text-muted-foreground truncate">Zone-accurate visual references for generated images</p>
         </div>
-        <Button onClick={() => { setInlineEditId(null); setShowAddForm(v => !v); }} size="sm" className="rounded-xl gap-1.5">
+        <Button onClick={() => { setInlineEditId(null); setNewWorldMode(false); setShowAddForm(v => !v); }} size="sm" className="rounded-xl gap-1.5">
           <Plus className="w-4 h-4" /> Add
         </Button>
       </div>
@@ -2343,9 +2414,41 @@ export default function Locations() {
                   getNPCAge={getNPCAge}
                   currentUser={currentUser}
                   userSettings={userSettings}
+                  worldMode={newWorldMode}
                 />
               )}
             </AnimatePresence>
+
+            {/* ── WORLDS ──
+                An expansive environment gets its own section, alphabetically ordered,
+                above ordinary locations. The + Add button opens the World editor and
+                belongs to the admin account alone; a shared World stays visitable for
+                everyone it is shared with. */}
+            {(worlds.length > 0 || currentUser?.role === 'admin') && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-baseline gap-2">
+                    <h2 className="text-xs font-semibold text-primary uppercase tracking-wider">🌍 Worlds</h2>
+                    <span className="text-[10px] text-muted-foreground/60">{worlds.length}</span>
+                  </div>
+                  {currentUser?.role === 'admin' && (
+                    <button
+                      onClick={() => { setInlineEditId(null); setNewWorldMode(true); setShowAddForm(true); }}
+                      className="flex items-center gap-1 text-[11px] font-medium text-primary hover:text-primary/80"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  )}
+                </div>
+                {worlds.length === 0 ? (
+                  <p className="text-xs text-muted-foreground px-1">
+                    No Worlds yet. A World is an expansive environment built from the categories inside it.
+                  </p>
+                ) : (
+                  <AnimatePresence>{worlds.map(renderLocationCard)}</AnimatePresence>
+                )}
+              </div>
+            )}
 
             <div className="space-y-5">
               {grouped.map(group => (
