@@ -1439,7 +1439,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         isAdmin={currentUser?.role === 'admin'}
         allCharacters={allCharacters}
         allAssignableCharacters={allAssignableCharacters}
-        characterNameById={characterNameById}
+        characterNameById={peopleNameById}
         sharedResidencyConfig={sharedResidencyConfig}
         presets={presets}
         onAddPresetZone={addPresetZone}
@@ -1460,7 +1460,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           subtypeOptions={SUBTYPE_OPTIONS}
           subtypeLabels={SUBTYPE_LABELS}
           allCharacters={allAssignableCharacters}
-          nameById={characterNameById}
+          nameById={peopleNameById}
           shifts={form.worker_shifts}
           jobTitles={form.worker_job_titles}
           payType={form.worker_pay_type}
