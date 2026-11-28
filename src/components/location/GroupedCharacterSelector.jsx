@@ -102,6 +102,14 @@ export default function GroupedCharacterSelector({
                   📍 {job.name}{job.title ? ` · ${job.title}` : ''}{job.shift ? ` · ${job.shift}` : ''}
                 </p>
               ))}
+              {/* The character's own class days and hours, shown beside their work
+                  schedules so an employee is never scheduled over a class. One line per
+                  set of class hours: days sharing the same hours stay on one line. */}
+              {avail.allEducation?.map((edu, i) => (
+                <p key={`edu-${i}`} className="text-[10px] text-muted-foreground truncate">
+                  🎓 {edu.school}{edu.program ? ` · ${edu.program}` : ''} · {edu.schedule}
+                </p>
+              ))}
               {avail.allJobs?.length === 0 && <p className="text-[10px] text-muted-foreground">No current job</p>}
             </div>
           ) : (

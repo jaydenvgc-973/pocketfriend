@@ -50,6 +50,7 @@ import PositionInput from "@/components/location/PositionInput";
 import { getEditableCharactersForModule } from "@/lib/characterEditableListResolver";
 import { useStableLocationReferences } from "@/hooks/useStableLocationReferences";
 import { calculateCharacterAvailability, getAvailabilityLabel, formatShiftDisplay } from "@/lib/characterAvailabilityEngine";
+import { resolveAcademicScheduleRows } from "@/lib/educationScheduleRows";
 import { usePageContext } from "@/hooks/usePageContext";
 import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
 import { groupLocationReferences } from "@/lib/locationReferenceGroups";
@@ -446,6 +447,9 @@ function getWorkerAvailabilityV2(character, allLocations, currentLocationId = nu
     status: availability.status,
     jobCount: allJobs.length,
     allJobs,
+    // The character's own class days and hours, read from their enrollment records —
+    // shown beside their work schedules so an employee is never scheduled over a class.
+    allEducation: resolveAcademicScheduleRows(character),
     isOnShiftNow: availability.isOnShiftNow,
   };
 }
