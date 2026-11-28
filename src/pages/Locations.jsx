@@ -23,6 +23,7 @@ import { allowsAdditionalCategory, venueTypeGroupsForCategories } from "@/lib/ge
 import LocationMatchSuggestion from "@/components/approvals/LocationMatchSuggestion";
 import LocationDetailPanel from "@/components/location/LocationDetailPanel";
 import SavedPlaces from "@/components/location/SavedPlaces";
+import WorldsSection from "@/components/location/WorldsSection";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
 import ZonesSection from "@/components/location/ZonesSection";
 import JailInmatePanel from "@/components/location/JailInmatePanel";
@@ -1019,10 +1020,15 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
               onChange={(value) => update("parent_location_type", value)}
             />
           )}
-          <AdditionalCategoriesSelector
-            value={form.additional_categories || []}
-            onChange={(value) => update("additional_categories", value)}
-          />
+          {/* Ordinary Generic is the basic venue type again. The category-adding
+              capability belongs to the World designation (admin only); a place that
+              already carries categories keeps them editable, so nothing saved is lost. */}
+          {(currentUser?.role === "admin" || (form.additional_categories || []).length > 0) && (
+            <AdditionalCategoriesSelector
+              value={form.additional_categories || []}
+              onChange={(value) => update("additional_categories", value)}
+            />
+          )}
         </>
       )}
 
@@ -2424,31 +2430,12 @@ export default function Locations() {
                 above ordinary locations. The + Add button opens the World editor and
                 belongs to the admin account alone; a shared World stays visitable for
                 everyone it is shared with. */}
-            {(worlds.length > 0 || currentUser?.role === 'admin') && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-baseline gap-2">
-                    <h2 className="text-xs font-semibold text-primary uppercase tracking-wider">🌍 Worlds</h2>
-                    <span className="text-[10px] text-muted-foreground/60">{worlds.length}</span>
-                  </div>
-                  {currentUser?.role === 'admin' && (
-                    <button
-                      onClick={() => { setInlineEditId(null); setNewWorldMode(true); setShowAddForm(true); }}
-                      className="flex items-center gap-1 text-[11px] font-medium text-primary hover:text-primary/80"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add
-                    </button>
-                  )}
-                </div>
-                {worlds.length === 0 ? (
-                  <p className="text-xs text-muted-foreground px-1">
-                    No Worlds yet. A World is an expansive environment built from the categories inside it.
-                  </p>
-                ) : (
-                  <AnimatePresence>{worlds.map(renderLocationCard)}</AnimatePresence>
-                )}
-              </div>
-            )}
+            <WorldsSection
+              worlds={worlds}
+              isAdmin={currentUser?.role === "admin"}
+              onAdd={() => { setInlineEditId(null); setNewWorldMode(true); setShowAddForm(true); }}
+              renderCard={renderLocationCard}
+            />
 
             <div className="space-y-5">
               {grouped.map(group => (
