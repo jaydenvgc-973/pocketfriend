@@ -20,7 +20,7 @@ export default function WorldDestinationCard({
   isSelected,
   onSelect,
   presenceEntities = [],
-  sharedOccupancy = null,
+  sharedOccupancyById = {},
 }) {
   const cover = worldCoverImage(world);
   const isSharedResidency = isSharedResidencyLocation(world);
@@ -32,7 +32,7 @@ export default function WorldDestinationCard({
 
   const presentEntities = getPresenceAtLocation(world, presenceEntities);
   const names = (isSharedResidency
-    ? (sharedOccupancy?.residents || []).map((r) => r.name)
+    ? (sharedOccupancyById[world.id]?.residents || []).map((r) => r.name)
     : presentEntities.map((e) => e.display_name)
   ).filter(Boolean);
   const occupantLabel = names.length > 0

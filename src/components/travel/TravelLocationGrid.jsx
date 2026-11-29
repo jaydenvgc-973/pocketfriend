@@ -16,7 +16,7 @@ export default function TravelLocationGrid({
   onSelect, 
   characters = [],
   presenceEntities = [], // UNIFIED: pass normalized presence entities from parent
-  sharedOccupancy = null // residents of the shared residence, across accounts
+  sharedOccupancyById = {} // residents of each shared residence, keyed by its own id
 }) {
   if (locations.length === 0) return null;
 
@@ -46,7 +46,7 @@ export default function TravelLocationGrid({
         // card names the people who actually live there, including residents on
         // other accounts (resolved on the server).
         const sharedResidentNames = isSharedResidency
-          ? (sharedOccupancy?.residents || []).map(r => r.name).filter(Boolean)
+          ? (sharedOccupancyById[loc.id]?.residents || []).map(r => r.name).filter(Boolean)
           : [];
         const occupantLabel = isSharedResidency
           ? sharedResidentNames.slice(0, 2).join(", ") +

@@ -17,6 +17,8 @@ import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import LocationHoursEditor from "@/components/location/LocationHoursEditor";
 import VenueTypeSelector from "@/components/location/VenueTypeSelector";
+import SharedResidenceToggle from "@/components/location/SharedResidenceToggle";
+import useSharedResidencyOccupancies from "@/hooks/useSharedResidencyOccupancies";
 import ParentLocationTypeSelector from "@/components/location/ParentLocationTypeSelector";
 import AdditionalCategoriesSelector from "@/components/location/AdditionalCategoriesSelector";
 import { allowsAdditionalCategory, venueTypeGroupsForCategories } from "@/lib/genericParentLocation";
@@ -1022,6 +1024,16 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         </div>
       )}
 
+      {/* ── SHARED RESIDENCE ──
+          A property that can house people across accounts (campus housing, a shared
+          building). Stored on the location record itself, never per account. */}
+      {['school', 'generic', 'home', 'community'].includes(form.category) && (
+        <SharedResidenceToggle
+          venueTypes={form.venue_types}
+          onChange={(next) => update("venue_types", next)}
+        />
+      )}
+
       {form.category === 'social' && (
         <div>
           <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">Food Service</label>
@@ -1800,15 +1812,7 @@ export default function Locations() {
   // Shared residence occupancy — every account sees the same residents and
   // apartment assignments. Read on the server because Character reads are
   // owner-scoped and would otherwise drop residents on other accounts.
-  const gatewayHouseLocation = locations.find(l => l.canonical_location_key === 'gateway_house') || null;
-  const { data: gatewayOccupancy = null } = useQuery({
-    queryKey: ["sharedResidencyOccupancy", gatewayHouseLocation?.id],
-    queryFn: async () => {
-      const res = await base44.functions.invoke("fetchSharedResidencyOccupancy", {});
-      return res?.data || null;
-    },
-    enabled: !!gatewayHouseLocation?.id,
-  });
+  const sharedOccupancyById = useSharedResidencyOccupancies(locations);
   const [residencyLocation, setResidencyLocation] = useState(null);
 
   const getNPCAge = (name) => {
@@ -2263,7 +2267,7 @@ export default function Locations() {
         onEdit={handleEdit}
         characters={characters}
         currentUser={currentUser}
-        sharedOccupancy={gatewayOccupancy}
+        sharedOccupancy={sharedOccupancyById[loc.id] || null}
         onManageResidency={(l) => setResidencyLocation(l)}
         onLocationUpdate={() => {
           queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
@@ -2273,14 +2277,14 @@ export default function Locations() {
       {residencyLocation?.id === loc.id && (
         <GatewayResidencyModal
           location={loc}
-          occupancy={gatewayOccupancy}
+          occupancy={sharedOccupancyById[loc.id] || null}
           characters={characters}
           locations={locations}
           onClose={() => setResidencyLocation(null)}
           onChanged={() => {
             queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
             queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
-            queryClient.invalidateQueries({ queryKey: ["sharedResidencyOccupancy", loc.id] });
+            queryClient.invalidateQueries({ queryKey: ["sharedResidencyOccupancies"] });
           }}
         />
       )}
@@ -2297,7 +2301,7 @@ export default function Locations() {
           getNPCAge={getNPCAge}
           currentUser={currentUser}
           userSettings={userSettings}
-          sharedOccupancy={gatewayOccupancy}
+          sharedOccupancy={sharedOccupancyById[loc.id] || null}
         />
       )}
     </React.Fragment>
