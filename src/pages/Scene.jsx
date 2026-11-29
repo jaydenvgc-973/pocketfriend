@@ -42,6 +42,7 @@ import { getEnvironmentTypeForZone, getLocationEnvironments, isEnvironmentAccess
 import { isOnSiteResidenceZone } from "@/lib/onsiteResidence";
 import { ACTION_IMAGE_PROMPTS, buildDirectedActionPrompt, HOUSEHOLD_ACTION_IDS, EATING_ACTION_IDS, SHOWER_ACTION_IDS, IN_WORLD_ACTIVITY_TEXT } from "@/lib/sceneActionConfig";
 import { getSceneInteractions, getTemporarySceneStaff } from "@/lib/sceneInteractionEngine";
+import { resolveActivityStaff } from "@/lib/sceneStaffResolver";
 import { checkImageTrigger as _checkImageTrigger, isPurchaseOfferAction, presentOfferInWatchedScene } from "@/lib/sceneCheckImageTrigger";
 import { useSceneMerchandiseInteraction } from "@/hooks/useSceneMerchandiseInteraction";
 import { createImageParticipantSelector } from "@/lib/sceneImageParticipants";
@@ -723,7 +724,10 @@ export default function Scene() {
     });
   };
 
-  useEffect(() => { if (location) { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null)); } }, [location?.id, activeZone]);
+  // The strip is built from the same people Who's Here lists, so the two can never
+  // disagree about whether this place has staff.
+  const staffOptions = { characterWorkers: workerCharacters.length > 0 ? workerCharacters : null, spaceId: activeUnitId || null };
+  useEffect(() => { if (location) { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, { characterWorkers: workerCharacters.length > 0 ? workerCharacters : null, spaceId: activeUnitId || null })); } }, [location?.id, activeZone]);
 
   // Existing child-supervision check, unchanged in scope: a residence only. When it has
   // assigned (or reused) a caregiver, that caregiver is part of this household, so the
@@ -1191,7 +1195,7 @@ export default function Scene() {
     return line;
   };
 
-  const runObserveBeat = async ({ direction = null, voiceAs = null, narrative = null, actorName = null, actorNames = null, initiatorName = null, activity = null } = {}) => {
+  const runObserveBeat = async ({ direction = null, voiceAs = null, narrative = null, actorName = null, actorNames = null, initiatorName = null, activity = null, serviceStaff = null } = {}) => {
     if (!observeMode || !location) return;
     const speaker = voiceAs?.character;
     const spoken = (voiceAs?.content || "").trim();
@@ -1219,7 +1223,7 @@ export default function Scene() {
     }
     // Speaking AS a character is never gated on someone else being here: a person alone
     // still says their own words. Only a beat that needs another person to answer it is.
-    if (characterCast.length + backgroundCast.length < 2 && ambientHere.length === 0 && !voiceAs) {
+    if (characterCast.length + backgroundCast.length + (serviceStaff ? 1 : 0) < 2 && ambientHere.length === 0 && !voiceAs) {
       setMessages((prev) => [...prev, { id: `obs_hint_${Date.now()}`, sender: "narrative", content: "Pick someone from Who's Here — no one else is in this part of the place right now.", timestamp: new Date().toISOString() }]);
       return;
     }
@@ -1249,15 +1253,20 @@ export default function Scene() {
     // A sleeping character does not answer, react or take part in the conversation. Nobody
     // else is ever given their lines, and the beat simply has no one to answer it.
     const responders = (priorLine ? cast.filter((c) => c.id !== priorLine.characterId) : cast).filter((c) => !isSleepingCharacter(c));
+    // The employee who performs this activity is a participant in it: the activity brought
+    // them in, so they answer it in role. They are never the observer and never the focus.
+    const staffResponders = serviceStaff && !responders.some((c) => c.id === serviceStaff.id)
+      ? [...responders, { ...serviceStaff, isNpc: true }]
+      : responders;
     // A character who is alone still speaks for themselves: the line is recorded as
     // theirs, and no exchange is invented around it.
-    if (responders.length === 0) {
+    if (staffResponders.length === 0) {
       setIsObservingTurn(false);
       return;
     }
     try {
       const { lines, action } = await generateObserveBeat({
-        participants: characterCast, responders, location, activeZone,
+        participants: characterCast, responders: staffResponders, location, activeZone,
         messages: priorLine ? [...messagesRef.current, priorLine] : messagesRef.current,
         direction: note || null, narrative: narration || null, ownerEmail: currentUser?.email,
         // The account holder's world name, so the scene can be told plainly who is not
@@ -1274,7 +1283,7 @@ export default function Scene() {
         // Speak As: the identified character (their own record ID) is the speaker.
         spokenBy: speaker?.id ? { id: speaker.id, name: speaker.name, content: spoken, role: speaker.isNpc === true ? speaker.role : null } : null,
         ambient: ambientHere,
-        npcSpeakers: backgroundCast,
+        npcSpeakers: serviceStaff && !backgroundCast.some((b) => b.id === serviceStaff.id) ? [...backgroundCast, serviceStaff] : backgroundCast,
         // A watched court proceeding or ceremony keeps the same established roles and
         // attendance the setup fixed before the scene began.
         venueContext: governmentContextBlock || null,
@@ -1449,7 +1458,7 @@ export default function Scene() {
 
   useEffect(() => { const el = bottomRef.current; if (!el) return; const container = el.parentElement; if (container) { const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight; if (distFromBottom < 150) el.scrollIntoView({ behavior: "smooth", block: "end" }); } }, [messages.length]);
 
-  useEffect(() => { if (!location) return; const interval = setInterval(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null)); }, 180000); return () => clearInterval(interval); }, [location?.id, activeZone]);
+  useEffect(() => { if (!location) return; const interval = setInterval(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, staffOptions)); }, 180000); return () => clearInterval(interval); }, [location?.id, activeZone]);
 
   // ── IMAGE PARTICIPANT SELECTION ──
   // Selects a subset of sceneParticipants by stable ID. The user is already a participant.
@@ -1509,7 +1518,7 @@ export default function Scene() {
   // the user said. It is shown as a centered scene activity — never as an outgoing
   // message — and it tells the scene whether the moment has already happened (immediate)
   // or is behavior being carried out now (direct).
-  const sendMessage = async (text, fromAction = false, actionImagePrompt = null, actionScenePrompt = null, actionCategory = null, explicitPrice = null, purchaseSource = null, isFreeOffering = false, directedTarget = null, activity = null, purchaseItemKind = null, purchaseMerchandise = null, { continuation = false, payerType = null, payerCharacterId = null, purchasePreferences = null, shopper = null } = {}) => {
+  const sendMessage = async (text, fromAction = false, actionImagePrompt = null, actionScenePrompt = null, actionCategory = null, explicitPrice = null, purchaseSource = null, isFreeOffering = false, directedTarget = null, activity = null, purchaseItemKind = null, purchaseMerchandise = null, { continuation = false, payerType = null, payerCharacterId = null, purchasePreferences = null, shopper = null, serviceStaff = null } = {}) => {
     if (!location) return;
     // LET THEM CONTINUE — nobody said anything new. The people here carry the moment on
     // by themselves instead of stopping and waiting for the user's next line.
@@ -1555,14 +1564,22 @@ export default function Scene() {
       const dialogueEligible = directedChar ? [directedChar] : privateTarget ? sceneCharacters.filter((c) => c.id === privateTarget.id || c.name === privateTarget.name) : selectedCharIds.length > 0 ? [...broughtCharacters.filter((c) => selectedCharIds.includes(c.id)), ...selectedNpcs].filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i) : [];
       // INFANTS ARE PRESENT, NOT CONVERSATIONAL: age 0 is a newborn — physically in
       // the scene, never capable of speech or an adult conversational response.
-      const infantCharacters = dialogueEligible.filter((c) => isInfantCharacter(c));
+      // The employee who serves this activity joins the interaction because the activity
+      // required them — never because the user picked them. They are in this exchange only,
+      // and they are never given anyone else's lines.
+      const withStaff = serviceStaff && !dialogueEligible.some((c) => c.id === serviceStaff.id)
+        ? [...dialogueEligible, { ...serviceStaff, isNpc: true, serviceRole: true }]
+        : dialogueEligible;
+      const infantCharacters = withStaff.filter((c) => isInfantCharacter(c));
       // Someone asleep is here but not conversational: they never answer, initiate or react,
       // and their words are never put in anyone else's mouth.
-      const speakingEligible = dialogueEligible.filter((c) => !isInfantCharacter(c) && !isSleepingCharacter(c));
+      const speakingEligible = withStaff.filter((c) => !isInfantCharacter(c) && !isSleepingCharacter(c));
       const charSummaries = speakingEligible.map((c) => `${c.name} (${c.personality_summary?.split(".")[0] || c.archetype || "character"}, mood: ${c.emotional_state || "calm"})`).join("; ");
       const eligibleKnownChars = speakingEligible.filter((c) => !c.isNpc);
       const eligibleNpcList = speakingEligible.filter((c) => c.isNpc).map((n) => `${n.name} (${n.role || "NPC"}${n.personality_summary ? ", " + n.personality_summary.split(".")[0] : ""})`).join(", ");
-      const npcInstruction = `IMPORTANT: Only these people may respond — no one else, ever:\n- Selected characters: ${[...eligibleKnownChars.map((c) => c.name), ...(eligibleNpcList ? [eligibleNpcList] : [])].join(", ") || "none"}\nResidents, owners, and employees who are present but NOT selected must NOT respond.\nIf no one is listed, return an empty responses array. Do NOT invent responses from unselected people.${privateNote}`;
+      const npcInstruction = `IMPORTANT: Only these people may respond — no one else, ever:\n- Selected characters: ${[...eligibleKnownChars.map((c) => c.name), ...(eligibleNpcList ? [eligibleNpcList] : [])].join(", ") || "none"}\nResidents, owners, and other employees who are present but NOT selected must NOT respond.\nIf no one is listed, return an empty responses array. Do NOT invent responses from unselected people.${privateNote}`;
+      // The employee on duty for this activity is a participant in it — never decoration.
+      const serviceBlock = serviceStaff ? `\n=== ON DUTY HERE: ${serviceStaff.name}, ${serviceStaff.role} ===\n${serviceStaff.name} works here and is handling this service right now. They respond, in their own voice and role, to what was just done — taking the order, serving it, ringing it up, finding the item, or answering the request. One or two natural lines, never speaking for anyone else, and never addressing someone who is not here.` : "";
       // A background person chosen from Who's Here is a real participant: when the line
       // is aimed at them they answer for themselves, in role. They are never puppeted —
       // the user keeps their own person, and this only makes the chosen person answer.
@@ -1613,7 +1630,7 @@ export default function Scene() {
       const unitBoundary = buildUnitBoundaryBlock(sceneUnitScope);
 
       const responses = await base44.integrations.Core.InvokeLLM({
-        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name} (${location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ]\n}`,
+        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name} (${location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ]\n}`,
         response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } } } }
       });
 
@@ -1628,10 +1645,10 @@ export default function Scene() {
         // Infants cannot speak — never render a reply attributed to a newborn.
         if (char && isInfantCharacter(char)) continue;
         let cleanedContent = filterDashes(resp.content);
-        if (char) { try { const wpResult = await handleCharacterWorldPhoneAction({ responseText: cleanedContent, character: char, characterId: char.id, conversationId: null, ownerEmail: currentUser?.email, recentMessages: messages.slice(-15) }); cleanedContent = wpResult.responseText || cleanedContent; } catch {} }
+        if (char && char.isNpc !== true) { try { const wpResult = await handleCharacterWorldPhoneAction({ responseText: cleanedContent, character: char, characterId: char.id, conversationId: null, ownerEmail: currentUser?.email, recentMessages: messages.slice(-15) }); cleanedContent = wpResult.responseText || cleanedContent; } catch {} }
         const msg = { id: Date.now().toString() + resp.character_name, sender: "character", senderName: resp.character_name, characterId: char?.id, avatarUrl: char?.avatar_url, content: cleanedContent, timestamp: new Date().toISOString() };
         setMessages((prev) => [...prev, msg]);
-        if (char) { const realBrought = broughtCharacters.filter((c) => !c.isNpc && c.id !== char.id); base44.functions.invoke("extractMemoriesFromTurn", { characterId: char.id, userMessage: continuation ? "(no new line — the scene carried on by itself)" : text, characterReply: cleanedContent, playingAsCharacterId: realBrought[0]?.id || null, witnessCharacterIds: realBrought.slice(1).map((c) => c.id) }).catch(() => {}); }
+        if (char && char.isNpc !== true) { const realBrought = broughtCharacters.filter((c) => !c.isNpc && c.id !== char.id); base44.functions.invoke("extractMemoriesFromTurn", { characterId: char.id, userMessage: continuation ? "(no new line — the scene carried on by itself)" : text, characterReply: cleanedContent, playingAsCharacterId: realBrought[0]?.id || null, witnessCharacterIds: realBrought.slice(1).map((c) => c.id) }).catch(() => {}); }
         await new Promise((r) => setTimeout(r, 400));
       }
       if (responseList.length === 0) { const hasAnyone = dialogueEligible.length > 0; setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: hasAnyone ? `The atmosphere at ${location.name} hums quietly. No one responds right away.` : `You take in the surroundings at ${location.name}. Use the "Who's here" button to start talking to someone.`, timestamp: new Date().toISOString() }]); }
@@ -1764,6 +1781,9 @@ export default function Scene() {
   const performObserveAction = async (action, people) => {
     const actors = (Array.isArray(people) ? people : [people]).filter((p) => p?.id);
     if (actionCooldown || actors.length === 0) return;
+    // The employee this activity needs, brought in by the activity itself — never selected
+    // by hand, and never the person watching.
+    const serviceStaff = action.requires_staff ? resolveActivityStaff(location, action, staffOptions) : null;
     // A watched walk is walked by the animal on that character's own profile, or not at all.
     if (action.id === "walk_pet") {
       const pet = (await loadBelongings(currentUser?.email, "character", actors[0].id))?.pet || null;
@@ -1802,16 +1822,18 @@ export default function Scene() {
         behavior,
       };
       const direction = inWorld ? `[${inWorld.direction} — ${whoNames}]` : `[${action.emoji} ${action.label} — ${whoNames}]`;
-      if (observeCast.length >= 2) {
+      // One character and the employee serving them is an exchange; a character alone with
+      // nobody to answer them is only the activity line.
+      if (observeCast.length >= 2 || serviceStaff) {
         if (behavior === "immediate") {
           // Already the case: it is canon the moment it is chosen, and it replaces what
           // they were doing before it (eating after cooking is the meal, not more cooking).
           const established = action.past_verb && names.length === 2
             ? `${names[0]} ${action.past_verb} ${names[1]}.`
             : `${whoNames} ${inWorld ? inWorld.past : action.label.toLowerCase()}${location?.name ? ` at ${location.name}` : ""}.`;
-          runObserveBeat({ narrative: established, actorName: names.length === 1 ? names[0] : null, actorNames: names, activity });
+          runObserveBeat({ narrative: established, actorName: names.length === 1 ? names[0] : null, actorNames: names, activity, serviceStaff });
         } else {
-          runObserveBeat({ direction, actorName: names.length === 1 ? names[0] : null, actorNames: names, activity });
+          runObserveBeat({ direction, actorName: names.length === 1 ? names[0] : null, actorNames: names, activity, serviceStaff });
         }
       } else {
         setMessages((prev) => [...prev, { id: `obs_act_${Date.now()}`, sender: "activity", content: activity.content, emoji: action.emoji, is_canon_event: behavior === "immediate", timestamp: new Date().toISOString() }]);
@@ -2178,8 +2200,8 @@ export default function Scene() {
         behavior,
         payerType,
         payerCharacterId,
-      }, isProductCardAction ? (action.item_kind || null) : null, isProductCardAction ? (action.merchandise || null) : null, { purchasePreferences: isProductCardAction ? shoppingVisit.preferences : null, shopper: isProductCardAction ? shopper : null, payerType: offerPayerType, payerCharacterId: offerPayerCharacterId });
-      setTimeout(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null)); }, 1000);
+      }, isProductCardAction ? (action.item_kind || null) : null, isProductCardAction ? (action.merchandise || null) : null, { purchasePreferences: isProductCardAction ? shoppingVisit.preferences : null, shopper: isProductCardAction ? shopper : null, payerType: offerPayerType, payerCharacterId: offerPayerCharacterId, serviceStaff: action.requires_staff ? resolveActivityStaff(location, action, staffOptions) : null });
+      setTimeout(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, staffOptions)); }, 1000);
     } finally { setActionCooldown(false); }
   };
 

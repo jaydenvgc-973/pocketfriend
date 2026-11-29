@@ -13,6 +13,7 @@ import { generateLocationActions } from './actionGenerator.js';
 import { REQUIRED_STAFF_ROLES, VGC_YARD_REQUIRED_STAFF } from './sceneVenueNPCs.js';
 import { resolveActivityZone } from './sceneActivityZoneResolver.js';
 import { getActiveSceneSpaceId } from './activeSceneSpace.js';
+import { resolveAvailableStaff, resolveActivityStaff, shiftCoversNow } from './sceneStaffResolver.js';
 
 /**
  * Get scene interactions for a location.
@@ -58,13 +59,18 @@ export function getSceneInteractions(location, activeZone, character, options = 
   const dayOfWeek = nowET.getDay();
   const nowMinutes = nowET.getHours() * 60 + nowET.getMinutes();
 
-  const onShiftWorkerIds = assignedWorkerIds.filter(workerId => {
-    const shift = workerShifts[workerId];
-    if (!shift) return false;
-    if (!(shift.days || []).includes(dayOfWeek)) return false;
-    const [startH, startM] = (shift.start || '09:00').split(':').map(Number);
-    const [endH, endM] = (shift.end || '17:00').split(':').map(Number);
-    return nowMinutes >= startH * 60 + startM && nowMinutes < endH * 60 + endM;
+  // A shift that runs past midnight (21:00–05:00) still covers the person working it —
+  // the same Eastern Time rule the staff resolver uses everywhere else.
+  const onShiftWorkerIds = assignedWorkerIds.filter((workerId) => shiftCoversNow(workerShifts[workerId], nowET));
+
+  // Who can serve here right now — one answer, shared with Who's Here. A property's own
+  // NPC staff and the place's established service staff count exactly as a character
+  // employee does, so the strip can never say "no staff" while those people are listed.
+  const temporaryStaff = getTemporarySceneStaff(location, onShiftWorkerIds);
+  const staffHere = resolveAvailableStaff(location, {
+    characterWorkers: options.characterWorkers || null,
+    temporaryStaff,
+    spaceId: options.spaceId || null,
   });
 
   // Enrich each action with zone and staff metadata.
@@ -116,14 +122,18 @@ export function getSceneInteractions(location, activeZone, character, options = 
       result.disabledReason = 'This zone is not set up at this location';
     }
 
-    // Staff check: if action requires staff but none are on shift, flag it (still visible)
+    // Staff check: the SAME people Who's Here lists decide this — character employees on
+    // shift and the place's own NPC staff. An activity is only flagged as unstaffed when
+    // nobody at all can serve it, and the employee who performs it is named here so the
+    // scene can bring that person into the interaction.
     if (action.requires_staff) {
-      if (onShiftWorkerIds.length > 0) {
-        result.workers_on_shift = onShiftWorkerIds;
-      } else {
-        result.workers_on_shift = [];
-        result.no_staff_warning = true;
-      }
+      result.workers_on_shift = staffHere.filter((s) => !s.isNpc).map((s) => s.id);
+      result.activity_staff = resolveActivityStaff(location, action, {
+        characterWorkers: options.characterWorkers || null,
+        temporaryStaff,
+        spaceId: options.spaceId || null,
+      });
+      if (staffHere.length === 0) result.no_staff_warning = true;
     }
 
     return result;
