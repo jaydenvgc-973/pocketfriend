@@ -134,10 +134,22 @@ export function getTextSystemMessage(character) {
     case 'asleep': {
       // Display wake from ACTUAL sleep state (last_sleep_start + 8h ordinary cap),
       // NOT the stored preferred wake_up_time. If no valid sleep start, no wake estimate.
+      // COMPLETE TIMESTAMPS: the cap wake is compared as a full instant against now, in
+      // Eastern Time. An expected wake that has already passed is never presented as an
+      // upcoming one, and a wake that falls on a later calendar day says so.
       if (character.last_sleep_start) {
         const capWake = new Date(new Date(character.last_sleep_start).getTime() + 8 * 3600000);
-        const wakeStr = capWake.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
-        return `${name} is asleep and should wake around ${wakeStr}`;
+        const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
+        if (capWake > nowET) {
+          const wakeStr = capWake.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' });
+          const wakeDayET = new Date(capWake.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+          const dayDiff = Math.round(
+            (new Date(wakeDayET.getFullYear(), wakeDayET.getMonth(), wakeDayET.getDate()).getTime() -
+             new Date(nowET.getFullYear(), nowET.getMonth(), nowET.getDate()).getTime()) / 86400000
+          );
+          const dayWord = dayDiff === 1 ? ' tomorrow' : '';
+          return `${name} is asleep and should wake around ${wakeStr}${dayWord}`;
+        }
       }
       return `${name} is asleep right now`;
     }

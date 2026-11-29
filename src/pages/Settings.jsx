@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useUserSettings } from "@/hooks/useUserSettings";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -39,6 +39,10 @@ import { usePageContext } from "@/hooks/usePageContext";
 
 export default function Settings() {
   usePageContext({ page: 'settings' });
+
+  // Opens at the top on every navigation to this page. Mount-only — interaction and
+  // content updates while the user stays here never reset the position.
+  useEffect(() => { window.scrollTo(0, 0); }, []);
 
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] = useState(null);

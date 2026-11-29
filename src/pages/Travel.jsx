@@ -40,6 +40,9 @@ import { spaceCity } from "@/lib/residentialCity";
 
 
 export default function Travel() {
+  // Opens at the top on every navigation to this page. Mount-only — interaction and
+  // content updates while the user stays here never reset the position.
+  useEffect(() => { window.scrollTo(0, 0); }, []);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [selectedLocation, setSelectedLocation] = useState(null);

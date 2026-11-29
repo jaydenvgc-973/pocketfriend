@@ -92,9 +92,11 @@ export function useOwnedCharacters(
       return freshFiltered;
     },
     enabled: !!email,
-    staleTime: 5 * 60 * 1000,
+    // Every navigation to Home reads the current authoritative character records
+    // (presence, sleep/wake, location, activity) instead of a five-minute-old copy.
+    staleTime: 0,
     gcTime: 30 * 60 * 1000,
-    refetchOnMount: false,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     retry: (failureCount, error) => {
       if (failureCount >= 3) return false;

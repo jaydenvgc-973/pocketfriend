@@ -1772,6 +1772,10 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
 export default function Locations() {
   usePageContext({ page: 'locations' });
 
+  // Opens at the top on every navigation to this page. Mount-only — interaction and
+  // content updates while the user stays here never reset the position.
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+
   const queryClient = useQueryClient();
   const [showAddForm, setShowAddForm] = useState(false);
   const [inlineEditId, setInlineEditId] = useState(null);

@@ -230,14 +230,10 @@ export default function Chat({ chatTypeOverride } = {}) {
     },
     queryFn: async () => {
       if (!characterId || !currentUser?.email) return null;
-      const cachedAll = queryClient.getQueryData(["characters", currentUser.email]);
-      if (Array.isArray(cachedAll)) {
-        const found = cachedAll.find(c => c.id === characterId);
-        if (found) {
-          console.log(`[CHAT_LOAD] Character CACHE_HIT name=${found.name} t=${Date.now()}`);
-          return found;
-        }
-      }
+      // AUTHORITATIVE READ: the cached list may be minutes or hours old, and the committed
+      // presence/sleep state is what Chat, Text, Home and the Alarm must all agree on.
+      // The list entry is still used for the instant first paint (initialData), but the
+      // query itself always reads the character record itself.
       console.log(`[CHAT_LOAD] Character.filter START charId=${characterId} t=${Date.now()}`);
       try {
         // Query by id only — RLS enforces ownership scope server-side.
@@ -272,7 +268,10 @@ export default function Chat({ chatTypeOverride } = {}) {
       return null;
     },
     enabled: !!characterId && !isUserLoading && !!currentUser?.email && !!currentUser,
-    staleTime: 5 * 60 * 1000,      // 5 min — character data is stable during a chat session
+    // Every navigation to this chat reads the current authoritative character record,
+    // so a completed wake is reflected here exactly as it is on Home and in the Alarm.
+    staleTime: 0,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,   // Prevents re-fetch storm when user switches tabs/apps
   });
 
@@ -850,14 +849,17 @@ export default function Chat({ chatTypeOverride } = {}) {
       if (getCharacterStatus(character) === 'asleep') {
         console.log(`[TIMING] TEXT blocked — character is asleep. Scheduling wake-up reply.`);
         
-        const wakeTime = character.wake_up_time || '07:00';
+        // The expected wake is the existing ordinary-sleep cap (start + 8h), compared as a
+        // complete timestamp. An expected wake that has already passed is NEVER pushed to
+        // tomorrow to keep the character blocked — the existing wake boundary owns that
+        // transition, so no reply is scheduled against an invented future time.
         const now = new Date();
-        const [wakeHour, wakeMin] = wakeTime.split(':').map(Number);
-        const wakeDate = new Date(now);
-        wakeDate.setHours(wakeHour, wakeMin, 0, 0);
-        if (wakeDate <= now) wakeDate.setDate(wakeDate.getDate() + 1);
+        const expectedWake = character.last_sleep_start
+          ? new Date(new Date(character.last_sleep_start).getTime() + 8 * 3600000)
+          : null;
+        const wakeDate = expectedWake && expectedWake > now ? expectedWake : null;
 
-        base44.entities.CharacterAutonomyEvent.create({
+        if (wakeDate) base44.entities.CharacterAutonomyEvent.create({
           character_id: characterId,
           event_type: 'follow_up_message',
           trigger_source: 'time_based',

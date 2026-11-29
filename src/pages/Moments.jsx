@@ -21,6 +21,10 @@ const CATEGORIES = Object.keys(CATEGORY_LABELS);
 export default function Moments() {
   usePageContext({ page: 'moments' });
 
+  // Opens at the top on every navigation to this page. Runs once on mount only —
+  // ordinary interaction, content updates and rendering never reset the position.
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+
   const [activeCategory, setActiveCategory] = useState("all");
   const [scanning, setScanning] = useState(false);
   const [reelJobStatus, setReelJobStatus] = useState(null); // null | 'processing' | 'complete'
