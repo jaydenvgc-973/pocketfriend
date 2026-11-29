@@ -140,6 +140,9 @@ Deno.serve(async (req) => {
           course_name: course_name?.trim() || school.name,
           enrollment_type,
           lives_on_campus: effectiveLivesOnCampus,
+          // The school keeps this student's class days as its own record of them, so they
+          // stay readable to every account that can see the school.
+          academic_schedule: Array.isArray(academic_schedule) ? academic_schedule : [],
           status: 'active',
         }
       ];

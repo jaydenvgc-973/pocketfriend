@@ -38,6 +38,7 @@ import { Link } from "react-router-dom";
 import EnvironmentManager from "@/components/location/EnvironmentManager";
 import WorkplaceManager from "@/components/location/WorkplaceManager";
 import GatewayResidencyModal from "@/components/location/GatewayResidencyModal";
+import SchoolStudentsModal from "@/components/location/SchoolStudentsModal";
 import OnSiteResidenceSection from "@/components/location/OnSiteResidenceSection";
 import ResidentialUnitsSections from "@/components/location/ResidentialUnitsSections";
 import LocationHousingCostFields from "@/components/location/LocationHousingCostFields";
@@ -70,7 +71,7 @@ import { syncResidentialCity } from "@/lib/residentialCity";
 
 // Assignable types and category list live in src/lib/locationFormConfig.js
 
-function LocationCard({ location, onDelete, onEdit, characters = [], currentUser = {}, onLocationUpdate, sharedOccupancy = null, onManageResidency = null }) {
+function LocationCard({ location, onDelete, onEdit, characters = [], currentUser = {}, onLocationUpdate, sharedOccupancy = null, onManageResidency = null, onManageStudents = null }) {
   const isShared = location.scope === 'shared';
   const isAdmin = currentUser?.role === 'admin';
   // OWNERSHIP-AWARE PERMISSIONS: Sharing does NOT transfer ownership.
@@ -82,6 +83,10 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
   // Other users may only place their own characters in its existing apartments.
   const isSharedResidency = isSharedResidencyLocation(location);
   const canManageResidency = isSharedResidency && !canEdit && !!onManageResidency;
+  // A school shared across accounts may be enrolled at from the student's own account,
+  // even though the school's own setup stays with the account that owns it.
+  const isSchool = location.category === 'education' || location.category === 'school';
+  const canManageStudents = isSchool && isShared && !canEdit && !!onManageStudents;
   // The administrator-shared residence keeps its established purple. Every other
   // location shared across accounts is marked by the account that owns it: the admin's
   // shared places are green, a regular account's stay yellow. The colour follows the
@@ -257,6 +262,15 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
               className="p-1.5 text-purple-300 hover:text-purple-200 rounded-lg transition-colors"
             >
               <Home className="w-4 h-4" />
+            </button>
+          )}
+          {canManageStudents && (
+            <button
+              onClick={() => onManageStudents(location)}
+              title="Enroll your characters"
+              className="p-1.5 text-muted-foreground hover:text-primary rounded-lg transition-colors"
+            >
+              <GraduationCap className="w-4 h-4" />
             </button>
           )}
           {canEdit && (
@@ -1823,6 +1837,7 @@ export default function Locations() {
   // owner-scoped and would otherwise drop residents on other accounts.
   const sharedOccupancyById = useSharedResidencyOccupancies(locations);
   const [residencyLocation, setResidencyLocation] = useState(null);
+  const [studentsLocation, setStudentsLocation] = useState(null);
 
   const getNPCAge = (name) => {
     for (const char of characters) {
@@ -2278,6 +2293,7 @@ export default function Locations() {
         currentUser={currentUser}
         sharedOccupancy={sharedOccupancyById[loc.id] || null}
         onManageResidency={(l) => setResidencyLocation(l)}
+        onManageStudents={(l) => setStudentsLocation(l)}
         onLocationUpdate={() => {
           queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
           queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
@@ -2290,6 +2306,17 @@ export default function Locations() {
           characters={characters}
           locations={locations}
           onClose={() => setResidencyLocation(null)}
+          onChanged={() => {
+            queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
+            queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
+            queryClient.invalidateQueries({ queryKey: ["sharedResidencyOccupancies"] });
+          }}
+        />
+      )}
+      {studentsLocation?.id === loc.id && (
+        <SchoolStudentsModal
+          location={loc}
+          onClose={() => setStudentsLocation(null)}
           onChanged={() => {
             queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
             queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });

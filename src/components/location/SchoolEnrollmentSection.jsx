@@ -91,9 +91,16 @@ function dayMapToSchedule(map) {
     .map((day) => ({ day_of_week: day, start_time: map[day].start_time, end_time: map[day].end_time }));
 }
 
-/** The student's own class days and hours, read from their enrollment record for this school. */
-function studentAcademicSchedule(char, location) {
-  if (!char || !location) return [];
+/**
+ * The student's own class days and hours, read from their enrollment record for this school.
+ * A student from another account cannot be read here at all, so the school's own roster row
+ * carries their class days too and is used whenever the record itself is not readable.
+ */
+function studentAcademicSchedule(char, location, rosterRow = null) {
+  const rosterDays = Array.isArray(rosterRow?.academic_schedule)
+    ? rosterRow.academic_schedule.filter((d) => d && d.start_time && d.end_time)
+    : [];
+  if (!char || !location) return rosterDays;
   const entries = Array.isArray(char.education_enrollments) ? char.education_enrollments : [];
   const forSchool = entries.filter((e) => !!e
     && (e.location_id === location.id || e.in_person_location_id === location.id));
@@ -106,7 +113,8 @@ function studentAcademicSchedule(char, location) {
   if (active && hasDays(active)) return active.academic_schedule;
   const withDays = forSchool.find(hasDays);
   if (withDays) return withDays.academic_schedule;
-  return active && Array.isArray(active.academic_schedule) ? active.academic_schedule : [];
+  const established = active && Array.isArray(active.academic_schedule) ? active.academic_schedule : [];
+  return established.length > 0 ? established : rosterDays;
 }
 
 function formatClassTime(time) {
@@ -212,19 +220,10 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
       }
 
       // If lives on campus, also update location residents and character home
-      let newResidents = [...(location.residents || [])];
-      if (effectiveLivesOnCampus && failures.length === 0) {
-        const toAdd = characters.filter(c => selectedCharIds.has(c.id));
-        toAdd.forEach(char => {
-          if (!newResidents.some(r => r.character_id === char.id)) {
-            newResidents.push({ character_id: char.id, character_name: char.name, moved_in_date: new Date().toISOString() });
-          }
-        });
-        await base44.entities.LocationReference.update(location.id, { residents: newResidents });
-        await Promise.all(toAdd.map(char =>
-          base44.entities.Character.update(char.id, { current_home_location_id: location.id })
-        ));
-      }
+      // Campus housing for a residential enrollment is written by enrollCharacterInSchool
+      // itself. A school shared across accounts accepts that write from the student's own
+      // account; a direct update from here is refused because the school belongs to another.
+      const newResidents = [...(location.residents || [])];
 
       if (failures.length === 0) {
         // Build the updated students list locally — do NOT re-fetch from DB (cache returns stale data)
@@ -343,7 +342,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
       lives_on_campus: student.lives_on_campus || false,
       // Read from this student's own enrollment record — the location roster does not keep it.
       academic_schedule: scheduleToDayMap(
-        studentAcademicSchedule(resolvePerson(student.character_id), location)
+        studentAcademicSchedule(resolvePerson(student.character_id), location, student)
       ),
     });
   };
@@ -359,7 +358,9 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
     const newLivesOnCampus = editFields.lives_on_campus || false;
     const prevLivesOnCampus = student.lives_on_campus || false;
 
-    // 1. Update LocationReference.enrolled_students — always persist lives_on_campus
+    // One write, server-side: the school's roster row, this student's enrollment record and
+    // any campus residency change. A school shared across accounts belongs to its own owner,
+    // so the student's account changes the enrollment without owning the school.
     const updatedStudents = (location.enrolled_students || []).map(s =>
       s.character_id === student.character_id
         ? {
@@ -374,90 +375,27 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
           }
         : s
     );
-    await base44.entities.LocationReference.update(location.id, { enrolled_students: updatedStudents });
 
-    // 2. Sync campus residency change to Location.residents and Character.current_home_location_id
-    const char = characters.find(c => c.id === student.character_id);
-    if (char && newLivesOnCampus !== prevLivesOnCampus) {
-      let newResidents = [...(location.residents || [])];
-      if (newLivesOnCampus) {
-        // Adding to campus — set character home to school location
-        if (!newResidents.some(r => r.character_id === char.id)) {
-          newResidents.push({ character_id: char.id, character_name: char.name, moved_in_date: new Date().toISOString() });
-        }
-        await base44.entities.LocationReference.update(location.id, { residents: newResidents });
-        await base44.entities.Character.update(char.id, { current_home_location_id: location.id });
-      } else {
-        // Removing from campus — restore home only if currently pointing to this school
-        newResidents = newResidents.filter(r => r.character_id !== char.id);
-        await base44.entities.LocationReference.update(location.id, { residents: newResidents });
-        if (char.current_home_location_id === location.id) {
-          await base44.entities.Character.update(char.id, { current_home_location_id: null });
-        }
-      }
+    try {
+      await base44.functions.invoke('updateSchoolEnrollment', {
+        location_id: location.id,
+        character_id: student.character_id,
+        fields: {
+          course_name: newCourseName,
+          enroll_date: newEnrollDate,
+          start_date: newStartDate,
+          end_date: newEndDate,
+          scholarship_enabled: newScholarship,
+          tuition_amount: newScholarship ? 0 : (location.tuition_cost || 0),
+          lives_on_campus: newLivesOnCampus,
+          ...(academicScheduling ? { academic_schedule: dayMapToSchedule(editFields.academic_schedule) } : {}),
+        },
+      });
+    } catch (err) {
+      setSaveError(err?.response?.data?.error || err?.message || 'Enrollment could not be saved');
+      return;
     }
-
-    // 3. Sync dates back to Character.education_enrollments[] and Character.completed_education[]
-    // This keeps the character profile education section in sync with the location page.
-    if (char) {
-      // CRITICAL: lives_on_campus must be synced back to Character.education_enrollments[]
-      // so campusResidencyGuard reads the correct value from the Character record.
-      const syncFields = {
-        course_name: newCourseName,
-        enroll_date: newEnrollDate,
-        start_date: newStartDate,
-        completion_date: newEndDate,
-        end_date: newEndDate,
-        scholarship_enabled: newScholarship,
-        lives_on_campus: newLivesOnCampus,
-      };
-      // This student's own class days and hours belong on their enrollment record.
-      if (academicScheduling) {
-        syncFields.academic_schedule = dayMapToSchedule(editFields.academic_schedule);
-      }
-
-      // Helper: patch matching enrollment entry in an array
-      const patchArray = (arr) => {
-        if (!Array.isArray(arr) || arr.length === 0) return null;
-        const matchesSchool = (e) => !!e && (
-          e.location_id === location.id ||
-          e.in_person_location_id === location.id ||
-          (e.course_name && e.course_name === (student.course_name || location.name))
-        );
-        // The ACTIVE entry is the one the roster reads, so it is the one a save must
-        // change. A previous drop/graduation leaves an older entry for the same school;
-        // patching that one saved nothing the roster could ever show.
-        let idx = arr.findIndex(e => matchesSchool(e) && e.status === 'active');
-        if (idx === -1) idx = arr.findIndex(matchesSchool);
-        if (idx === -1) return null;
-        const patched = [...arr];
-        patched[idx] = { ...patched[idx], ...syncFields, status: 'active' };
-        return patched;
-      };
-
-      let patchedEnrollments = patchArray(char.education_enrollments);
-      // A student enrolled before this record existed has no entry to patch — one is
-      // created here so the schedule the user just set is not silently lost.
-      if (academicScheduling && !patchedEnrollments) {
-        patchedEnrollments = [
-          ...(Array.isArray(char.education_enrollments) ? char.education_enrollments : []),
-          {
-            location_id: location.id,
-            location_name: location.name,
-            status: 'active',
-            ...syncFields,
-          },
-        ];
-      }
-      const patchedCompleted = patchArray(char.completed_education);
-
-      const charUpdate = {};
-      if (patchedEnrollments) charUpdate.education_enrollments = patchedEnrollments;
-      if (patchedCompleted) charUpdate.completed_education = patchedCompleted;
-      if (Object.keys(charUpdate).length > 0) {
-        await base44.entities.Character.update(char.id, charUpdate);
-      }
-    }
+    setSaveError('');
 
     queryClient.invalidateQueries({ queryKey: ['locationReferences'] });
     queryClient.invalidateQueries({ queryKey: ['characters', currentUser?.email] });
@@ -767,7 +705,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
                 || (!!char && isEligibleSchoolHousingResident(char, location));
               const isEditing = editingStudentId === student.character_id;
               // This student's own class days and hours, read from their enrollment record.
-              const studentSchedule = academicScheduling ? studentAcademicSchedule(char, location) : [];
+              const studentSchedule = academicScheduling ? studentAcademicSchedule(char, location, student) : [];
               return (
                 <div key={idx} className="bg-card border border-border rounded-xl p-3 space-y-2">
                   {/* Header row — always visible */}
