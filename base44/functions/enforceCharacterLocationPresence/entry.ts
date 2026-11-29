@@ -1272,7 +1272,10 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       return { disposition: 'rejected', canonicalFields: {}, reason: 'no_school_location' };
     }
     const schoolLoc = locationMap[schoolLocId];
+    // Required attendance is an authorized interruption: it ends the active sleep cycle.
+    const wasSleepingBeforeSchool = currentStatus === 'sleeping' || currentStatus === 'napping';
     const canonicalFields = {
+      ...(wasSleepingBeforeSchool ? { last_wake_time: etTime.toISOString() } : {}),
       resolved_current_location_id: schoolLocId,
       resolved_current_location_name: schoolLoc?.name || character.education_location_name || 'School',
       resolved_location_type: 'school',

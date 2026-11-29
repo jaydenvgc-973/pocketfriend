@@ -332,6 +332,33 @@ Deno.serve(async (req) => {
           });
           routeResult = invokeRes?.data || invokeRes;
           updated = routeResult?.disposition === 'accepted' || routeResult?.disposition === 'redirected' || routeResult?.disposition === 'modified';
+          // Required school attendance is an authorized interruption. The authority has
+          // committed the wake (last_wake_time, sleep lock released); the ended sleep
+          // cycle and the wake itself are recorded here, at the actual time of waking,
+          // exactly as the work-shift wake already is.
+          if (updated && (char.resolved_presence_status === 'sleeping' || char.resolved_presence_status === 'napping')) {
+            const _sleepingStatus = char.resolved_presence_status;
+            try {
+              await base44.asServiceRole.entities.SleepTransition.create({
+                character_id: targetCharId, character_name: char.name, owner_email: char.owner_email,
+                transition_type: _sleepingStatus === 'napping' ? 'nap_end' : 'sleep_end',
+                from_status: _sleepingStatus, to_status: 'at_school',
+                authority: 'school_schedule_wake', reason: 'School attendance began — woke for school.',
+                timestamp: now.toISOString(),
+                state_start_ref: _sleepingStatus === 'napping' ? (char.last_nap_time || null) : (char.last_sleep_start || null),
+              });
+              await base44.asServiceRole.entities.LifeEvent.create({
+                character_id: targetCharId, character_name: char.name,
+                event_type: 'routine_positive_event', valence: 'neutral', severity: 'minor',
+                title: 'Woke up for school',
+                description: `${char.name} woke up for school.`,
+                emotional_impact: 'groggy, focused',
+                triggered_by: 'life_simulation',
+                timestamp: now.toISOString(),
+                context_tags: ['sleep_end', 'woke_up', 'school_schedule'],
+              });
+            } catch (_wakeProofError) { /* non-reverting — the attendance itself is committed */ }
+          }
         } catch (invokeErr) {
           return Response.json({ updated: false, reason: 'authority_invoke_failed', error: invokeErr.message, next_execution_time: null });
         }

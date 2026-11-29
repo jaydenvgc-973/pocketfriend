@@ -651,83 +651,14 @@ export function isCharacterAsleep(character, locationMap) {
     // Only evaluate ordinary sleep/napping
     if (status !== 'sleeping' && status !== 'napping') return false;
 
-    const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    const currentMin = nowET.getHours() * 60 + nowET.getMinutes();
-    const dayOfWeek = nowET.getDay();
-    const toMin = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
-
-    // ONE TRUTH: DB resolved_presence_status is the committed sleep state. The UI
-    // must NOT locally re-validate the sleep window or 8h cap and hide a committed
-    // sleep state as "awake" — that hides DB truth, unblocks travel, and breaks One
-    // Truth (DB says sleeping, UI says awake, character travels and violates sleep
-    // rules). The authority (enforceCharacterLocationPresence) is the sole writer
-    // and corrects stale sleep; the UI reflects the DB until it does. The ONLY
-    // UI-side override is an active scheduled obligation (work shift / school
-    // window), mirroring the authority's own obligation-first ordering.
-    // RULE 3: OBLIGATION GUARD (One Truth) — an active scheduled obligation overrides a
-    // stale DB sleeping state. A resolved_presence_status='sleeping' that the work/school
-    // automation has not yet overwritten must NOT suppress the live schedule: if the
-    // character is on an active work shift (and not blocked from work) or in a school
-    // window, they are NOT asleep — the schedule is authoritative. Blocked-from-work
-    // mirrors backend enforceCharacterWorkSchedule.isBlockedFromWork so a legitimately
-    // sick/emergency character is not forced awake. This keeps Home/Chat/Travel aligned.
-    const isBlockedFromWork =
-      (character.health_value !== undefined && character.health_value < 20) ||
-      (character.current_activity && character.current_activity.toLowerCase().includes('emergency'));
-
-    // Active work shift — character-level schedule
-    if (!isBlockedFromWork && character.work_start_time && character.work_end_time &&
-        Array.isArray(character.work_days) && character.work_days.length > 0 &&
-        character.work_days.includes(dayOfWeek)) {
-      const wStart = toMin(character.work_start_time);
-      const wEnd = toMin(character.work_end_time);
-      if (wStart !== null && wEnd !== null) {
-        const onShift = wEnd < wStart
-          ? (currentMin >= wStart || currentMin < wEnd)
-          : (currentMin >= wStart && currentMin < wEnd);
-        if (onShift) return false;
-      }
-    }
-
-    // Active work shift — location worker_shifts (requires locationMap)
-    if (!isBlockedFromWork && locationMap) {
-      const workLocIds = [];
-      if (character.occupation_location_id) workLocIds.push(character.occupation_location_id);
-      if (character.current_work_location_id && !workLocIds.includes(character.current_work_location_id)) workLocIds.push(character.current_work_location_id);
-      if (Array.isArray(character.additional_occupation_locations)) {
-        for (const entry of character.additional_occupation_locations) {
-          if (entry.location_id && !workLocIds.includes(entry.location_id)) workLocIds.push(entry.location_id);
-        }
-      }
-      for (const wLocId of workLocIds) {
-        const wLoc = locationMap[wLocId];
-        if (!wLoc) continue;
-        const shift = wLoc.worker_shifts?.[character.id];
-        if (shift && shift.start && shift.end) {
-          const sMin = toMin(shift.start);
-          const eMin = toMin(shift.end);
-          if (sMin !== null && eMin !== null) {
-            const onShift = eMin < sMin
-              ? (currentMin >= sMin || currentMin < eMin)
-              : (currentMin >= sMin && currentMin < eMin);
-            if (onShift) return false;
-          }
-        }
-      }
-    }
-
-    // Active school window
-    if (character.student_status === 'enrolled' && character.education_location_id &&
-        [1, 2, 3, 4, 5].includes(dayOfWeek)) {
-      let sStart = null, sEnd = null;
-      if (Array.isArray(character.education_enrollments) && character.education_enrollments.length > 0) {
-        const active = character.education_enrollments.find(e => e.status === 'active' && e.start_time && e.end_time);
-        if (active) { sStart = toMin(active.start_time); sEnd = toMin(active.end_time); }
-      }
-      if (sStart !== null && sEnd !== null && currentMin >= sStart && currentMin < sEnd) return false;
-    }
-
-    return true; // DB says sleeping/napping and no active obligation — asleep (One Truth)
+    // ONE TRUTH: resolved_presence_status is the committed sleep state, written solely by
+    // the presence authority. Every surface reads it exactly as it is — no page re-derives
+    // sleep from a work shift, a school window, a sleep window, elapsed time or energy.
+    // An authorized interruption (work, school, court) ends the cycle in the record itself,
+    // so a character is awake at that obligation because they were actually woken, not
+    // because a screen decided they must be. A committed wake inside a sleep window keeps
+    // them awake until the next window (see the NPC branch below).
+    return true;
   }
 
   // ── NPC types: evaluate clock window as before ────────────────────────────
@@ -802,8 +733,20 @@ export function isCharacterAsleep(character, locationMap) {
   if (!window || window.sleepStartMin == null || window.wakeMin == null) return false;
 
   const { sleepStartMin, wakeMin } = window;
-  if (sleepStartMin > wakeMin) {
-    return currentMinutes >= sleepStartMin || currentMinutes < wakeMin;
+  const inWindow = sleepStartMin > wakeMin
+    ? (currentMinutes >= sleepStartMin || currentMinutes < wakeMin)
+    : (currentMinutes >= sleepStartMin && currentMinutes < wakeMin);
+  if (!inWindow) return false;
+
+  // Guard 4: a committed wake inside this window. Every wake — natural completion, an
+  // authorized interruption, or a user-directed Wake Up — stamps last_wake_time, and the
+  // presence authority is the only writer of it. Someone woken after this window began is
+  // AWAKE until the next window starts; the window alone must never put them back to sleep.
+  if (character.last_wake_time) {
+    let minutesSinceWindowStart = currentMinutes - sleepStartMin;
+    if (minutesSinceWindowStart < 0) minutesSinceWindowStart += 1440;
+    const windowStartMs = Date.now() - minutesSinceWindowStart * 60 * 1000;
+    if (new Date(character.last_wake_time).getTime() > windowStartMs) return false;
   }
-  return currentMinutes >= sleepStartMin && currentMinutes < wakeMin;
+  return true;
 }

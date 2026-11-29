@@ -31,6 +31,14 @@ export async function commitCourtAttendance({ base44, characterId, payload, loca
   const destinationName = destination?.name || payload.requested_location_name || "Courthouse";
   const nowIso = new Date().toISOString();
 
+  // Required court attendance is an authorized interruption: a sleeping attendee is woken
+  // for it, so the ended sleep cycle is recorded at the actual time instead of staying
+  // open for a later scheduled completion to resolve.
+  const attendee = await base44.asServiceRole.entities.Character.get(characterId).catch(() => null);
+  const sleepingStatus = attendee?.resolved_presence_status === 'sleeping' ? 'sleeping'
+    : attendee?.resolved_presence_status === 'napping' ? 'napping'
+    : null;
+
   const fields: Record<string, any> = {
     resolved_current_location_id: destinationId,
     resolved_current_location_name: destinationName,
@@ -59,7 +67,39 @@ export async function commitCourtAttendance({ base44, characterId, payload, loca
     fields.presence_stay_lock_created_by = payload.presence_stay_lock_created_by || "system_automation";
   }
 
+  if (sleepingStatus) fields.last_wake_time = nowIso;
+
   await base44.asServiceRole.entities.Character.update(characterId, fields);
+
+  if (sleepingStatus) {
+    try {
+      await base44.asServiceRole.entities.SleepTransition.create({
+        character_id: characterId,
+        character_name: attendee?.name,
+        owner_email: ownerEmail || attendee?.owner_email,
+        transition_type: sleepingStatus === 'napping' ? 'nap_end' : 'sleep_end',
+        from_status: sleepingStatus,
+        to_status: 'visiting',
+        authority: 'court_attendance_wake',
+        reason: 'Required court attendance — woke to attend.',
+        timestamp: nowIso,
+        state_start_ref: sleepingStatus === 'napping' ? (attendee?.last_nap_time || null) : (attendee?.last_sleep_start || null),
+      });
+      await base44.asServiceRole.entities.LifeEvent.create({
+        character_id: characterId,
+        character_name: attendee?.name,
+        event_type: 'routine_positive_event',
+        valence: 'neutral',
+        severity: 'minor',
+        title: 'Woke up to attend court',
+        description: `${attendee?.name || 'They'} woke up for a required court appearance.`,
+        emotional_impact: 'groggy, focused',
+        triggered_by: 'life_simulation',
+        timestamp: nowIso,
+        context_tags: ['sleep_end', 'woke_up', 'court_attendance'],
+      });
+    } catch (_wakeProofError) { /* non-reverting — the attendance itself is committed */ }
+  }
 
   return {
     disposition: "accepted",

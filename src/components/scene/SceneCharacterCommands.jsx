@@ -1,14 +1,15 @@
 import { useMemo } from "react";
 import { base44 } from "@/api/base44Client";
 import SceneTargetPicker from "@/components/scene/SceneTargetPicker";
+import { isCharacterAsleep } from "@/lib/sleepUtils";
 
 /**
- * A character who is asleep is present but not conversational: sleeping, napping or
- * passed out. `isCharacterAsleep` is the app's existing sleep state — this only names it
- * in one place so the scene, the Who's Here row and the commands agree.
+ * A character who is asleep is present but not conversational. This is the app's one
+ * existing sleep state — the same `isCharacterAsleep` the scene's Who's Here row, Home,
+ * Chat and Travel already read — so whoever the app shows as asleep is exactly who the
+ * Wake Up action offers, and nobody shown as awake is offered it.
  */
-export const isSleepingCharacter = (c) =>
-  ["sleeping", "napping", "passed_out"].includes(c?.resolved_presence_status);
+export const isSleepingCharacter = (c) => isCharacterAsleep(c);
 
 /**
  * The workplace a person already has. Their own established employment decides it — a

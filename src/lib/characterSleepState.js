@@ -184,8 +184,22 @@ function isScheduledSleeping(character, etTime, locationMap) {
   if (!window || window.sleepStartMin == null || window.wakeMin == null) return false;
   const now = etTime.getHours() * 60 + etTime.getMinutes();
   const { sleepStartMin, wakeMin } = window;
-  if (sleepStartMin > wakeMin) return now >= sleepStartMin || now < wakeMin;
-  return now >= sleepStartMin && now < wakeMin;
+  const inWindow = sleepStartMin > wakeMin
+    ? (now >= sleepStartMin || now < wakeMin)
+    : (now >= sleepStartMin && now < wakeMin);
+  if (!inWindow) return false;
+
+  // A committed wake inside this window keeps the character awake until the next window
+  // begins. last_wake_time is written only by the presence authority, on every wake —
+  // natural completion, an authorized interruption, or a user-directed Wake Up. The same
+  // rule lives in sleepUtils.isCharacterAsleep, so every surface agrees on one state.
+  if (character.last_wake_time) {
+    let minutesSinceWindowStart = now - sleepStartMin;
+    if (minutesSinceWindowStart < 0) minutesSinceWindowStart += 1440;
+    const windowStartMs = etTime.getTime() - minutesSinceWindowStart * 60 * 1000;
+    if (new Date(character.last_wake_time).getTime() > windowStartMs) return false;
+  }
+  return true;
 }
 
 /**
@@ -232,64 +246,10 @@ export function getCharacterSleepState(character, locationMap) {
   // Ordinary sleep is valid ONLY when inside the explicit window AND all blockers pass.
   // DB sleeping/napping is a hint, not proof. The window is required.
   if (character.character_type === 'active_created_character') {
-    const toMinLocal = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
-    const nowMin    = nowET.getHours() * 60 + nowET.getMinutes();
-    const dayOfWeek = nowET.getDay();
-
-    // OBLIGATION OVERRIDE (One Truth) — an active scheduled obligation overrides a stale
-    // DB sleeping/napping state. Mirrors sleepUtils.isCharacterAsleep so every sleep consumer
-    // (Home card, ChatHeader, AlarmTool, getCharacterLivePresence) reads one truth: a
-    // character on an active work shift (not blocked) or in a school window is AWAKE at that
-    // obligation — not asleep — even if resolved_presence_status hasn't been overwritten yet.
-    const isBlockedFromWork =
-      (character.health_value !== undefined && character.health_value < 20) ||
-      (character.current_activity && character.current_activity.toLowerCase().includes('emergency'));
-    const obligationAwake = (() => {
-      if (!isBlockedFromWork && character.work_start_time && character.work_end_time &&
-          Array.isArray(character.work_days) && character.work_days.length > 0 &&
-          character.work_days.includes(dayOfWeek)) {
-        const wStart = toMinLocal(character.work_start_time);
-        const wEnd = toMinLocal(character.work_end_time);
-        if (wStart !== null && wEnd !== null) {
-          const onShift = wEnd < wStart ? (nowMin >= wStart || nowMin < wEnd) : (nowMin >= wStart && nowMin < wEnd);
-          if (onShift) return { awake: true, reason: 'work_shift_active' };
-        }
-      }
-      if (!isBlockedFromWork && locationMap) {
-        const workLocIds = [];
-        if (character.occupation_location_id) workLocIds.push(character.occupation_location_id);
-        if (character.current_work_location_id && !workLocIds.includes(character.current_work_location_id)) workLocIds.push(character.current_work_location_id);
-        if (Array.isArray(character.additional_occupation_locations)) {
-          for (const entry of character.additional_occupation_locations) {
-            if (entry.location_id && !workLocIds.includes(entry.location_id)) workLocIds.push(entry.location_id);
-          }
-        }
-        for (const wLocId of workLocIds) {
-          const wLoc = locationMap[wLocId];
-          if (!wLoc) continue;
-          const shift = wLoc.worker_shifts?.[character.id];
-          if (shift && shift.start && shift.end) {
-            const sMin = toMinLocal(shift.start);
-            const eMin = toMinLocal(shift.end);
-            if (sMin !== null && eMin !== null) {
-              const onShift = eMin < sMin ? (nowMin >= sMin || nowMin < eMin) : (nowMin >= sMin && nowMin < eMin);
-              if (onShift) return { awake: true, reason: 'worker_shift_active' };
-            }
-          }
-        }
-      }
-      if (character.student_status === 'enrolled' && character.education_location_id &&
-          [1, 2, 3, 4, 5].includes(dayOfWeek) &&
-          Array.isArray(character.education_enrollments) && character.education_enrollments.length > 0) {
-        const active = character.education_enrollments.find(e => e.status === 'active' && e.start_time && e.end_time);
-        if (active) {
-          const sStart = toMinLocal(active.start_time);
-          const sEnd = toMinLocal(active.end_time);
-          if (sStart !== null && sEnd !== null && nowMin >= sStart && nowMin < sEnd) return { awake: true, reason: 'school_window_active' };
-        }
-      }
-      return { awake: false };
-    })();
+    // ONE TRUTH: the committed presence is read as it is. No screen re-derives sleep from a
+    // work shift, a school window, elapsed time or energy — the authorized interruption
+    // systems end the sleep cycle in the record, so the character is awake there because
+    // they were actually woken.
 
     // passed_out is an involuntary collapse state — mechanically and visually distinct from sleeping.
     // isSleeping is FALSE — this is NOT voluntary sleep.
@@ -363,16 +323,7 @@ export function getCharacterSleepState(character, locationMap) {
     // Locally hiding a DB sleep state breaks One Truth: DB says sleeping, UI says
     // awake, travel is not blocked → the character travels and violates sleep rules.
     // The ONLY UI-side override is an active scheduled obligation (work shift /
-    // school window), which mirrors the authority's own obligation-first ordering.
     if (status === 'sleeping') {
-      if (obligationAwake.awake) {
-        return {
-          isSleeping: false, isNapping: false, displayLabel: 'awake',
-          contextLabel: null, visible_label: null, confidence: 1,
-          stale_risk: false, isLikelyStale: false,
-          blockingCondition: `obligation_${obligationAwake.reason}`,
-        };
-      }
       return {
         isSleeping: true,
         isNapping: false,
@@ -395,14 +346,6 @@ export function getCharacterSleepState(character, locationMap) {
     // checks — that hides the committed state, unblocks travel, and breaks One
     // Truth. The authority corrects stale naps; the UI reflects the DB until then.
     if (status === 'napping') {
-      if (obligationAwake.awake) {
-        return {
-          isSleeping: false, isNapping: false, displayLabel: 'awake',
-          contextLabel: null, visible_label: null, confidence: 1,
-          stale_risk: false, isLikelyStale: false,
-          blockingCondition: `obligation_${obligationAwake.reason}`,
-        };
-      }
       // Confinement — the authority commits incarcerated/house_arrest, so a DB
       // 'napping' here is a contradiction; confinement wins (treat as awake).
       if (character.is_jailed || character.house_arrest_active) {
