@@ -16,6 +16,15 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.59';
  * account's profile, memories, needs, finances or private fields.
  */
 const GATEWAY_HOUSE_KEY = 'gateway_house';
+const SHARED_RESIDENCE_VENUE_TYPE = 'shared_residence';
+
+// A shared residence is either the administrator's Gateway House or a property its
+// owner explicitly designated with the shared_residence venue type. The designation is
+// read from the record, so every account gets the same answer.
+const isDesignated = (loc) => !!loc && (
+  loc.canonical_location_key === GATEWAY_HOUSE_KEY
+  || (loc.venue_types || []).includes(SHARED_RESIDENCE_VENUE_TYPE)
+);
 
 const asArray = (res) => (Array.isArray(res) ? res : (res?.items || []));
 
@@ -30,7 +39,7 @@ Deno.serve(async (req) => {
     const found = await base44.asServiceRole.entities.LocationReference
       .filter(location_id ? { id: location_id } : { canonical_location_key: GATEWAY_HOUSE_KEY })
       .catch(() => []);
-    const loc = asArray(found).find((l) => l.canonical_location_key === GATEWAY_HOUSE_KEY) || null;
+    const loc = asArray(found).find((l) => (location_id ? l.id === location_id && isDesignated(l) : isDesignated(l))) || null;
     if (!loc) {
       return Response.json({ found: false, residents: [], units: [], resident_count: 0, unit_count: 0 });
     }

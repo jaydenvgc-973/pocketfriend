@@ -41,7 +41,8 @@ Deno.serve(async (req) => {
     // list is the cross-account record every user sees, so it cannot depend on
     // the caller's write access (the property belongs to the administrator).
     // Capacity is optional and administrator-set — absent or 0 means no limit.
-    const isSharedResidency = dest.canonical_location_key === 'gateway_house';
+    const isSharedResidency = dest.canonical_location_key === 'gateway_house'
+      || (dest.venue_types || []).includes('shared_residence');
     let sharedConfig = null;
     let destUnits = [...(dest.residential_units || [])];
     if (isSharedResidency) {
@@ -273,7 +274,7 @@ Deno.serve(async (req) => {
           resident_family_members: sourceFamilyMembers,
         };
         // Leaving a shared residence also vacates its apartment unit.
-        if (source.canonical_location_key === 'gateway_house') {
+        if (source.canonical_location_key === 'gateway_house' || (source.venue_types || []).includes('shared_residence')) {
           sourcePayload.residential_units = (source.residential_units || []).map(u => ({
             ...u,
             occupant_character_ids: (u.occupant_character_ids || []).filter(id => !moversToMove.includes(id)),
@@ -281,7 +282,7 @@ Deno.serve(async (req) => {
         }
         // Leaving a shared location must reach the same cross-account record its owner
         // holds — only the resident lists are written, never its structure.
-        const sourceWriter = (source.canonical_location_key === 'gateway_house' || source.scope === 'shared')
+        const sourceWriter = (source.canonical_location_key === 'gateway_house' || (source.venue_types || []).includes('shared_residence') || source.scope === 'shared')
           ? base44.asServiceRole.entities.LocationReference
           : base44.entities.LocationReference;
         await sourceWriter.update(sourceHomeId, sourcePayload);

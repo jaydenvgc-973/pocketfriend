@@ -76,3 +76,48 @@ export function buildFamilySection(character) {
   // The AUTHORITATIVE FAMILY KNOWLEDGE block (injected separately) is the final word.
   return '';
 }
+
+// ── LONG-TERM MEMORY BANK ────────────────────────────────────────────────────
+export function buildMemoryBlock(memories) {
+  if (!memories || memories.length === 0) return "";
+  const lines = memories.slice(0, 14).map(m => {
+    const title = m.title || m.memory_text?.substring(0, 60) || 'Memory';
+    const desc = m.description || m.memory_text || '';
+    return `- ${title}: ${desc.substring(0, 200)}`;
+  });
+  return `\nLONG-TERM MEMORY BANK (${memories.length} stored — reference naturally when relevant, do NOT force):\n${lines.join('\n')}\n`;
+}
+
+// ── MODE-SPECIFIC INSTRUCTION BLOCKS ─────────────────────────────────────────
+export function buildModeBlock(interactionContext) {
+  const blocks = {
+    direct_chat: `\nCRITICAL — DIRECT MESSAGE MODE:\nYour output (text_content) must be ONLY what you would actually type or say — dialogue, not narration. No third-person narration. No action prose. No stage directions. Just dialogue.\n`,
+    text: `\nMODE: TEXT MESSAGING. Keep responses short like real texts. Casual abbreviations sometimes. No long paragraphs.\n`,
+    group_chat: `\nMODE: GROUP CHAT. You can address other participants directly — not just the user. React to whoever just spoke. Address them by name.\n`,
+    world_contacts: `\nMODE: WORLD CONTACTS / PHONE CALL. You are a real person in this character's social world. Speak naturally as you would to someone you know.\n`,
+    scene: `\nMODE: SCENE / IN-PERSON. You are physically present. Your physical presence, body language, and surroundings are visible. Respond accordingly.\n`,
+    narrative: `\nMODE: NARRATIVE GENERATION. Generate living timeline narrative in third-person. Reflect current location, time, and state exactly.\n`,
+    proactive: `\nMODE: PROACTIVE MESSAGE. Send a spontaneous, natural message — something that feels unplanned. 1-3 sentences max. Real texting style.\n`,
+    automatic_narrative: `\nMODE: AUTOMATIC NARRATIVE. Present-moment third-person narrative. Exact current state only. 2-4 sentences.\n`,
+  };
+  return blocks[interactionContext] || '';
+}
+
+// ── RESEARCH FINDINGS BLOCK ──────────────────────────────────────────────────
+// Genuine web research results become CHARACTER knowledge on every surface that uses
+// the canonical context — never a guess.
+export function buildResearchFindingsBlock(webLookups) {
+  if (!webLookups || webLookups.length === 0) return '';
+  const lines = [];
+  lines.push('');
+  lines.push('════════════════════════════════════');
+  lines.push('RESEARCH FINDINGS — THINGS YOU HAVE ACTUALLY LOOKED UP');
+  lines.push("These are genuine web research results obtained through the application's research capability.");
+  lines.push('You may reference these as things you have actually found. They are real findings, not guesses.');
+  lines.push('If you reference these, cite the actual source or summary — do not embellish beyond what was found.');
+  lines.push('════════════════════════════════════');
+  for (const l of webLookups.slice(0, 10)) {
+    lines.push(`• "${l.search_query}" — Found: "${l.title}" by ${l.author_source}. Key info: ${l.summary}${l.url ? ` (Source: ${l.url})` : ''}`);
+  }
+  return '\n\n' + lines.join('\n') + '\n════════════════════════════════════';
+}

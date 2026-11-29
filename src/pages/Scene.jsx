@@ -1534,7 +1534,7 @@ export default function Scene() {
 
     // Identity and memory for everyone here, fetched together rather than one group after
     // the other — the same context as before, without the reply waiting twice.
-    const { crossMem, canonicalCtx } = await loadSceneResponseContext({ cast: [...broughtCharacters, ...selectedNpcs], characters, ownerEmail: currentUser?.email });
+    const { crossMem, canonicalCtx } = await loadSceneResponseContext({ cast: [...broughtCharacters, ...selectedNpcs], characters, ownerEmail: currentUser?.email, locationId: location?.id || null, spaceId: activeUnitId || null });
 
     try {
       // Established events stay canon: a narrative line is something that has ALREADY

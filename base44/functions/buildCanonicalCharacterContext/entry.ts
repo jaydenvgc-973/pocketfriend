@@ -30,7 +30,7 @@
  */
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
-import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock } from './promptBlocks.ts';
+import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
@@ -540,7 +540,18 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
     // A World has no city of its own — only its individual spaces do, so a World's own
     // field never stands in for the space the character is actually in.
     const _placeCity = (loc) => ((loc?.venue_types || []).includes('world') ? '' : _city(loc?.city));
-    const hereCity = _placeCity(pl) || _city(_spaceIn(pl)?.city);
+    // The place on screen in Scenes decides the city of this moment when it is known:
+    // a regular place's one saved City, or the exact space's own City inside a World.
+    const cityPlace = character.scene_place || pl;
+    const _sceneSpace = (() => {
+      const loc = character.scene_place;
+      const id = character.scene_space_id;
+      if (!loc || !id) return null;
+      return (loc.residential_units || []).find((u) => u.unit_id === id)
+        || (loc.workplaces || []).find((w) => w.workplace_id === id)
+        || (loc.environments || []).find((e) => e.id === id) || null;
+    })();
+    const hereCity = _placeCity(cityPlace) || _city(_sceneSpace?.city) || _city(_spaceIn(cityPlace)?.city);
     const homeCity = _placeCity(character.home_place) || _city(_spaceIn(character.home_place)?.city) || _city(character.city);
     if (hereCity) {
       const sameCity = homeCity && homeCity.toLowerCase() === hereCity.toLowerCase();
@@ -698,16 +709,6 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
 
   if (lines.length === 0) return "";
   return `\n════════════════════════════════════\nHARD FACTS — CURRENT TRUTH\nThese facts are locked. Generated dialogue and narration MUST NOT contradict them.\nIf a character lies, it must be intentional and personality-driven — never because memory retrieval failed.\n════════════════════════════════════\n${lines.join('\n')}\n════════════════════════════════════\n`;
-}
-
-function buildMemoryBlock(memories) {
-  if (!memories || memories.length === 0) return "";
-  const lines = memories.slice(0, 14).map(m => {
-    const title = m.title || m.memory_text?.substring(0, 60) || 'Memory';
-    const desc = m.description || m.memory_text || '';
-    return `- ${title}: ${desc.substring(0, 200)}`;
-  });
-  return `\nLONG-TERM MEMORY BANK (${memories.length} stored — reference naturally when relevant, do NOT force):\n${lines.join('\n')}\n`;
 }
 
 function buildSoapOperaLifeContext(character) {
@@ -907,21 +908,6 @@ function buildCoPresenceBlock(coPresence, speakingCharacter = null) {
   return block;
 }
 
-// ── MODE-SPECIFIC INSTRUCTION BLOCKS ─────────────────────────────────────────
-function buildModeBlock(interactionContext) {
-  const blocks = {
-    direct_chat: `\nCRITICAL — DIRECT MESSAGE MODE:\nYour output (text_content) must be ONLY what you would actually type or say — dialogue, not narration. No third-person narration. No action prose. No stage directions. Just dialogue.\n`,
-    text: `\nMODE: TEXT MESSAGING. Keep responses short like real texts. Casual abbreviations sometimes. No long paragraphs.\n`,
-    group_chat: `\nMODE: GROUP CHAT. You can address other participants directly — not just the user. React to whoever just spoke. Address them by name.\n`,
-    world_contacts: `\nMODE: WORLD CONTACTS / PHONE CALL. You are a real person in this character's social world. Speak naturally as you would to someone you know.\n`,
-    scene: `\nMODE: SCENE / IN-PERSON. You are physically present. Your physical presence, body language, and surroundings are visible. Respond accordingly.\n`,
-    narrative: `\nMODE: NARRATIVE GENERATION. Generate living timeline narrative in third-person. Reflect current location, time, and state exactly.\n`,
-    proactive: `\nMODE: PROACTIVE MESSAGE. Send a spontaneous, natural message — something that feels unplanned. 1-3 sentences max. Real texting style.\n`,
-    automatic_narrative: `\nMODE: AUTOMATIC NARRATIVE. Present-moment third-person narrative. Exact current state only. 2-4 sentences.\n`,
-  };
-  return blocks[interactionContext] || '';
-}
-
 // ── MARKETING / PROMOTION CAPABILITY BLOCK ────────────────────────────────────
 // Instructions for active Marketing/Promotion traits, connected to the real-world
 // information (world_context_cache, daily_weather_cache) already fetched daily.
@@ -1100,29 +1086,6 @@ function buildMarketingPromotionBlock(character, worldContextCache = null, weath
   return '\n\n' + lines.join('\n') + '\n════════════════════════════════════';
 }
 
-// ── RESEARCH FINDINGS BLOCK ──────────────────────────────────────────────────
-// Injects genuine web research results (WebLookup entity records) into the
-// canonical character context. This makes research findings CHARACTER knowledge
-// (available on all surfaces that use buildCanonicalCharacterContext) rather
-// than Chat-local knowledge. A character who genuinely looked something up
-// knows it whether the next interaction is Chat, World Phone, Proactive,
-// Gathering Room, or Narrative.
-function buildResearchFindingsBlock(webLookups) {
-  if (!webLookups || webLookups.length === 0) return '';
-  const lines = [];
-  lines.push('');
-  lines.push('════════════════════════════════════');
-  lines.push('RESEARCH FINDINGS — THINGS YOU HAVE ACTUALLY LOOKED UP');
-  lines.push('These are genuine web research results obtained through the application\'s research capability.');
-  lines.push('You may reference these as things you have actually found. They are real findings, not guesses.');
-  lines.push('If you reference these, cite the actual source or summary — do not embellish beyond what was found.');
-  lines.push('════════════════════════════════════');
-  for (const l of webLookups.slice(0, 10)) {
-    lines.push(`• "${l.search_query}" — Found: "${l.title}" by ${l.author_source}. Key info: ${l.summary}${l.url ? ` (Source: ${l.url})` : ''}`);
-  }
-  return '\n\n' + lines.join('\n') + '\n════════════════════════════════════';
-}
-
 // ── FULL CANONICAL SYSTEM PROMPT ─────────────────────────────────────────────
 function buildFullCanonicalPrompt(character, memories, worldName, interactionContext, lifeJournalBlock = '', recentMessageBlock = '', coPresence = null, userBirthdayFact = null, educationBlock = '', todayLocationBlock = '', worshipLocation = null, familyGraphBlock = '', wardrobeBlock = '', selfClothingBlock = '', clothingAwarenessBlock = '', userGender = null, activeStoryEventBlock = '', employmentIdentityBlock = '', employmentWorkplaces = null) {
   const userNameLabel = character.nickname_for_user || worldName || null;
@@ -1187,6 +1150,10 @@ Deno.serve(async (req) => {
       interactionContext = 'direct_chat',
       topKMemories = 14,
       ownerEmailHint = null,   // required when calling without a user session
+      // The Scenes page names the exact place (and the space inside it) on screen. When
+      // given, that place's saved City is the one the character is standing in.
+      sceneLocationId = null,
+      sceneSpaceId = null,
     } = await req.json();
 
     if (!characterId) {
@@ -1286,6 +1253,19 @@ Deno.serve(async (req) => {
     // The place record itself — what this location IS (its category, residency, employment,
     // enrollment, rabbit-hole identity). Loaded once so every prompt block describes the same place.
     try { const _pl = character.resolved_current_location_id ? await base44.asServiceRole.entities.LocationReference.filter({ id: character.resolved_current_location_id }, null, 1).catch(() => []) : []; if (_pl?.[0]) character = { ...character, current_place: _pl[0] }; } catch (_) {}
+
+    // The place the Scenes page actually has on screen — its own record, read the same way
+    // whether this account owns it or reaches it as a shared location. It decides only the
+    // city for this moment; authoritative presence is unchanged.
+    if (sceneLocationId) {
+      if (sceneLocationId !== character.resolved_current_location_id) {
+        try {
+          const _sp = await base44.asServiceRole.entities.LocationReference.filter({ id: sceneLocationId }, null, 1).catch(() => []);
+          if (_sp?.[0]) character = { ...character, scene_place: _sp[0] };
+        } catch (_) {}
+      }
+      if (sceneSpaceId) character = { ...character, scene_space_id: sceneSpaceId };
+    }
 
     // The place the character actually stays — loaded so a place that is not a building
     // (an encampment, a spot under a bridge, a park) is never described as one.

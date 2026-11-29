@@ -15,7 +15,7 @@ import { base44 } from "@/api/base44Client";
  * Context is additive: a call that fails leaves that person's block empty and the scene
  * continues, exactly as before.
  */
-export async function loadSceneResponseContext({ cast = [], characters = [], ownerEmail = null }) {
+export async function loadSceneResponseContext({ cast = [], characters = [], ownerEmail = null, locationId = null, spaceId = null }) {
   const ids = [...new Set((cast || []).filter((c) => c && !c.isNpc && c.id).map((c) => c.id))];
   const crossMem = {};
   const canonicalCtx = {};
@@ -31,6 +31,10 @@ export async function loadSceneResponseContext({ cast = [], characters = [], own
         characterId: id,
         interactionContext: "scene",
         ownerEmailHint: charRecord?.owner_email || ownerEmail || null,
+        // The place on screen — its saved City is what these characters are standing in,
+        // read from the same record whether this account owns it or shares it.
+        sceneLocationId: locationId || null,
+        sceneSpaceId: spaceId || null,
       })
         .then((r) => { if (r?.data?.systemPrompt) canonicalCtx[id] = r.data.systemPrompt; })
         .catch(() => {}),

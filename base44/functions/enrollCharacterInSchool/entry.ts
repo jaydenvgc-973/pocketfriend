@@ -118,6 +118,13 @@ Deno.serve(async (req) => {
       // Only Residential enrollment changes residence — non-residential enrollment must NOT change home.
       // Home update is handled after this block only when effectiveLivesOnCampus === true.
 
+      // A school shared across accounts belongs to its own owner. A student enrolling from
+      // another account may only add their own roster row — so the roster/resident lists are
+      // written with service role. Its structure, name and configuration are never touched here.
+      const schoolWriter = (school.scope === 'shared' && school.owner_email && school.owner_email !== user.email)
+        ? base44.asServiceRole.entities.LocationReference
+        : base44.entities.LocationReference;
+
       // Update school enrolled_students — include all date + program fields so location card stays in sync
       const enrollNow = new Date().toISOString();
       const updatedStudents = [
@@ -136,7 +143,7 @@ Deno.serve(async (req) => {
           status: 'active',
         }
       ];
-      await base44.entities.LocationReference.update(school.id, { enrolled_students: updatedStudents });
+      await schoolWriter.update(school.id, { enrolled_students: updatedStudents });
 
       // Update character top-level student fields
       const charTopLevelUpdate = {
@@ -157,7 +164,7 @@ Deno.serve(async (req) => {
             character_name: character.name,
             moved_in_date: new Date().toISOString(),
           });
-          await base44.entities.LocationReference.update(school.id, { residents: currentResidents });
+          await schoolWriter.update(school.id, { residents: currentResidents });
         }
       }
       await base44.entities.Character.update(character_id, charTopLevelUpdate);
