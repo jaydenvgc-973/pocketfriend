@@ -72,7 +72,11 @@ async function buildOccupancy(base44, loc) {
   const unitByChar = new Map();
   units.forEach((u) => u.occupant_ids.forEach((id) => unitByChar.set(id, u)));
 
+  // A resident id whose character no longer exists cannot be rendered as a person —
+  // it would show a nameless "Resident" with no photo. Only ids that still resolve,
+  // or that the property itself recorded with a name, are listed.
   const residents = residentIds
+    .filter((id) => byId.has(id) || nameById.has(id))
     .map((id) => {
       const unit = unitByChar.get(id);
       return { ...person(id), unit_id: unit?.unit_id || null, unit_name: unit?.unit_name || null };
@@ -83,7 +87,7 @@ async function buildOccupancy(base44, loc) {
   const outUnits = units.map((u) => ({
     unit_id: u.unit_id,
     unit_name: u.unit_name,
-    occupants: u.occupant_ids.map(person),
+    occupants: u.occupant_ids.filter((id) => byId.has(id) || nameById.has(id)).map(person),
   }));
 
   const cfgRes = await base44.asServiceRole.entities.SharedResidency
