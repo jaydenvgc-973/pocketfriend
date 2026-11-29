@@ -88,6 +88,7 @@ import { isGovernmentActionId } from "@/lib/governmentVenues";
 import useGovernmentVenueScene from "@/hooks/useGovernmentVenueScene";
 import SceneChatFeed from "@/components/scene/SceneChatFeed";
 import SceneActionStrip from "@/components/scene/SceneActionStrip";
+import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import SceneRideFlow from "@/components/scene/SceneRideFlow";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import { runNextSceneTransition } from "@/lib/sceneNextScene";
@@ -144,6 +145,7 @@ export default function Scene() {
   // The scene's phone. A presentation layer over existing messaging, games and Scene Photo.
   const [showPhone, setShowPhone] = useState(false);
   const [actionCooldown, setActionCooldown] = useState(false);
+  const [showStayOvernight, setShowStayOvernight] = useState(false);
   // Go to Sleep / Wake Up / Go Home / Go to Work — which one is asking WHO right now.
   const [commandAction, setCommandAction] = useState(null);
   const [selectedNpcIds, setSelectedNpcIds] = useState(null);
@@ -2336,7 +2338,9 @@ export default function Scene() {
         onArriveAtDestination={handleArriveAtDestination}
         rideDestinationName={ride?.spaceLabel || ride?.destination?.name || null}
         onCharacterCommand={setCommandAction}
+        onStayOvernight={() => setShowStayOvernight(true)}
       />
+      {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
 
       {/* Go to Sleep / Wake Up / Go Home / Go to Work — asks who, then runs the existing
           sleep, presence and workplace authority for exactly those people. */}

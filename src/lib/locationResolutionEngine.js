@@ -610,6 +610,29 @@ export function resolveCharacterLocation(character, locationMap = {}, currentTim
   // returned the correct obligation location. Sleep is simply not inserted here.
   const characterIsSleeping = isCharacterSleeping(character, locationMap);
 
+  // LAYER 3.5A0: STAY OVERNIGHT — an explicit designation at a dwelling the character was
+  // invited to. Sleep resolves there instead of being pulled to their own home. Only the
+  // designation itself authorizes this; nothing else about the character implies it.
+  const overnightStayLocId = (character.presence_stay_lock === true
+    && String(character.presence_stay_lock_reason || '').startsWith('overnight_stay')
+    && character.presence_stay_lock_location_id
+    && locationMap[character.presence_stay_lock_location_id])
+    ? character.presence_stay_lock_location_id
+    : null;
+
+  if (characterIsSleeping && overnightStayLocId) {
+    const stayLoc = locationMap[overnightStayLocId];
+    return {
+      resolved_current_location_id: overnightStayLocId,
+      resolved_current_location_name: stayLoc.name || 'Overnight stay',
+      resolved_location_type: 'home',
+      resolved_presence_status: character.resolved_presence_status === 'napping' ? 'napping' : 'sleeping',
+      resolved_source_reason: 'overnight_stay',
+      resolved_zone: character.resolved_zone || null,
+      home_resolution_failed: false,
+    };
+  }
+
   // VGC ACTIVE-WINDOW GUARD: VGC Towers NPC residents follow the VGC travel
   // schedule, NOT their individual sleep schedules, during the active travel
   // window (10 AM – 1 AM ET). If the DB says visiting/social_visit and the

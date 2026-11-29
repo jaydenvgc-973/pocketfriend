@@ -242,7 +242,14 @@ Deno.serve(async (req) => {
     // commits the canonical nap state; only an accepted committed 'napping' result records
     // the nap_start downstream record. A redirected request (e.g., napping at work) moves
     // home first via must_resubmit_sleep — no nap_start is recorded from the redirect.
-    const napHomeId = char.current_home_location_id || char.resolved_current_location_id || null;
+    // An active Stay Overnight designation is the authority for where this sleep happens:
+    // the dwelling the character was invited to, not their own home.
+    const overnightStayActive = char.presence_stay_lock === true
+      && String(char.presence_stay_lock_reason || '').startsWith('overnight_stay')
+      && !!char.presence_stay_lock_location_id;
+    const napHomeId = overnightStayActive
+      ? char.presence_stay_lock_location_id
+      : (char.current_home_location_id || char.resolved_current_location_id || null);
     let napAuthRes = null;
     try {
       const ir = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {

@@ -737,7 +737,6 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       };
     }
 
-    // Not at work — validate the sleep location
     const sleepHomeId = requestedLocId || resolveValidSleepLocationId(character, locationMap);
     if (!sleepHomeId) {
       return { disposition: 'deferred', canonicalFields: {}, reason: 'no_valid_sleep_location' };
@@ -753,6 +752,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     const establishedSleepHomeId = resolveValidSleepLocationId(character, locationMap);
     if (
       requestedStatus === 'sleeping'
+      && !(character.presence_stay_lock === true && String(character.presence_stay_lock_reason || '').startsWith('overnight_stay') && character.presence_stay_lock_location_id === sleepHomeId)
       && establishedSleepHomeId
       && sleepHomeId !== establishedSleepHomeId
       && (locationMap[sleepHomeId]?.subtype || []).includes('unhoused_living_space')
@@ -819,8 +819,9 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       resolved_presence_status: requestedStatus,
       resolved_source_reason: requested.requested_source_reason || 'sleep_state',
       resolved_last_updated_at: new Date().toISOString(),
+      resolved_zone: (sleepHomeLoc?.usual_sleeping_zone || {})[character.id] || (Array.isArray(sleepHomeLoc?.residential_units) ? sleepHomeLoc.residential_units.map((u) => (u.usual_sleeping_zone || {})[character.id]).find(Boolean) : null) || null,
       presence_stay_lock: true,
-      presence_stay_lock_reason: requestedStatus === 'sleeping' ? 'sleep_state' : 'nap_state',
+      presence_stay_lock_reason: (character.presence_stay_lock === true && String(character.presence_stay_lock_reason || '').startsWith('overnight_stay') && character.presence_stay_lock_location_id === sleepHomeId) ? character.presence_stay_lock_reason : (requestedStatus === 'sleeping' ? 'sleep_state' : 'nap_state'),
       presence_stay_lock_authority: requested.requested_authority || 'enforceCharacterLocationPresence',
       presence_stay_lock_set_at: etTime.toISOString(),
       presence_stay_lock_created_by: 'system_automation',
@@ -884,24 +885,23 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   // current location unless another authorized transition moves the character.
   // It does NOT automatically force "home".
   if (requestedStatus === 'home' && ['sleeping', 'napping', 'passed_out', 'hospitalized'].includes(currentStatus)) {
-    // Wake — preserve current location if it's a valid home, otherwise use resolved sleep home.
-    // During Vacation Mode, the Vacation Home IS the effective home — recognize it here so
-    // waking at the Vacation Home does not get reclassified as "not home" and redirected.
     const currentLoc = currentLocId ? locationMap[currentLocId] : null;
     const isAtHome = currentLoc && (currentLoc.category === 'home'
       || character.current_home_location_id === currentLocId
       || (character.vacation_mode === true && character.vacation_home_location_id === currentLocId));
-    const wakeLocId = isAtHome ? currentLocId : resolveValidSleepLocationId(character, locationMap);
+    const overnightHeld = character.presence_stay_lock === true && String(character.presence_stay_lock_reason || '').startsWith('overnight_stay') && !!character.presence_stay_lock_location_id;
+    const keepOvernight = overnightHeld && currentStatus === 'napping';
+    const wakeLocId = (overnightHeld && character.presence_stay_lock_location_id) || (isAtHome ? currentLocId : resolveValidSleepLocationId(character, locationMap));
     const wakeLoc = wakeLocId ? locationMap[wakeLocId] : null;
     const canonicalFields = {
       resolved_presence_status: 'home',
       resolved_source_reason: requested.requested_source_reason || 'wake',
       resolved_last_updated_at: new Date().toISOString(),
       last_wake_time: requested.requested_timestamp || etTime.toISOString(),
-      presence_stay_lock: false,
-      presence_stay_lock_reason: null,
-      presence_stay_lock_authority: null,
-      presence_stay_lock_release_condition: null,
+      presence_stay_lock: keepOvernight,
+      presence_stay_lock_location_id: keepOvernight ? character.presence_stay_lock_location_id : null,
+      presence_stay_lock_reason: keepOvernight ? character.presence_stay_lock_reason : null,
+      presence_stay_lock_release_condition: keepOvernight ? 'sleep_complete' : null,
     };
     if (wakeLocId && wakeLocId !== currentLocId) {
       canonicalFields.resolved_current_location_id = wakeLocId;

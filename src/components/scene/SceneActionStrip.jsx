@@ -107,6 +107,9 @@ export default function SceneActionStrip({
   // The four character commands. Each one asks WHO from the people who are here, then
   // runs the existing sleep / presence / workplace functionality for exactly those people.
   onCharacterCommand = null,
+  // Stay Overnight — explicit permission for someone here to sleep at this exact
+  // dwelling tonight. Uses the existing stay-lock fields only.
+  onStayOvernight = null,
 }) {
   const baseList = stripActions(courtCase
     ? actions.filter((a) => !getCourtActionAuthority(a.id) || courtActors(courtCase, a.id).length > 0)
@@ -229,6 +232,18 @@ export default function SceneActionStrip({
         {open && folder.key === "general" && !inRide && CHARACTER_COMMANDS.general.map(renderCommand)}
         {/* Go to Sleep and Wake Up lead the Life Needs activities. */}
         {open && folder.key === "needs" && CHARACTER_COMMANDS.needs.map(renderCommand)}
+        {/* Stay Overnight sits with sleep: permission for tonight, never a housing change. */}
+        {open && folder.key === "needs" && onStayOvernight && !inRide && (
+          <button
+            onClick={onStayOvernight}
+            disabled={actionCooldown}
+            title="Allow someone here to sleep at this dwelling tonight"
+            className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}
+          >
+            <span className="text-base leading-none">🛏️</span>
+            <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Stay Overnight</span>
+          </button>
+        )}
         {open && items.map(renderItem)}
         {/* Arrest is the last general activity, after Call the Cops. A car is not a venue:
             custody is not something this scene can carry out. */}
