@@ -62,9 +62,17 @@ Deno.serve(async (req) => {
       resolved_current_location_name: character.resolved_current_location_name,
     };
 
+    // The residential city follows the new residence: the destination's own City, or the
+    // apartment / living space this character is assigned to inside a World. A residence
+    // with no city leaves the character's own City exactly as entered.
+    const destUnit = (toLocation.residential_units || []).find(u => (u.occupant_character_ids || []).includes(characterId));
+    const destEnv = (toLocation.environments || []).find(e => (e.occupant_character_ids || []).includes(characterId));
+    const destCity = String(destUnit?.city || destEnv?.city || toLocation.city || '').trim();
+
     // 1. Update character's home + resolved location
     await base44.asServiceRole.entities.Character.update(characterId, {
       current_home_location_id: toLocationId,
+      ...(destCity ? { city: destCity } : {}),
       resolved_current_location_id: toLocationId,
       resolved_current_location_name: toLocation.name,
       resolved_presence_status: 'home',

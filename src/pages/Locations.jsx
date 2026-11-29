@@ -61,6 +61,8 @@ import { getLeadershipConfig } from "@/lib/locationLeadership";
 import LocationLeadershipSection from "@/components/location/LocationLeadershipSection";
 import { renameZoneInForm, moveZoneInForm } from "@/lib/zoneOrder";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
+import { getWorkerAvailabilityV2 } from "@/lib/workerAvailability";
+import { syncResidentialCity } from "@/lib/residentialCity";
 
 // Zone presets, categories and subtypes live in src/lib/locationFormConfig.js
 
@@ -356,110 +358,7 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
 
 // Work categories and day labels live in src/lib/locationFormConfig.js
 
-function formatShift(shift) {
-  if (!shift) return null;
-  const parts = [];
-  if (shift.start && shift.end) parts.push(`${shift.start}–${shift.end}`);
-  if (shift.days?.length > 0) parts.push(shift.days.map(d => DAY_LABELS[d]).join('/'));
-  return parts.join(' ') || null;
-}
-
-function isShiftCurrentlyActive(shift) {
-  if (!shift?.start || !shift?.end || !shift?.days) return false;
-  const now = new Date();
-  const day = now.getDay();
-  const hour = now.getHours();
-  if (!shift.days.includes(day)) return false;
-  const [startH] = shift.start.split(':').map(Number);
-  const [endH] = shift.end.split(':').map(Number);
-  return hour >= startH && hour < endH;
-}
-
-function getWorkerAvailabilityV2(character, allLocations, currentLocationId = null) {
-  if (!character) return { status: 'unavailable', allJobs: [] };
-
-  const seenLocIds = new Set();
-  const allJobs = [];
-
-  // ── SOURCE 1: LocationReference.worker_character_ids (ground truth) ──────────
-  // Scan ALL locations for any that list this character as a worker.
-  // This catches assignments where Character.occupation_location_id hasn't been synced yet.
-  // A multi-purpose property employs people through the businesses inside it, so each of
-  // those businesses is listed by its own name — the property is only where it operates.
-  allLocations.forEach(loc => {
-    if (seenLocIds.has(loc.id)) return;
-    const isPropertyWorker = (loc.worker_character_ids || []).includes(character.id);
-    const memberWorkplaces = (loc.workplaces || [])
-      .filter(w => w?.name && (w.worker_character_ids || []).includes(character.id));
-    if (!isPropertyWorker && memberWorkplaces.length === 0) return;
-    seenLocIds.add(loc.id);
-    const shift = formatShiftDisplay(loc.worker_shifts?.[character.id]);
-    const jobTitle = loc.worker_job_titles?.[character.id] || null;
-    if (memberWorkplaces.length > 0) {
-      memberWorkplaces.forEach(w => {
-        allJobs.push({ name: w.name, title: jobTitle, shift, locationId: loc.id });
-      });
-      return;
-    }
-    // The property being edited is what this picker is assigning to, so the property
-    // itself is not listed — its businesses above still are.
-    if (loc.id === currentLocationId) return;
-    allJobs.push({ name: loc.name, title: jobTitle, shift, locationId: loc.id });
-  });
-
-  // ── SOURCE 2: Character.occupation_location_id (may be ahead of LocationReference) ──
-  if (character.occupation_location_id && character.occupation_location_id !== currentLocationId && !seenLocIds.has(character.occupation_location_id)) {
-    const loc = allLocations.find(l => l.id === character.occupation_location_id);
-    if (loc) {
-      seenLocIds.add(loc.id);
-      const shift = loc.worker_shifts?.[character.id];
-      const jobTitle = character.work_details?.job_title || loc.worker_job_titles?.[character.id] || null;
-      allJobs.push({ name: loc.name, title: jobTitle, shift: formatShiftDisplay(shift), locationId: loc.id });
-    } else {
-      // Location not in map yet — use Character-stored name as fallback
-      const storedName = character.occupation_location_name;
-      if (storedName) {
-        seenLocIds.add(character.occupation_location_id);
-        const storedTitle = character.work_details?.job_title || null;
-        const storedShift = (character.work_start_time && character.work_end_time)
-          ? formatShiftDisplay({ start: character.work_start_time, end: character.work_end_time, days: character.work_days })
-          : null;
-        allJobs.push({ name: storedName, title: storedTitle, shift: storedShift, locationId: character.occupation_location_id });
-      }
-    }
-  }
-
-  // ── SOURCE 3: Character.additional_occupation_locations ───────────────────────
-  if (Array.isArray(character.additional_occupation_locations)) {
-    character.additional_occupation_locations.forEach(addlOcc => {
-      if (!addlOcc.location_id) return;
-      if (addlOcc.location_id === currentLocationId) return;
-      if (seenLocIds.has(addlOcc.location_id)) return;
-      seenLocIds.add(addlOcc.location_id);
-      const loc = allLocations.find(l => l.id === addlOcc.location_id);
-      if (loc) {
-        const shift = loc.worker_shifts?.[character.id];
-        const jobTitle = addlOcc.job_title || loc.worker_job_titles?.[character.id] || null;
-        allJobs.push({ name: addlOcc.location_name || loc.name, title: jobTitle, shift: formatShiftDisplay(shift), locationId: loc.id });
-      } else if (addlOcc.location_name) {
-        // Location not loaded — use Character-stored data
-        allJobs.push({ name: addlOcc.location_name, title: addlOcc.job_title || null, shift: null, locationId: addlOcc.location_id });
-      }
-    });
-  }
-
-  const availability = calculateCharacterAvailability(character, allLocations, currentLocationId);
-
-  return {
-    status: availability.status,
-    jobCount: allJobs.length,
-    allJobs,
-    // The character's own class days and hours, read from their enrollment records —
-    // shown beside their work schedules so an employee is never scheduled over a class.
-    allEducation: resolveAcademicScheduleRows(character),
-    isOnShiftNow: availability.isOnShiftNow,
-  };
-}
+// Worker availability and shift formatting live in src/lib/workerAvailability.js
 
 function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplicate, isWorkerTooYoung, getNPCAge, allLocations = [], currentUser = {}, userSettings = null, sharedOccupancy = null, worldMode = false }) {
   const queryClient = useQueryClient();
@@ -581,6 +480,9 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     subtype: Array.isArray(editingLocation?.subtype) ? editingLocation.subtype : (editingLocation?.subtype ? [editingLocation.subtype] : []),
     features: editingLocation?.features || [],
     description: editingLocation?.description || "",
+    // One City for the whole property: every workspace, residence, room and zone inside it
+    // is in this city. Worlds keep their cities on the individual spaces instead.
+    city: editingLocation?.city || "",
     keywords: editingLocation?.keywords?.join(", ") || "",
     zones: editingLocation?.zones || [],
     // The World's own cover image — a single picture of the whole environment. It lives
@@ -938,6 +840,25 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
 
       <Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Jayden's Apartment, Downtown Gym" className="h-11 rounded-xl" />
 
+      {/* ── CITY ──
+          One city for the entire property. Its workspaces, apartments, residences, rooms
+          and zones are all in this city — none of them carries a city of its own. A World
+          is different: its spaces are given their own cities where they are configured. */}
+      {!isWorldMode && (
+        <div>
+          <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">City</label>
+          <Input
+            value={form.city}
+            onChange={e => update("city", e.target.value)}
+            placeholder="e.g. Paterson, Newark, Briarwick City"
+            className="h-11 rounded-xl"
+          />
+          <p className="text-[10px] text-muted-foreground mt-1">
+            Real or fictional. One city for the whole place — everything inside it is here.
+          </p>
+        </div>
+      )}
+
       <div className="space-y-3">
         <label className="text-xs text-muted-foreground uppercase tracking-wider block">Type</label>
         <div className="grid grid-cols-3 gap-2">
@@ -1178,6 +1099,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         <OnSiteResidenceSection
           form={form}
           setForm={setForm}
+          isWorld={isWorldMode}
+          worldCity={form.name}
           locationName={form.name}
           editingLocationId={editingLocation?.id}
           characters={allAssignableCharacters}
@@ -1464,6 +1387,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       <ResidentialUnitsSections
         form={form}
         setForm={setForm}
+        isWorld={isWorldMode}
+        worldCity={form.name}
         editingLocation={editingLocation}
         isAdmin={currentUser?.role === 'admin'}
         allCharacters={allCharacters}
@@ -1485,6 +1410,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         <WorkplaceManager
           workplaces={form.workplaces || []}
           onChange={(list) => update('workplaces', list)}
+          isWorld={isWorldMode}
+          worldCity={form.name}
           zones={form.zones}
           subtypeOptions={SUBTYPE_OPTIONS}
           subtypeLabels={SUBTYPE_LABELS}
@@ -1995,6 +1922,20 @@ export default function Locations() {
     };
     // ────────────────────────────────────────────────────────────────────────
 
+    // ── WORLD SPACE CITIES ────────────────────────────────────────────────────
+    // Inside a World each workspace and residential space starts in the World's own city.
+    // Only a space with no city yet receives it — a city the user has set is never
+    // replaced, no other space is touched, and the World's own name is never changed.
+    if (isWorldLocation(saveData) || worldMode) {
+      const worldCityName = (saveData.name || "").trim();
+      if (worldCityName) {
+        const withCity = (space) => (String(space?.city || "").trim() ? space : { ...space, city: worldCityName });
+        saveData.workplaces = (saveData.workplaces || []).map(withCity);
+        saveData.residential_units = (saveData.residential_units || []).map(withCity);
+        saveData.environments = (saveData.environments || []).map(e => (e?.type === "residential" ? withCity(e) : e));
+      }
+    }
+
     if (editingLocationId) {
       // When a saved place (is_real_world) is edited and saved, convert it to a
       // regular app location by clearing the flag — it then appears in "All Locations".
@@ -2087,6 +2028,16 @@ export default function Locations() {
         }).catch(err => console.error(`[HOUSING] Failed to update temp housing for ${charId}:`, err.message));
       }
     }
+
+    // ── RESIDENTIAL CITY ──────────────────────────────────────────────────────
+    // Each resident's existing Main Identity City reflects the city of the place they
+    // live: the property's own City, or their own residence's City inside a World. A
+    // residence with no established city leaves the character's own City untouched.
+    await syncResidentialCity({
+      location: { ...saveData, id: locationId },
+      characterIds: formData.resident_character_ids || [],
+      characters,
+    });
 
     const workerIds = saveData.worker_character_ids || [];
     const isEducation = saveData.category === 'school' || saveData.category === 'education';

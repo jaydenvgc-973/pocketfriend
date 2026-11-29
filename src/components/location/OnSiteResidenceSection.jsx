@@ -31,6 +31,10 @@ export default function OnSiteResidenceSection({
   // What the parent property is called in this section's copy. A business property is a
   // business; a Generic location that contains living spaces is a property.
   contextLabel = "business",
+  // Inside a World each residence is in its own city. A regular property has one City for
+  // the whole place, so no per-residence city is offered there.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [editingId, setEditingId] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -201,6 +205,8 @@ export default function OnSiteResidenceSection({
           category={form.category}
           subtype={form.subtype}
           locationDescription={form.description}
+          isWorld={isWorld}
+          worldCity={worldCity}
           onAddPropertyZone={addPropertyZone}
           onAddPropertyZoneImage={addPropertyZoneImage}
           onRemovePropertyZoneImage={removePropertyZoneImage}

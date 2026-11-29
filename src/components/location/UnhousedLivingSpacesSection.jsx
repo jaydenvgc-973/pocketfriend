@@ -31,6 +31,9 @@ export default function UnhousedLivingSpacesSection({
   locationName = "",
   locationDescription = "",
   onChange,
+  // Inside a World each living space is in its own city; a regular property has one City.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -86,6 +89,8 @@ export default function UnhousedLivingSpacesSection({
           typeOptions={["Tent", "Encampment", "Underpass", "Sleeping area", "Bench", "Vehicle", "Other"]}
           newUnitDefaults={{ living_space_kind: "unhoused_living_space", physical_setting: "outdoor" }}
           forcePhysicalSetting="outdoor"
+          isWorld={isWorld}
+          worldCity={worldCity}
         />
       )}
     </div>

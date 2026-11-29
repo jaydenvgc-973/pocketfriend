@@ -57,6 +57,10 @@ export default function ApartmentManager({
   // replaced by the fixed value, and the parent location's own setting is untouched.
   forcePhysicalSetting = "",
   typeOptions = null,
+  // Inside a World each residence is in its own city. A regular property has one City for
+  // the whole place, so no per-residence city is offered there.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [newUnitName, setNewUnitName] = useState("");
   const [editingUnitId, setEditingUnitId] = useState(null);
@@ -97,6 +101,7 @@ export default function ApartmentManager({
       zone_images: [],
       residence_type: "",
       physical_setting: forcePhysicalSetting || "",
+      ...(isWorld && worldCity ? { city: worldCity } : {}),
       ...newUnitDefaults,
     };
     onChange([...units, newUnit]);
@@ -142,6 +147,11 @@ export default function ApartmentManager({
   // this exact unit: nothing here writes to another residence or to the property.
   const handleSetUnitDescription = (unitId, value) => {
     onChange(units.map(u => u.unit_id === unitId ? { ...u, description: value } : u));
+  };
+
+  // The city of THIS residence inside a World. Never touches the World or another space.
+  const handleSetUnitCity = (unitId, value) => {
+    onChange(units.map(u => u.unit_id === unitId ? { ...u, city: value } : u));
   };
 
   const handleSetUnitRoomDescription = (unitId, zoneName, value) => {
@@ -279,6 +289,22 @@ export default function ApartmentManager({
                     ))}
                   </select>
                 </div>
+
+                {/* Inside a World this residence is in its own city — it starts as the
+                    World's name and can be changed without renaming the World or
+                    changing another residence's city. */}
+                {isWorld && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-muted-foreground flex-shrink-0">City</span>
+                    <input
+                      type="text"
+                      value={unit.city || ""}
+                      onChange={e => handleSetUnitCity(unit.unit_id, e.target.value)}
+                      placeholder={worldCity || "City this residence is in"}
+                      className="flex-1 h-6 px-1.5 rounded-lg bg-secondary border border-border text-[10px] text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                    />
+                  </div>
+                )}
 
                 {/* What THIS residence actually looks like. Optional: blank is normal, and
                     the property's own description then applies to it. */}

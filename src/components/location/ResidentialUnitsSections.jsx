@@ -32,6 +32,10 @@ export default function ResidentialUnitsSections({
   onAddPropertyZoneImage = null,
   onRemovePropertyZoneImage = null,
   additionalCategories = [],
+  // Inside a World each residence and living space carries its own city. A regular
+  // property has one City for the whole place, so no per-space city is offered there.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [apartmentsExpanded, setApartmentsExpanded] = useState(false);
 
@@ -162,6 +166,8 @@ export default function ResidentialUnitsSections({
               locationName={form.name}
               locationDescription={form.description}
               onChange={setHousedUnits}
+              isWorld={isWorld}
+              worldCity={worldCity}
               {...labels}
             />
           )}

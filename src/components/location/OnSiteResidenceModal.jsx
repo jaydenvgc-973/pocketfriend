@@ -53,12 +53,19 @@ export default function OnSiteResidenceModal({
   onSave,
   onClose,
   contextLabel = "business",
+  // Inside a World this residence is in its own city. A regular property has one City for
+  // the whole place, so the field is not offered there.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [name, setName] = useState(residence?.name || "");
   const [residenceType, setResidenceType] = useState(residence?.residence_type || "");
   const [zoneNames, setZoneNames] = useState(residence?.zone_names || []);
   const [zoneImages, setZoneImages] = useState(residence?.zone_images || []);
   const [physicalSetting, setPhysicalSetting] = useState(residence?.physical_setting || "");
+  // A new residence inside a World starts in the World's city; an existing one keeps the
+  // city it already has.
+  const [city, setCity] = useState(residence?.city || (residence ? "" : (isWorld ? worldCity : "")));
   const [residents, setResidents] = useState(residenceResidents ?? residentIds ?? []);
   const [search, setSearch] = useState("");
 
@@ -78,6 +85,7 @@ export default function OnSiteResidenceModal({
       residence_type: residenceType,
       physical_setting: physicalSetting || "",
       occupant_character_ids: residents,
+      ...(city.trim() ? { city: city.trim() } : {}),
     };
     onSave?.({ environment, residentIds: residents });
   };
@@ -140,6 +148,22 @@ export default function OnSiteResidenceModal({
               className="h-10 rounded-xl text-sm"
             />
           </div>
+
+          {/* City — inside a World each residence is in its own city. It starts as the
+              World's name and can be changed without renaming the World. */}
+          {isWorld && (
+            <div>
+              <label className="text-[10px] text-muted-foreground uppercase tracking-wider block mb-1">
+                City
+              </label>
+              <Input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder={worldCity || "City this residence is in"}
+                className="h-10 rounded-xl text-sm"
+              />
+            </div>
+          )}
 
           {/* Residence type */}
           <div>

@@ -84,6 +84,10 @@ export default function WorkplaceManager({
   // Adds a room / zone to the property's own existing zone list, so a business's zone is
   // the same record the Rooms / Zones section and Scenes already read.
   onAddLocationZone = null,
+  // Inside a World each business is in its own city. A regular property has one City for
+  // the whole place, so the field is not offered there.
+  isWorld = false,
+  worldCity = "",
 }) {
   const [expandedId, setExpandedId] = useState(null);
   const [pickingFor, setPickingFor] = useState(null);
@@ -135,6 +139,9 @@ export default function WorkplaceManager({
       business_types: [],
       zone_names: [],
       worker_character_ids: [],
+      // Inside a World a new business starts in the World's city; the user may change it
+      // without touching the World or any other business.
+      ...(isWorld && worldCity ? { city: worldCity } : {}),
     };
     onChange([...list, created]);
     setExpandedId(created.workplace_id);
@@ -260,6 +267,21 @@ export default function WorkplaceManager({
                       className="w-full h-8 px-2.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/50"
                     />
                   </div>
+
+                  {/* Inside a World this business is in its own city — it starts as the
+                      World's name and can be changed without renaming the World. */}
+                  {isWorld && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-muted-foreground uppercase tracking-wider">City</label>
+                      <input
+                        type="text"
+                        value={workplace.city || ""}
+                        onChange={e => updateWorkplace(workplace.workplace_id, { city: e.target.value })}
+                        placeholder={worldCity || "City this business is in"}
+                        className="w-full h-8 px-2.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                      />
+                    </div>
+                  )}
 
                   {/* This business's own description — already its own field, now also
                       generated from its own reference images. Separate from the property. */}

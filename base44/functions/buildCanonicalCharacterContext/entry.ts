@@ -33,6 +33,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
+import { buildReligionBlock } from './religionBlock.ts';
 
 // ── INLINE HELPERS ────────────────────────────────────────────────────────────
 // Deno functions cannot import local lib files — all helpers are inlined.
@@ -137,20 +138,6 @@ function buildRelationshipsContext(character) {
   section += `════════════════════════════════════\n`;
 
   return section;
-}
-
-function resolveWorshipPlaceType(religion, locationType) {
-  // Returns the natural-language word for the place of worship based on religion + location type.
-  const rel = (religion || '').toLowerCase();
-  if (rel.includes('christian') || rel.includes('catholic') || rel.includes('protestant') || rel.includes('baptist') || rel.includes('methodist') || rel.includes('evangelical') || rel.includes('mormon') || rel.includes('latter-day') || rel.includes('coptic') || rel.includes('orthodox')) return 'church';
-  if (rel.includes('islam') || rel.includes('muslim') || rel.includes('sunni') || rel.includes('shia') || rel.includes('sufi')) return 'mosque';
-  if (rel.includes('jewish') || rel.includes('judaism') || rel.includes('reform') || rel.includes('orthodox jewish') || rel.includes('conservative jewish')) return 'synagogue';
-  if (rel.includes('hindu') || rel.includes('hinduism')) return 'mandir';
-  if (rel.includes('buddhis')) return 'temple';
-  if (rel.includes('sikh')) return 'gurdwara';
-  // Fallback: use location subtype/category if available
-  if (locationType === 'religion') return 'place of worship';
-  return 'place of worship';
 }
 
 // ── CLOTHING AWARENESS — SELF + CO-PRESENCE ──────────────────────────────────
@@ -314,54 +301,7 @@ function buildWardrobeAwarenessBlock(character) {
   return `\n════════════════════════════════════\n${lines.join('\n')}\n════════════════════════════════════\n`;
 }
 
-function buildReligionBlock(character, worshipLocation = null) {
-  const religion = (character.religion || '').trim();
-  const hasReligion = religion && religion !== 'None' && religion.toLowerCase() !== 'none';
 
-  // Resolve worship location name — prefer live-queried location over stored field
-  const locationName = worshipLocation?.name || character.religious_location_name || null;
-
-  // If neither religion nor worship location exists, nothing to inject
-  if (!hasReligion && !locationName) return '';
-
-  // Derive place type from religion first, then from location name/denomination
-  let placeType = hasReligion ? resolveWorshipPlaceType(religion) : null;
-  if (!placeType && locationName) {
-    // Infer from location name
-    const nameLower = (locationName + ' ' + (worshipLocation?.religion_denomination || '')).toLowerCase();
-    if (nameLower.includes('church') || nameLower.includes('chapel') || nameLower.includes('cathedral') || nameLower.includes('baptist') || nameLower.includes('christian') || nameLower.includes('catholic') || nameLower.includes('methodist') || nameLower.includes('evangelical') || nameLower.includes('parish') || nameLower.includes('ministry')) placeType = 'church';
-    else if (nameLower.includes('mosque') || nameLower.includes('masjid') || nameLower.includes('islamic')) placeType = 'mosque';
-    else if (nameLower.includes('synagogue') || nameLower.includes('jewish') || nameLower.includes('temple') && nameLower.includes('jewish')) placeType = 'synagogue';
-    else if (nameLower.includes('mandir') || nameLower.includes('hindu')) placeType = 'mandir';
-    else if (nameLower.includes('temple') || nameLower.includes('buddhist') || nameLower.includes('monastery') || nameLower.includes('stupa')) placeType = 'temple';
-    else if (nameLower.includes('gurdwara') || nameLower.includes('sikh')) placeType = 'gurdwara';
-    else placeType = 'place of worship';
-  }
-  if (!placeType) placeType = 'place of worship';
-
-  let block = '';
-
-  if (hasReligion) {
-    const levelDesc = {
-      devout: 'deeply devout',
-      moderate: 'moderately practicing',
-      in_name_only: 'in name only — cultural identity, not active practice',
-    }[character.belief_level] || 'practicing';
-    block += `\nRELIGION: ${religion} (${levelDesc}). Faith shapes values, reactions to moral weight, community, guilt, comfort, and identity. Let this show naturally — do not lecture or recite scripture unless asked.`;
-  }
-
-  if (locationName) {
-    const placeLabel = placeType !== 'place of worship' ? ` (your ${placeType})` : '';
-    if (hasReligion) {
-      block += `\nYou attend ${locationName}${placeLabel}. When referring to it, say "${locationName}" — not "religious location."`;
-    } else {
-      // Character attends without a set religion — exploring, family, community, volunteer, etc.
-      block += `\nWORSHIP LOCATION: You are connected to ${locationName}${placeLabel}. You attend or are involved there even if you don't formally identify with a religion. Reference it naturally when relevant — do not claim a religion you don't have.`;
-    }
-  }
-
-  return block ? `\n${block.trim()}\n` : '';
-}
 
 function buildEducationBlock(character) {
   const lines = [];
@@ -582,6 +522,38 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
       const worldBoundary = (pl?.venue_types || []).includes('world') ? ' This World is one destination among others: only the categories, zones and areas recorded on it belong to it, and no other World or separately created place sits inside it.' : ' This place stands on its own: another World, or any place you were in earlier, is somewhere else — its streets, weather and surroundings are not around you here.';
       lines.push(`WHAT THIS PLACE IS — ${nmm}: ${kind}, and ${relation}.${worldBoundary} Every room, zone, and area inside it belongs to this one place: a room's name, your job, your schedule, or the activity you are doing inside it never turns it into a different place, a second address, or another building.${isHomeHere ? '' : ' Your home is somewhere else and you are not there right now.'}${isWorkHere || !character.occupation_location_name ? '' : ` Your workplace is ${character.occupation_location_name} — a different place you are not inside, so its rooms, desks, lighting, and coworkers are not around you.`} Where you physically are is set only by CURRENT LOCATION. An earlier message, narrative, memory, promise, or plan that places you elsewhere is wrong or has passed: correct it plainly in one sentence, never defend it, and never use your own earlier words as evidence about where you are.`);
     lines.push(...buildPlaceAuthorityLines(pl));
+
+    // ── CITY ──────────────────────────────────────────────────────────────────
+    // Two separate facts, never one standing in for the other: the city of the place you
+    // are in right now, and the city of the place you live. A regular place carries one
+    // city for everything inside it; inside a World the space you are actually in decides
+    // it. A city is never invented from the World's name, from where you were before, or
+    // from where someone else lives.
+    const _city = (v) => (typeof v === 'string' ? v.trim() : '');
+    const _spaceIn = (loc) => {
+      if (!loc) return null;
+      const unit = (loc.residential_units || []).find((u) => (u.occupant_character_ids || []).includes(character.id));
+      const env = (loc.environments || []).find((e) => (e.occupant_character_ids || []).includes(character.id));
+      const shop = (loc.workplaces || []).find((w) => (w.worker_character_ids || []).includes(character.id));
+      return unit || env || shop || null;
+    };
+    const hereCity = _city(pl?.city) || _city(_spaceIn(pl)?.city);
+    const homeCity = _city(character.home_place?.city) || _city(_spaceIn(character.home_place)?.city) || _city(character.city);
+    if (hereCity) {
+      const sameCity = homeCity && homeCity.toLowerCase() === hereCity.toLowerCase();
+      lines.push(`CITY YOU ARE IN NOW: ${hereCity}.${homeCity
+        ? (sameCity
+            ? ' That is also the city you live in.'
+            : ` You live in ${homeCity} — that is your home city, not where you are now. Keep the two apart: speak of ${homeCity} as where you live, and ${hereCity} as where you are.`)
+        : ''}`);
+    } else {
+      lines.push(`CITY YOU ARE IN NOW: not recorded for this place. Say only that you are at ${nmm}. Never name a city for it, and never assume it is the city you were in before.${homeCity ? ` YOUR HOME CITY: ${homeCity}.` : ''}`);
+    }
+  } else {
+    // No authoritative presence right now: the home city is still something the character knows.
+    const _homeOnly = (typeof character.home_place?.city === 'string' && character.home_place.city.trim())
+      || (typeof character.city === 'string' && character.city.trim()) || '';
+    if (_homeOnly) lines.push(`YOUR HOME CITY: ${_homeOnly}.`);
   }
 
   // ── SLEEP STATE — READ COMMITTED CANONICAL STATE (One Truth) ────────────────
