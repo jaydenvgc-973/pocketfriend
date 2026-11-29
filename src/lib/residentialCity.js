@@ -1,4 +1,5 @@
 import { base44 } from "@/api/base44Client";
+import { isWorldLocation } from "@/lib/worlds";
 
 /**
  * City information, read from the authoritative place records.
@@ -29,7 +30,10 @@ export function residenceSpace(location, characterId) {
  */
 export function residenceCity(location, characterId) {
   if (!location) return "";
-  return clean(residenceSpace(location, characterId)?.city) || clean(location.city);
+  const spaceCity = clean(residenceSpace(location, characterId)?.city);
+  if (spaceCity) return spaceCity;
+  // A World's own name is never a city, and a World's spaces decide their own cities.
+  return isWorldLocation(location) ? "" : clean(location.city);
 }
 
 /**
@@ -39,7 +43,9 @@ export function residenceCity(location, characterId) {
  */
 export function currentCity(location, characterId) {
   if (!location) return "";
-  const propertyCity = clean(location.city);
+  // A regular place carries one city for everything inside it; a World carries none of
+  // its own — only its individual spaces do, so nothing is ever borrowed from the World.
+  const propertyCity = isWorldLocation(location) ? "" : clean(location.city);
   if (propertyCity) return propertyCity;
   if (!characterId) return "";
   const workplace = (location.workplaces || []).find(w => (w.worker_character_ids || []).includes(characterId));

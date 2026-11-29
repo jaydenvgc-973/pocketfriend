@@ -1926,7 +1926,7 @@ export default function Locations() {
     // Inside a World each workspace and residential space starts in the World's own city.
     // Only a space with no city yet receives it — a city the user has set is never
     // replaced, no other space is touched, and the World's own name is never changed.
-    if (isWorldLocation(saveData) || worldMode) {
+    if (isWorldLocation(saveData)) {
       const worldCityName = (saveData.name || "").trim();
       if (worldCityName) {
         const withCity = (space) => (String(space?.city || "").trim() ? space : { ...space, city: worldCityName });

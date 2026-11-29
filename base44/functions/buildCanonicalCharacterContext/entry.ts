@@ -537,8 +537,11 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
       const shop = (loc.workplaces || []).find((w) => (w.worker_character_ids || []).includes(character.id));
       return unit || env || shop || null;
     };
-    const hereCity = _city(pl?.city) || _city(_spaceIn(pl)?.city);
-    const homeCity = _city(character.home_place?.city) || _city(_spaceIn(character.home_place)?.city) || _city(character.city);
+    // A World has no city of its own — only its individual spaces do, so a World's own
+    // field never stands in for the space the character is actually in.
+    const _placeCity = (loc) => ((loc?.venue_types || []).includes('world') ? '' : _city(loc?.city));
+    const hereCity = _placeCity(pl) || _city(_spaceIn(pl)?.city);
+    const homeCity = _placeCity(character.home_place) || _city(_spaceIn(character.home_place)?.city) || _city(character.city);
     if (hereCity) {
       const sameCity = homeCity && homeCity.toLowerCase() === hereCity.toLowerCase();
       lines.push(`CITY YOU ARE IN NOW: ${hereCity}.${homeCity
