@@ -5,6 +5,8 @@ import { X, Home, Check, ChevronRight, ChevronLeft, MapPin, Users, Clock, Moon, 
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import StoryEventSuggestionFlow from "@/components/chat/StoryEventSuggestionFlow";
+import HousingMovePicker from "@/components/housing/HousingMovePicker";
+import { useNavigate } from "react-router-dom";
 
 const REASON_OPTIONS = [
   { value: "voluntary_move", label: "Voluntary move" },
@@ -92,7 +94,16 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
   const [loadingCharacters, setLoadingCharacters] = useState(true);
   const [locationSearch, setLocationSearch] = useState("");
 
+  const navigate = useNavigate();
   const [selectedLocation, setSelectedLocation] = useState(null);
+  // Housing circumstances are chosen on their own, never derived from the location.
+  const [housingClassification, setHousingClassification] = useState(
+    character?.is_homeless || character?.housing_context === "homeless_unsheltered"
+      ? "unhoused"
+      : character?.housing_context === "temporary_shelter"
+        ? "unstable"
+        : "stable"
+  );
   const [reasonForMove, setReasonForMove] = useState("");
   const [otherReason, setOtherReason] = useState("");
   const [breakupCharacterId, setBreakupCharacterId] = useState(null);
@@ -153,7 +164,7 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
     setMovingCharacterIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
 
   const canAdvance = () => {
-    if (step === 1) return !!selectedLocation;
+    if (step === 1) return !!selectedLocation && !!housingClassification;
     if (step === 2) return !!reasonForMove && (reasonForMove !== "other" || otherReason.trim().length > 0);
     return true;
   };
@@ -163,19 +174,25 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
     setSaveError(null);
 
     const isNone     = selectedLocation?.value === "__none__";
-    const isHomeless = selectedLocation?.value === "__homeless__";
+    const isNoFixed  = selectedLocation?.value === "__homeless__";
     const isUnknown  = selectedLocation?.value === "__unknown__";
-    const realLocId  = (isNone || isHomeless || isUnknown) ? null : selectedLocation?.value;
-    const realLocName = isNone ? null : isHomeless ? "No fixed residence" : isUnknown ? null : selectedLocation?.name;
+    // The exact dwelling is what gets assigned — never the parent property in its place.
+    const realLocId  = (isNone || isNoFixed || isUnknown) ? null : (selectedLocation?.locationId || null);
+    const realLocName = isNone ? null : isNoFixed ? "No fixed residence" : isUnknown ? null : selectedLocation?.name;
+    // Unhoused with no place assigned is the only case that clears the home fields.
+    const isHomeless = housingClassification === "unhoused" && !realLocId;
 
     const payload = {
       primaryCharacterId: character.id,
       movingCharacterIds: [character.id, ...movingCharacterIds],
       moveToLocationId: realLocId,
       moveToLocationName: realLocName,
-      moveToLocationType: (isNone || isHomeless || isUnknown) ? null : selectedLocation?.category || null,
-      housingStatus: deriveHousingStatus(selectedLocation),
-      housingContext: deriveHousingContext(selectedLocation),
+      moveToLocationType: (isNone || isNoFixed || isUnknown) ? null : selectedLocation?.category || null,
+      moveToUnitId: selectedLocation?.unitId || null,
+      moveToUnitName: selectedLocation?.unitName || null,
+      housingClassification,
+      housingStatus: housingClassification === "unhoused" ? "homeless" : housingClassification === "unstable" ? "temporary" : "stable_home",
+      housingContext: housingClassification === "unhoused" ? "homeless_unsheltered" : housingClassification === "unstable" ? "temporary_shelter" : "stable_home",
       isHomeless,
       isUnknown,
       isNoLocation: isNone,
@@ -211,7 +228,17 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
         queryClient.invalidateQueries({ queryKey: ["memories"] });
         queryClient.invalidateQueries({ queryKey: ["relationships"] });
       }
-      const _moveToName = isNone ? null : isHomeless ? "No fixed residence" : isUnknown ? null : selectedLocation?.name;
+      const _moveToName = isNone ? null : isNoFixed ? "No fixed residence" : isUnknown ? null : selectedLocation?.name;
+
+      // A completed immediate move to a real place opens the scene there, with the
+      // characters who actually moved. An unresolved destination opens nothing.
+      if (presenceTiming === "immediate" && realLocId) {
+        const movedIds = [character.id, ...movingCharacterIds];
+        onSaved?.();
+        navigate(`/scene?locationId=${realLocId}&characterIds=${encodeURIComponent(movedIds.join(","))}`);
+        return;
+      }
+
       setStorySuggestion({
         title: 'Housing change',
         description: _moveToName ? `${character.name} moved to ${_moveToName}.` : `${character.name} had a housing change.`,
@@ -274,98 +301,17 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
           {/* Scrollable body */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
 
-            {/* ── STEP 1: Move To Location ── */}
+            {/* ── STEP 1: Housing circumstances + destination ── */}
             {step === 1 && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-blue-400" />
-                  <p className="text-sm font-semibold text-foreground">Where are they moving? <span className="text-muted-foreground font-normal">(select one)</span></p>
-                </div>
-
-                {/* Special options — always shown at top, no search filter */}
-                <div className="space-y-1.5">
-                  {SPECIAL_LOCS.map((loc) => {
-                    const isSelected = selectedLocation?.value === loc.value;
-                    return (
-                      <button
-                        key={loc.value}
-                        onClick={() => setSelectedLocation({ value: loc.value, name: loc.name, category: loc.category })}
-                        className={`w-full text-left px-3 py-2.5 rounded-xl text-sm border transition-colors flex items-center gap-2.5 ${
-                          isSelected
-                            ? "bg-primary/10 border-primary/40 text-foreground"
-                            : "bg-secondary/60 border-dashed border-border text-muted-foreground hover:text-foreground hover:border-border"
-                        }`}
-                      >
-                        <span className="text-base">{loc.emoji}</span>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium">{loc.name}</p>
-                          <p className="text-[10px] text-muted-foreground">{loc.desc}</p>
-                        </div>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-2 text-muted-foreground/50">
-                  <div className="flex-1 h-px bg-border" />
-                  <span className="text-[10px]">or choose a saved location</span>
-                  <div className="flex-1 h-px bg-border" />
-                </div>
-
-                {/* Search */}
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                  <input
-                    value={locationSearch}
-                    onChange={(e) => setLocationSearch(e.target.value)}
-                    placeholder="Search locations..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-                  />
-                </div>
-
-                {loadingLocations ? (
-                  <div className="flex items-center justify-center py-6">
-                    <div className="w-5 h-5 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                    {filteredLocations.length === 0 && (
-                      <p className="text-xs text-muted-foreground text-center py-3 italic">No locations found.</p>
-                    )}
-                    {filteredLocations.map((loc) => {
-                      const isSelected = selectedLocation?.value === (loc.id || loc.value);
-                      return (
-                        <button
-                          key={loc.id || loc.value}
-                          onClick={() => setSelectedLocation({ value: loc.id || loc.value, name: loc.name, category: loc.category })}
-                          className={`w-full text-left px-3 py-2.5 rounded-xl text-sm border transition-colors flex items-center gap-2.5 ${
-                            isSelected
-                              ? "bg-primary/10 border-primary/30 text-foreground"
-                              : "bg-secondary border-transparent text-muted-foreground hover:text-foreground hover:bg-secondary/80"
-                          }`}
-                        >
-                          <span className="text-base">{CATEGORY_EMOJIS[loc.category] || "📍"}</span>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-medium truncate">{loc.name}</p>
-                            {loc.category && (
-                              <p className="text-[10px] text-muted-foreground capitalize">{loc.category.replace(/_/g, " ")}</p>
-                            )}
-                          </div>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedLocation && (
-                  <p className="text-xs text-primary font-medium">
-                    Selected: {selectedLocation.name}
-                    <span className="text-muted-foreground font-normal ml-1">→ {deriveHousingStatus(selectedLocation)}</span>
-                  </p>
-                )}
-              </div>
+              <HousingMovePicker
+                locations={locations}
+                characters={[character, ...allCharacters]}
+                classification={housingClassification}
+                onClassificationChange={setHousingClassification}
+                selection={selectedLocation}
+                onSelectionChange={setSelectedLocation}
+                loading={loadingLocations}
+              />
             )}
 
             {/* ── STEP 2: Reason ── */}
@@ -577,8 +523,14 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
                 <div className="rounded-xl bg-secondary border border-border p-4 space-y-2.5 text-xs">
                   <Row label="Primary character" value={character.name} />
                   <Row label="Moving to" value={selectedLocation?.name || "—"} />
-                  <Row label="Housing status" value={deriveHousingStatus(selectedLocation)} />
-                  <Row label="Housing context" value={deriveHousingContext(selectedLocation) || "—"} />
+                  <Row
+                    label="Housing circumstances"
+                    value={
+                      housingClassification === "unhoused" ? "Unhoused / Homeless"
+                        : housingClassification === "unstable" ? "Unstably Housed"
+                          : "Stably Housed"
+                    }
+                  />
                   <Row label="Reason" value={REASON_OPTIONS.find(r => r.value === reasonForMove)?.label || reasonForMove} />
                   {reasonForMove === "other" && otherReason && <Row label="Note" value={otherReason} />}
                   {reasonForMove === "breakup_separation" && breakupCharacterId && (

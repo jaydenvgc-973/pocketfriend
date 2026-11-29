@@ -12,6 +12,9 @@ Deno.serve(async (req) => {
       moveToLocationId,      // null for homeless/unknown/none
       moveToLocationName,    // display name or null
       moveToLocationType,    // category string or null
+      moveToUnitId,          // exact dwelling inside the property, or null
+      moveToUnitName,        // dwelling display name, or null
+      housingClassification, // stable | unstable | unhoused — chosen independently of the place
       housingStatus,         // homeless | unknown | no_location | sheltered | hotel_placement | stable_home | housed
       housingContext,        // homeless_unsheltered | unknown_housing | no_fixed_residence | temporary_shelter | stable_home | null
       isHomeless,            // boolean — explicitly homeless/no fixed residence
@@ -71,9 +74,14 @@ Deno.serve(async (req) => {
 
       // ── FULL BACKFILL: All housing-related fields ──────────────────────────────
       const update = {
-        // Core homeless/housing flags
-        is_homeless: isHomeless || false,
-        housing_context: housingContext || null,
+        // Core homeless/housing flags — the chosen circumstances govern these, never the
+        // presence or absence of a resolved place.
+        is_homeless: housingClassification === 'unhoused' ? true : (isHomeless || false),
+        housing_context: housingClassification === 'unhoused'
+          ? 'homeless_unsheltered'
+          : housingClassification === 'unstable'
+            ? 'temporary_shelter'
+            : (housingContext || null),
 
         // Always clear stale pending relocation fields before potentially setting new ones
         pending_relocation: false,
@@ -95,7 +103,9 @@ Deno.serve(async (req) => {
         // no_fixed_residence: true only for explicit homeless/no-location
         update.no_fixed_residence = isHomeless || isNoLocation ? true : false;
       } else if (moveToLocationId) {
-        if (destinationIsTemporary) {
+        // Unstably housed is an insecure arrangement: it is recorded as temporary, so the
+        // character never reads it as having obtained permanent housing.
+        if (destinationIsTemporary || housingClassification === 'unstable') {
           // Temporary: write to temporary_housing, clear permanent home
           update.temporary_housing_location_id = moveToLocationId;
           // Do NOT clear current_home_location_id here — they still have a home, just staying elsewhere
@@ -163,7 +173,9 @@ Deno.serve(async (req) => {
           update.resolved_current_location_id = moveToLocationId;
           update.resolved_current_location_name = moveToLocationName || null;
           update.resolved_presence_status = 'home';
-          update.resolved_location_type = destinationIsTemporary ? 'temporary_housing' : 'home';
+          update.resolved_location_type = (destinationIsTemporary || housingClassification === 'unstable' || housingClassification === 'unhoused')
+            ? 'temporary_housing'
+            : 'home';
         }
         update.resolved_last_updated_at = moveTimestamp;
       }
@@ -185,7 +197,24 @@ Deno.serve(async (req) => {
       }
 
       // Add to new location residents only if it supports residency (not public/outdoor/community)
-      if (moveToLocationId && locationRecord && destinationIsResidential) {
+      // An exact dwelling is assigned when one was chosen — the parent property is never
+      // recorded as the residence in its place.
+      if (moveToLocationId && locationRecord && moveToUnitId) {
+        try {
+          const units = Array.isArray(locationRecord.residential_units) ? locationRecord.residential_units : [];
+          const updatedUnits = units.map(u => {
+            if (u.unit_id !== moveToUnitId) return u;
+            const occupants = u.occupant_character_ids || [];
+            if (occupants.includes(charId)) return u;
+            return { ...u, occupant_character_ids: [...occupants, charId] };
+          });
+          await base44.asServiceRole.entities.LocationReference.update(moveToLocationId, { residential_units: updatedUnits });
+        } catch { /* non-fatal */ }
+      }
+
+      // Property-level residents only for an established residence. Someone unhoused who
+      // was given a general place is not recorded as a resident of it.
+      if (moveToLocationId && locationRecord && destinationIsResidential && housingClassification !== 'unhoused') {
         try {
           const existing = locationRecord.residents || [];
           const alreadyIn = existing.some(r => r.character_id === charId);
