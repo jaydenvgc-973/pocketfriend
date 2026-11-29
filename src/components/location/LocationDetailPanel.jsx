@@ -350,6 +350,10 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
                     const char = isUser ? null : characters.find(c => c.id === id);
                     const displayName = isUser ? (currentUserEmail || 'You') : (char?.name || 'Unknown character');
                     const jobTitle = location.worker_job_titles?.[id];
+                    // A multi-purpose property employs people through the businesses inside it,
+                    // so each worker names the workspace they actually work in.
+                    const workplace = (location.workplaces || []).find(w => (w.worker_character_ids || []).includes(id));
+                    const businessName = workplace?.name && workplace.name !== location.name ? workplace.name : null;
                     const payRate = location.worker_pay_rates?.[id];
                     const payType = location.worker_pay_type?.[id] || 'hourly';
                     const shift = location.worker_shifts?.[id];
@@ -382,6 +386,9 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex-1 min-w-0">
                             <span className="text-xs text-foreground font-medium">{jobTitle ? `${displayName} — ${jobTitle}` : displayName}</span>
+                            {businessName && (
+                              <div className="text-[10px] text-primary/80">💼 {businessName}</div>
+                            )}
                             {payRate > 0 && (
                               <div className="text-xs text-green-400 font-semibold">
                                 ${payRate}{payType === 'hourly' ? '/hr' : '/yr'}
