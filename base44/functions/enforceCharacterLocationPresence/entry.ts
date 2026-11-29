@@ -2356,19 +2356,20 @@ Deno.serve(async (req) => {
       } catch (_) { /* non-blocking — hospitalization will reject if no medical found */ }
     }
 
-    // ── COURT SUMMONS DESTINATION ──────────────────────────────────────────────
-    // A mandatory court appearance authorizes presence at the designated courthouse
-    // even when that venue is shared or belongs to another account and is therefore
-    // not in this account's own location map. Load it directly so the committed
-    // location carries its real name and record instead of a bare ID.
-    const _courtDestId = payload.requested_authority === 'GovernmentVenueAttendance'
-      ? payload.requested_location_id
-      : null;
+    // ── REQUESTED DESTINATION ──────────────────────────────────────────────────
+    // A World is one location among others and an ordinary place stands on its own:
+    // neither contains the rest of the world. A destination this account can already
+    // reach — a location shared with it, or its own record — is loaded by ID, so travel
+    // is never refused merely for not being in this account's own list. A court summons
+    // authorizes its venue unconditionally; a place private to another account stays out.
+    const _courtDestId = payload.requested_location_id;
     if (_courtDestId && !locationMap[_courtDestId]) {
       try {
         const rows = await base44.asServiceRole.entities.LocationReference.filter({ id: _courtDestId });
-        if (rows && rows[0]) locationMap[_courtDestId] = rows[0];
-      } catch (_) { /* the summons name is used as the fallback */ }
+        const destRow = rows?.[0] || null;
+        const _reachable = !!destRow && (payload.requested_authority === 'GovernmentVenueAttendance' || destRow.scope === 'shared' || destRow.owner_email === effectiveOwnerEmail);
+        if (_reachable) locationMap[_courtDestId] = destRow;
+      } catch (_) { /* the request's own name is used as the fallback */ }
     }
 
     // ── EASTERN TIME (authoritative — America/New_York) ───────────────────────
