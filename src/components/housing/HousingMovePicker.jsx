@@ -19,13 +19,8 @@ export const HOUSING_CLASSES = [
   { value: "unhoused", label: "Unhoused / Homeless", hint: "No adequate housing, even if a place is assigned", Icon: Tent },
 ];
 
-// Venues that can never be a moving destination, whatever rooms they contain.
-const NEVER_ELIGIBLE = new Set(["medical", "jail_prison"]);
-// Categories that never hold a living arrangement unless the place carries real ones.
-const NOT_LIVING = new Set([
-  "workplace", "food_drink", "business", "grocery", "gym",
-  "education", "school", "religion", "government", "transportation",
-]);
+// Eligibility is read from the living-space designations Places already stores.
+import { isEligibleHousingDestination, housingDwellings, housingResidentIds } from "@/lib/housingDestinations";
 
 export const SPECIAL_LOCATIONS = [
   { value: "__none__", name: "No Location / None", desc: "Clear home fields, no fixed residence", Icon: MapPin },
@@ -33,20 +28,9 @@ export const SPECIAL_LOCATIONS = [
   { value: "__unknown__", name: "Unknown", desc: "Housing unknown / rabbit hole", Icon: MapPin },
 ];
 
-function unitsOf(loc) {
-  return Array.isArray(loc?.residential_units) ? loc.residential_units : [];
-}
-function environmentsOf(loc) {
-  return Array.isArray(loc?.environments) ? loc.environments : [];
-}
-
-/** A place is offered only when it can actually hold a living arrangement. */
+/** A place is offered only when Places designates it a living space. */
 export function isEligibleDestination(loc) {
-  if (!loc) return false;
-  if (loc.is_confinement_facility) return false;
-  if (NEVER_ELIGIBLE.has(loc.category)) return false;
-  if (unitsOf(loc).length > 0 || environmentsOf(loc).length > 0) return true;
-  return !NOT_LIVING.has(loc.category);
+  return isEligibleHousingDestination(loc);
 }
 
 /** An outdoor or unhoused space can never mean stable housing. */
@@ -55,13 +39,11 @@ export function isUnhousedLivingPlace(loc, unit) {
   return loc?.category === "outdoor";
 }
 
-function nameOf(id, characters) {
-  return characters.find((c) => c.id === id)?.name || null;
-}
-
 export default function HousingMovePicker({
   locations = [],
-  characters = [],
+  // Resolves a resident's established name — a character on any account, or the account
+  // holder by their World name. Never the account email or the word "User".
+  residentName = () => null,
   classification,
   onClassificationChange,
   selection,
@@ -81,15 +63,10 @@ export default function HousingMovePicker({
     const out = [];
     for (const loc of locations) {
       if (!isEligibleDestination(loc)) continue;
-      const units = unitsOf(loc);
-      const envs = environmentsOf(loc);
-      const dwellings = [
-        ...units.map((u) => ({ unitId: u.unit_id, label: u.unit_name, occupants: u.occupant_character_ids || [], unit: u })),
-        ...envs.map((e) => ({ unitId: e.id, label: e.name, occupants: e.occupant_character_ids || [], unit: e })),
-      ];
+      const dwellings = housingDwellings(loc);
       if (dwellings.length === 0) {
         if (matches(loc.name)) {
-          out.push({ key: loc.id, loc, unitId: null, label: loc.name, occupants: (loc.residents || []).map((r) => r.character_id) });
+          out.push({ key: loc.id, loc, unitId: null, label: loc.name, occupants: housingResidentIds(loc, null) });
         }
         continue;
       }
@@ -103,7 +80,7 @@ export default function HousingMovePicker({
             loc,
             unitId: d.unitId,
             label: d.label,
-            occupants: d.occupants,
+            occupants: housingResidentIds(loc, d.unit),
             unit: d.unit,
             isChild: true,
           });
@@ -224,7 +201,7 @@ export default function HousingMovePicker({
           )}
           {entries.map((entry) => {
             const active = selection?.value === (entry.unitId ? `${entry.loc.id}::${entry.unitId}` : entry.loc.id);
-            const occupantNames = (entry.occupants || []).map((id) => nameOf(id, characters)).filter(Boolean);
+            const occupantNames = (entry.occupants || []).map((id) => residentName(id)).filter(Boolean);
             const canExpand = entry.isParent;
 
             return (
@@ -256,7 +233,11 @@ export default function HousingMovePicker({
                     {!canExpand && (
                       <span className="flex items-center gap-1 text-[10px] text-muted-foreground mt-0.5">
                         <Users className="w-3 h-3 flex-shrink-0" />
-                        {occupantNames.length > 0 ? occupantNames.join(", ") : "No current residents"}
+                        {occupantNames.length > 0
+                          ? occupantNames.join(", ")
+                          : (entry.occupants || []).length > 0
+                            ? "Residents on record"
+                            : "No current residents"}
                       </span>
                     )}
                   </span>

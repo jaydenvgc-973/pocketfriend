@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import useSharedResidencyOccupancies from "@/hooks/useSharedResidencyOccupancies";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Home, Check, ChevronRight, ChevronLeft, MapPin, Users, Clock, Moon, AlertTriangle, Search } from "lucide-react";
@@ -92,6 +93,29 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
   const [loadingLocations, setLoadingLocations] = useState(true);
   const [allCharacters, setAllCharacters] = useState([]);
   const [loadingCharacters, setLoadingCharacters] = useState(true);
+
+  // Who actually lives where — the same sources Places already displays: the property's
+  // stored resident names, the account's characters, and the server-resolved occupancy of
+  // designated shared residences (which carries residents from other accounts).
+  const [userWorldName, setUserWorldName] = useState(null);
+  const sharedOccupancies = useSharedResidencyOccupancies(locations);
+  const residentNames = useMemo(() => {
+    const map = new Map();
+    for (const c of allCharacters) if (c?.id && c?.name) map.set(c.id, c.name);
+    if (character?.id && character?.name) map.set(character.id, character.name);
+    for (const loc of locations) {
+      (loc.residents || []).forEach((r) => { if (r?.character_id && r?.character_name) map.set(r.character_id, r.character_name); });
+    }
+    Object.values(sharedOccupancies || {}).forEach((occ) => {
+      (occ?.residents || []).forEach((r) => { if (r?.id && r?.name) map.set(r.id, r.name); });
+    });
+    return map;
+  }, [allCharacters, character?.id, character?.name, locations, sharedOccupancies]);
+
+  // A user is shown by their established World name, never as "User", "You" or an email.
+  const residentName = (id) =>
+    residentNames.get(id) ||
+    (id === currentUser?.id ? (userWorldName || currentUser.world_name || null) : null);
   const [locationSearch, setLocationSearch] = useState("");
 
   const navigate = useNavigate();
@@ -121,12 +145,15 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
   useEffect(() => {
     const load = async () => {
       try {
-        const [locRes, charRes] = await Promise.all([
+        const [locRes, charRes, settingsRes] = await Promise.all([
           base44.functions.invoke("fetchAllLocationsForUser", {}),
           base44.entities.Character.filter({ owner_email: ownerEmail, status: "active" }),
+          base44.entities.UserSettings.filter({ owner_email: ownerEmail }).catch(() => []),
         ]);
         setLocations(locRes?.data?.locations || []);
         setAllCharacters((charRes || []).filter(c => c.id !== character.id));
+        // The account holder's established World name — never their account name.
+        setUserWorldName(settingsRes?.[0]?.fictional_world_name || null);
       } catch {
         setLocations([]);
         setAllCharacters([]);
@@ -305,7 +332,7 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
             {step === 1 && (
               <HousingMovePicker
                 locations={locations}
-                characters={[character, ...allCharacters]}
+                residentName={residentName}
                 classification={housingClassification}
                 onClassificationChange={setHousingClassification}
                 selection={selectedLocation}
