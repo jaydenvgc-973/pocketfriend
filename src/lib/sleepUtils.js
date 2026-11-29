@@ -745,8 +745,19 @@ export function isCharacterAsleep(character, locationMap) {
   if (character.last_wake_time) {
     let minutesSinceWindowStart = currentMinutes - sleepStartMin;
     if (minutesSinceWindowStart < 0) minutesSinceWindowStart += 1440;
-    const windowStartMs = Date.now() - minutesSinceWindowStart * 60 * 1000;
-    if (new Date(character.last_wake_time).getTime() > windowStartMs) return false;
+    // The window boundary is derived from the same ET wall-clock basis the authority writes
+    // last_wake_time with, so the two values are compared on one clock.
+    const windowStartMs = nowET.getTime() - minutesSinceWindowStart * 60 * 1000;
+    const wakeMs = new Date(character.last_wake_time).getTime();
+    // A sleep or nap cycle begun AFTER that wake supersedes it: the authority stamps
+    // last_sleep_start / last_nap_time when a cycle starts, so a newer cycle start means
+    // the wake terminated an earlier cycle and this window governs again. This ends the
+    // terminated cycle, it never prohibits the next legitimate one.
+    const lastCycleStartMs = Math.max(
+      character.last_sleep_start ? new Date(character.last_sleep_start).getTime() : 0,
+      character.last_nap_time ? new Date(character.last_nap_time).getTime() : 0
+    );
+    if (wakeMs > windowStartMs && wakeMs > lastCycleStartMs) return false;
   }
   return true;
 }

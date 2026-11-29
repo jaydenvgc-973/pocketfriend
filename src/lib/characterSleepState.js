@@ -197,7 +197,15 @@ function isScheduledSleeping(character, etTime, locationMap) {
     let minutesSinceWindowStart = now - sleepStartMin;
     if (minutesSinceWindowStart < 0) minutesSinceWindowStart += 1440;
     const windowStartMs = etTime.getTime() - minutesSinceWindowStart * 60 * 1000;
-    if (new Date(character.last_wake_time).getTime() > windowStartMs) return false;
+    const wakeMs = new Date(character.last_wake_time).getTime();
+    // A cycle begun after that wake supersedes it (the authority stamps last_sleep_start /
+    // last_nap_time at cycle start), so a newer cycle keeps the window governing — the wake
+    // ends the cycle it interrupted, it never prohibits a subsequent legitimate cycle.
+    const lastCycleStartMs = Math.max(
+      character.last_sleep_start ? new Date(character.last_sleep_start).getTime() : 0,
+      character.last_nap_time ? new Date(character.last_nap_time).getTime() : 0
+    );
+    if (wakeMs > windowStartMs && wakeMs > lastCycleStartMs) return false;
   }
   return true;
 }

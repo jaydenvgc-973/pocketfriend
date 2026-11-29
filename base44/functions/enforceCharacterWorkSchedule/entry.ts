@@ -66,20 +66,18 @@ function isContinuousShift(shift) {
   return spanMin >= (23 * 60 + 58);
 }
 
-// Detect if the current time is within the valid shift-start wake window.
-// A bounded shift genuinely "starts" at its start time — that is the only
-// moment a sleeping character should be woken for work. Well past the start
-// (e.g. 6 hours into a 9–17 shift) the character fell asleep during the
-// shift — the work claim is stale and must not override sleep.
+// Detect whether a shift is currently an ACTIVE employment obligation that may
+// wake a sleeping character.
+//
+// An employment shift that has started and has not yet ended is active for its whole
+// duration: at 9:16 AM, at 11:30 AM and at 2:30 PM a 9–3 shift is still active, so
+// elapsed time since the start never makes it a stale claim. Only a shift that has
+// already ended is expired, and a continuous all-day schedule is excluded separately
+// by isContinuousShift (it never has a genuine start). Both are evaluated with the
+// existing schedule authority, isLocationShiftActiveNow — no new rule, no new check.
 function isWithinShiftStartWakeWindow(shift, nowET) {
   if (!shift?.start) return false;
-  const [sh, sm] = shift.start.split(':').map(Number);
-  const startMin = sh * 60 + sm;
-  const nowMin = nowET.getHours() * 60 + nowET.getMinutes();
-  let diff = nowMin - startMin;
-  if (diff < 0) diff += 1440;
-  // Valid wake window: 0–15 minutes after shift start (the genuine start moment)
-  return diff >= 0 && diff <= 15;
+  return isLocationShiftActiveNow(shift, nowET);
 }
 
 // ── NEXT WORK EXECUTION TIME HELPERS ─────────────────────────────────────────
