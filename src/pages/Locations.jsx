@@ -384,20 +384,27 @@ function getWorkerAvailabilityV2(character, allLocations, currentLocationId = nu
   // ── SOURCE 1: LocationReference.worker_character_ids (ground truth) ──────────
   // Scan ALL locations for any that list this character as a worker.
   // This catches assignments where Character.occupation_location_id hasn't been synced yet.
+  // A multi-purpose property employs people through the businesses inside it, so each of
+  // those businesses is listed by its own name — the property is only where it operates.
   allLocations.forEach(loc => {
-    if (loc.id === currentLocationId) return; // skip the location being edited
-    const workerIds = loc.worker_character_ids || [];
-    if (!workerIds.includes(character.id)) return;
     if (seenLocIds.has(loc.id)) return;
+    const isPropertyWorker = (loc.worker_character_ids || []).includes(character.id);
+    const memberWorkplaces = (loc.workplaces || [])
+      .filter(w => w?.name && (w.worker_character_ids || []).includes(character.id));
+    if (!isPropertyWorker && memberWorkplaces.length === 0) return;
     seenLocIds.add(loc.id);
-    const shift = loc.worker_shifts?.[character.id];
+    const shift = formatShiftDisplay(loc.worker_shifts?.[character.id]);
     const jobTitle = loc.worker_job_titles?.[character.id] || null;
-    allJobs.push({
-      name: loc.name,
-      title: jobTitle,
-      shift: formatShiftDisplay(shift),
-      locationId: loc.id,
-    });
+    if (memberWorkplaces.length > 0) {
+      memberWorkplaces.forEach(w => {
+        allJobs.push({ name: w.name, title: jobTitle, shift, locationId: loc.id });
+      });
+      return;
+    }
+    // The property being edited is what this picker is assigning to, so the property
+    // itself is not listed — its businesses above still are.
+    if (loc.id === currentLocationId) return;
+    allJobs.push({ name: loc.name, title: jobTitle, shift, locationId: loc.id });
   });
 
   // ── SOURCE 2: Character.occupation_location_id (may be ahead of LocationReference) ──
