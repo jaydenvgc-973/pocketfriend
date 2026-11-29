@@ -2,6 +2,7 @@ import { MapPin } from "lucide-react";
 import { isLocationActiveNow } from "@/lib/workScheduleUtils";
 import { getPresenceAtLocation } from "@/lib/travelPresenceResolver";
 import { isSharedResidencyLocation } from "@/lib/sharedResidency";
+import { spaceCity } from "@/lib/residentialCity";
 
 const CATEGORY_EMOJIS = {
   home: "🏠", workplace: "💼", school: "🏫", gym: "🏋️", grocery: "🛒",
@@ -31,6 +32,8 @@ export default function TravelLocationGrid({
           || loc.image_urls?.[0]
           || null;
         const emoji = CATEGORY_EMOJIS[loc.category] || "📍";
+        // The City saved on this place — shown between the name and who is there.
+        const city = spaceCity(loc);
         const openStatus = isLocationActiveNow(loc); // true = open, false = closed, null = no hours
         const isClosed = openStatus === false;
 
@@ -102,6 +105,11 @@ export default function TravelLocationGrid({
             {/* Name */}
             <div className="absolute bottom-0 left-0 right-0 p-2.5 pointer-events-none">
               <p className="text-xs font-semibold text-white leading-tight truncate">{loc.name}</p>
+              {city && (
+                <p className={`text-[10px] font-normal truncate ${isSharedResidency ? "text-purple-200/70" : isOtherShared ? "text-amber-100/70" : "text-white/60"}`}>
+                  {city}
+                </p>
+              )}
               {occupantLabel && (
                 <p className={`text-[10px] truncate ${isSharedResidency ? "text-purple-200/80" : isOtherShared ? "text-amber-100/80" : "text-white/70"}`}>
                   {occupantLabel}

@@ -27,6 +27,8 @@ export default function WorldDestinationCard({
   // Shared with other accounts (other than the administrator-shared residence).
   const isOtherShared = world.scope === "shared" && !isSharedResidency;
   const isClosed = isLocationActiveNow(world) === false;
+  // A World's own City — only shown when one was actually saved for it.
+  const city = String(world.city || "").trim();
 
   const presentEntities = getPresenceAtLocation(world, presenceEntities);
   const names = (isSharedResidency
@@ -86,6 +88,7 @@ export default function WorldDestinationCard({
       {/* Name and occupancy */}
       <div className="p-3 space-y-1.5">
         <h3 className="text-sm font-bold text-foreground truncate">{world.name}</h3>
+        {city && <p className="text-[10px] font-normal text-muted-foreground truncate">{city}</p>}
         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1 flex-shrink-0">
             <MapPin className="w-3 h-3" /> World

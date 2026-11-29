@@ -1,4 +1,4 @@
-import { Home, Briefcase, GraduationCap, Dumbbell, ShoppingCart, Heart, User, Users, DollarSign, Clock, ArrowRight, Shirt, Building } from "lucide-react";
+import { Home, Briefcase, GraduationCap, Dumbbell, ShoppingCart, Heart, User, Users, DollarSign, Clock, ArrowRight, Shirt, Building, MapPin } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
@@ -9,6 +9,8 @@ import FacilityUnitsSection from "./FacilityUnitsSection";
 import { sortUnits } from "@/lib/residentialUnits";
 import { getUnitGroups } from "@/lib/unhousedLivingSpace";
 import { getLeadershipConfig } from "@/lib/locationLeadership";
+import { isWorldLocation } from "@/lib/worlds";
+import { worldSpaceCities } from "@/lib/residentialCity";
 const Church = Heart;
 
 function DetailRow({ label, value, highlight }) {
@@ -132,6 +134,12 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
     return `${day}: ${h.open_time}–${h.close_time}${h.note ? ` (${h.note})` : ''}`;
   }).join(' · ');
 
+  // The saved City, read straight from this record — the same value every authorized
+  // account sees. A regular place has one; a World has one per space, never one of its own.
+  const savedCity = String(location.city || "").trim();
+  const isWorld = isWorldLocation(location);
+  const worldSpaceCityList = worldSpaceCities(location);
+
   // Get other home locations for moving residents
   const otherHomes = (allLocations || []).filter(l => (l.category === 'home' || l.category === 'generic') && l.id !== location.id);
 
@@ -155,6 +163,22 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
 
   return (
     <div className="px-4 pt-1 pb-4 space-y-1 text-xs">
+
+      {/* Where this place actually is. Empty stays empty: no city is ever inferred. */}
+      {!isWorld && savedCity && (
+        <>
+          <SectionHeader icon={MapPin} label="Location" />
+          <DetailRow label="City" value={savedCity} />
+        </>
+      )}
+      {isWorld && worldSpaceCityList.length > 0 && (
+        <>
+          <SectionHeader icon={MapPin} label="Cities" />
+          {worldSpaceCityList.map(space => (
+            <DetailRow key={space.id || space.name} label={space.name} value={space.city} />
+          ))}
+        </>
+      )}
 
       {(cat === 'home' || cat === 'generic') && (
         <>

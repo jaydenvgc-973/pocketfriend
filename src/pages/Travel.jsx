@@ -35,6 +35,7 @@ import ApartmentSwitcher from "@/components/scene/ApartmentSwitcher";
 import ResidentPresenceList from "@/components/travel/ResidentPresenceList";
 import { getAssignableUnits, getResidentialUnits, getActiveUnitOccupantIds, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName } from "@/lib/locationWorkspaces";
+import { spaceCity } from "@/lib/residentialCity";
 
 
 export default function Travel() {
@@ -925,6 +926,12 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-foreground">{selectedLocation.name}</p>
+                    {(() => {
+                      // The City of the exact place chosen — the selected space's own value
+                      // inside a World, otherwise the location's single saved City.
+                      const chosenCity = spaceCity(selectedLocation, selectedUnitId || selectedEnvironment?.id || null);
+                      return chosenCity ? <p className="text-xs font-normal text-muted-foreground truncate">{chosenCity}</p> : null;
+                    })()}
                     {selectedEnvironment ? (
                       <button
                         onClick={() => { setPendingEnvironmentLocation(selectedLocation); setShowEnvironmentModal(true); }}

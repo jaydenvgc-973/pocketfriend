@@ -78,6 +78,7 @@ import { buildBackgroundPopulation, isPrivateResidentialZone } from "@/lib/scene
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from "@/lib/sceneBackgroundResponse";
 import { getAssignableUnits, getUnitPresentOccupantIds, getUnitById, getUnitForCharacter, getUnitLabel, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName, getResidentialZoneName } from "@/lib/locationWorkspaces";
+import { spaceCity } from "@/lib/residentialCity";
 import { getSceneUnitScope, getWorkspaceSceneScope, scopeCanonicalContext, buildUnitBoundaryBlock } from "@/lib/sceneUnitScope";
 import GovernmentVenueSetupModal from "@/components/government/GovernmentVenueSetupModal";
 import MarriageConfirmationModal from "@/components/government/MarriageConfirmationModal";
@@ -2222,11 +2223,16 @@ export default function Scene() {
   const shoppingOnShiftIds = onShiftEmployeeIds(shoppingPresent, location);
   const shoppingRecipients = accountRecipients(characters, currentUser?.email);
 
+  // The City of the place actually on screen — the space inside a World, otherwise the
+  // location's own saved City. It is the same value the scene's context is built from,
+  // so the header and what the characters understand never disagree.
+  const headerCity = spaceCity(location, activeUnitId || activeWorkspace?.workplace_id || null);
+
   return (
     <div className="flex flex-col bg-background overflow-hidden w-full" style={{ height: keyboardViewportHeight ? `${keyboardViewportHeight}px` : '100dvh' }}>
       <div className="flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 border-b border-border bg-background/80 backdrop-blur-xl flex-shrink-0 relative z-50">
         <button onClick={() => observeMode ? navigate("/travel") : setShowLeaveModal(true)} className="p-1.5 sm:p-2 rounded-xl text-muted-foreground hover:text-foreground transition-colors flex-shrink-0" title={observeMode ? "Stop watching" : "Leave location"}><ArrowLeft className="w-5 h-5" /></button>
-        <div className="flex-1 min-w-0"><h2 className="text-sm font-bold text-foreground truncate">{location.name}</h2><p className="text-[11px] sm:text-xs text-muted-foreground capitalize truncate">{CATEGORY_EMOJIS[location.category]} {location.category?.replace("_", " ")} · {observeMode ? "watching · " : ""}{activeUnit ? `${getUnitLabel(activeUnit.unit_name, location)} · ` : ""}{new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}</p></div>
+        <div className="flex-1 min-w-0"><h2 className="text-sm font-bold text-foreground truncate">{location.name}{headerCity && <span className="text-[11px] font-normal text-muted-foreground"> · {headerCity}</span>}</h2><p className="text-[11px] sm:text-xs text-muted-foreground capitalize truncate">{CATEGORY_EMOJIS[location.category]} {location.category?.replace("_", " ")} · {observeMode ? "watching · " : ""}{activeUnit ? `${getUnitLabel(activeUnit.unit_name, location)} · ` : ""}{new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}</p></div>
         {isHomeLocation && !observeMode && (!isSharedLocation || isGatewayHouse) && <ResidenceOptionsDropdown location={location} sceneCharacters={sceneCharacters} isResident={broughtCharacters.some((c) => c.current_home_location_id === location.id)} currentUser={currentUser} allCharacters={characters} onTour={() => setShowTourModal(true)} onMoveIn={() => setShowMoveInPopup(true)} onMoveOut={handleMoveOut} onAskToLeave={handleAskToLeave} onCharacterPulledHome={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })} onKickOut={() => setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: "You assert your authority and ask them to leave immediately.", timestamp: new Date().toISOString() }])} />}
         {!observeMode && isSharedResidence && sharedResidenceParticipants.length > 1 && (
           <button onClick={() => { setShowSharedConversation(true); setUserLocation(location.id, location.name).then(() => queryClient.invalidateQueries({ queryKey: ["sharedResidenceParticipants", location.id] })).catch(() => {}); }} className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-primary/10 border border-primary/40 text-primary text-xs font-medium flex-shrink-0" title="Talk with everyone here">

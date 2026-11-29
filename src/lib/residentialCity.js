@@ -54,6 +54,37 @@ export function currentCity(location, characterId) {
 }
 
 /**
+ * The saved City of one place as it is displayed.
+ *
+ * A regular Location carries one City for everything inside it, so every room and zone
+ * inherits it. Inside a World each workspace, residence and environment carries its own,
+ * so the space actually being shown decides — never the World's name.
+ * Empty when nothing was saved; nothing is ever guessed.
+ */
+export function spaceCity(location, spaceId = null) {
+  if (!location) return "";
+  if (!isWorldLocation(location)) return clean(location.city);
+  if (!spaceId) return "";
+  const space = (location.residential_units || []).find(u => u.unit_id === spaceId)
+    || (location.workplaces || []).find(w => w.workplace_id === spaceId)
+    || (location.environments || []).find(e => e.id === spaceId);
+  return clean(space?.city);
+}
+
+/**
+ * Every space inside a World that has its own saved City, so the expanded location
+ * information can show each one beside its own name instead of one World-wide city.
+ */
+export function worldSpaceCities(location) {
+  if (!isWorldLocation(location)) return [];
+  return [
+    ...(location.workplaces || []).map(w => ({ id: w.workplace_id, name: w.name, city: clean(w.city) })),
+    ...(location.residential_units || []).map(u => ({ id: u.unit_id, name: u.unit_name, city: clean(u.city) })),
+    ...(location.environments || []).map(e => ({ id: e.id, name: e.name, city: clean(e.city) })),
+  ].filter(space => space.city && space.name);
+}
+
+/**
  * Write the residential city back to each resident's existing Main Identity City field.
  * A residence with no established city leaves the character's own City untouched.
  */
