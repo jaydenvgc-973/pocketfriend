@@ -543,11 +543,18 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
   const unresolvedAssignedIds = React.useMemo(() => {
     const known = new Set(allCharacters.map(c => c.id));
     const ids = new Set();
-    [...(form.worker_character_ids || []), ...(form.resident_character_ids || [])].forEach(id => {
-      if (id && id !== currentUser?.id && !known.has(id)) ids.add(id);
-    });
+    const add = (id) => { if (id && id !== currentUser?.id && !known.has(id)) ids.add(id); };
+    (form.worker_character_ids || []).forEach(add);
+    (form.resident_character_ids || []).forEach(add);
+    (form.residential_units || []).forEach(u => (u.occupant_character_ids || []).forEach(add));
+    (form.environments || []).forEach(e => (e.occupant_character_ids || []).forEach(add));
+    (form.enrolled_students || []).forEach(s => add(s?.character_id));
+    (form.inmates || []).forEach(i => add(i?.character_id));
+    (form.gym_members || []).forEach(add);
+    (form.religious_members || []).forEach(m => add(m?.character_id));
+    (form.workplaces || []).forEach(w => (w.worker_character_ids || []).forEach(add));
     return [...ids];
-  }, [form.worker_character_ids, form.resident_character_ids, allCharacters, currentUser?.id]);
+  }, [form, allCharacters, currentUser?.id]);
 
   const crossAccountPeople = useLocationPeopleIdentities({
     locationId: editingLocation?.id,
@@ -1116,6 +1123,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           locationName={form.name}
           editingLocationId={editingLocation?.id}
           characters={allAssignableCharacters}
+          peopleById={crossAccountPeople}
           residentNames={residentNameById}
           lockedZoneNames={lockedRecoveryYardZoneNames(editingLocation, currentUser?.role === 'admin')}
           suggestedZones={presets}
@@ -1406,6 +1414,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         allCharacters={allCharacters}
         allAssignableCharacters={allAssignableCharacters}
         characterNameById={peopleNameById}
+        peopleById={crossAccountPeople}
         sharedResidencyConfig={sharedResidencyConfig}
         presets={presets}
         onAddPresetZone={addPresetZone}
@@ -1584,7 +1593,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       {(form.category === 'school' || form.category === 'education') && editingLocation?.id && (
         <SchoolEnrollmentSection
           location={{ ...editingLocation, enrolled_students: form.enrolled_students, residents: form.residents }}
-          allCharacters={allAssignableCharacters}
+          peopleById={crossAccountPeople}
           onUpdate={(updatedStudents, updatedResidents) => {
             if (updatedStudents !== undefined) update('enrolled_students', updatedStudents);
             if (updatedResidents !== undefined) update('residents', updatedResidents);

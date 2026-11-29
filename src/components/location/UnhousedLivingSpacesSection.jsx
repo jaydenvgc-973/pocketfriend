@@ -20,6 +20,7 @@ export default function UnhousedLivingSpacesSection({
   residentCharacterIds = [],
   allCharacters = [],
   nameById = {},
+  peopleById = {},
   zones = [],
   suggestedZones = [],
   lockedZoneNames = [],
@@ -69,6 +70,7 @@ export default function UnhousedLivingSpacesSection({
           residentCharacterIds={residentCharacterIds}
           allCharacters={allCharacters}
           nameById={nameById}
+          peopleById={peopleById}
           zones={zones}
           suggestedZones={suggestedZones}
           lockedZoneNames={lockedZoneNames}

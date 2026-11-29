@@ -55,7 +55,10 @@ Deno.serve(async (req) => {
     // place shared across accounts.
     const isOwner = location.owner_email && location.owner_email === user.email;
     const isAdmin = user.role === 'admin';
-    const isShared = location.scope === 'shared';
+    // A designated shared residence is cross-account by definition, so everyone who can
+    // see it resolves the people it already lists.
+    const isShared = location.scope === 'shared'
+      || (location.venue_types || []).includes('shared_residence');
     if (!isOwner && !isAdmin && !isShared) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
     }

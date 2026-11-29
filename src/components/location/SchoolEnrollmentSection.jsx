@@ -115,7 +115,7 @@ function formatClassTime(time) {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
 
-export default function SchoolEnrollmentSection({ location, onUpdate }) {
+export default function SchoolEnrollmentSection({ location, onUpdate, peopleById = {} }) {
   // The same residency test the housing section uses: enrollment with campus residency,
   // or the school already being the character's home. Read only.
 
@@ -163,6 +163,11 @@ export default function SchoolEnrollmentSection({ location, onUpdate }) {
     },
     enabled: !!currentUser?.email,
   });
+
+  // A student enrolled from another account cannot be read directly. The school's own
+  // enrollment record authorizes them, so their real name and photo are used here.
+  const resolvePerson = (id) => characters.find(c => c.id === id)
+    || (peopleById[id] ? { id, name: peopleById[id].name, avatar_url: peopleById[id].avatar_url || null } : null);
 
   const enrolledCharIds = (location.enrolled_students || [])
     .filter(s => s.status === 'active')
@@ -338,7 +343,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate }) {
       lives_on_campus: student.lives_on_campus || false,
       // Read from this student's own enrollment record — the location roster does not keep it.
       academic_schedule: scheduleToDayMap(
-        studentAcademicSchedule(characters.find(c => c.id === student.character_id), location)
+        studentAcademicSchedule(resolvePerson(student.character_id), location)
       ),
     });
   };
@@ -752,7 +757,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate }) {
           (location.enrolled_students || [])
             .filter(s => s.status === 'active')
             .map((student, idx) => {
-              const char = characters.find(c => c.id === student.character_id);
+              const char = resolvePerson(student.character_id);
               // Campus residency truth: read from saved enrollment record, not from residents array
               // (residents array is a secondary sync; the enrollment record is the source of truth)
               // An established campus residence is never displayed as Non-residential just

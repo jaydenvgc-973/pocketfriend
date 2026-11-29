@@ -41,6 +41,9 @@ export default function OnSiteResidenceModal({
   lockedZoneNames = [],
   residentIds = [],
   residentNames = {},
+  // People whose own record belongs to another account — the residence's own saved
+  // assignment authorizes their real name and photo.
+  peopleById = {},
   residenceResidents = null,
   otherResidences = [],
   characters = [],
@@ -97,7 +100,8 @@ export default function OnSiteResidenceModal({
     (id) =>
       characters.find((c) => c.id === id) || {
         id,
-        name: residentNames?.[id] || "Resident",
+        name: peopleById[id]?.name || residentNames?.[id] || "Resident",
+        avatar_url: peopleById[id]?.avatar_url || null,
       }
   );
   const assignable = characters

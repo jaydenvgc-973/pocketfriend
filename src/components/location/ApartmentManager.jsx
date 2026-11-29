@@ -34,6 +34,9 @@ export default function ApartmentManager({
   emptyHint = "Add residents to the building first, then create apartments to organize them.",
   maxUnits = 0,
   nameById = {},
+  // People whose own character record belongs to another account. The place's existing
+  // assignment is the authorization, so a resident keeps their real name and photo here.
+  peopleById = {},
   // The property's own zones, the spaces its venue types suggest, and the handlers that
   // create a space or store a space's picture on the property. A residence keeps every
   // space chosen for it — it is never limited to a single one.
@@ -78,7 +81,8 @@ export default function ApartmentManager({
   // Unassigned residents = building residents not in any apartment
   const unassignedIds = (residentCharacterIds || []).filter(id => !assignedIds.has(id));
 
-  const resolveChar = (id) => allCharacters.find(c => c.id === id);
+  const resolveChar = (id) => allCharacters.find(c => c.id === id)
+    || (peopleById[id] ? { id, name: peopleById[id].name, avatar_url: peopleById[id].avatar_url || null } : undefined);
   const resolveName = (id) => resolveChar(id)?.name || nameById[id] || UNKNOWN_NAME;
 
   const generateUnitId = () => {

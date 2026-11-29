@@ -25,6 +25,7 @@ export default function OnSiteResidenceSection({
   editingLocationId,
   characters = [],
   residentNames = {},
+  peopleById = {},
   lockedZoneNames = [],
   suggestedZones = [],
   onPersist,
@@ -193,6 +194,7 @@ export default function OnSiteResidenceSection({
           lockedZoneNames={lockedZoneNames}
           residentIds={locationResidentIds}
           residentNames={residentNames}
+          peopleById={peopleById}
           residenceResidents={
             modalResidence
               ? occupantsOf(modalResidence)

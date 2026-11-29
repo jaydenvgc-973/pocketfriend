@@ -25,6 +25,9 @@ export default function ResidentialUnitsSections({
   isAdmin = false,
   allCharacters = [],
   allAssignableCharacters = [],
+  // People this account cannot read directly (residents on another account), already
+  // resolved by the place's own assignments — used for names and photos only.
+  peopleById = {},
   characterNameById = {},
   sharedResidencyConfig = null,
   presets = [],
@@ -154,6 +157,7 @@ export default function ResidentialUnitsSections({
               residentCharacterIds={assignableIds}
               allCharacters={allCharacters}
               nameById={characterNameById}
+              peopleById={peopleById}
               maxUnits={form.category === 'home' ? (sharedResidencyConfig?.max_units || 0) : 0}
               zones={form.zones || []}
               suggestedZones={presets}
@@ -181,6 +185,7 @@ export default function ResidentialUnitsSections({
           residentCharacterIds={unhousedEligibleIds}
           allCharacters={allCharacters}
           nameById={characterNameById}
+          peopleById={peopleById}
           zones={form.zones || []}
           suggestedZones={presets}
           lockedZoneNames={lockedZoneNames}
