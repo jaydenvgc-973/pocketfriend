@@ -97,7 +97,7 @@ function getMinutesUntilNextShiftStart(shift, clock) {
 
   for (let offset = 0; offset < 8; offset++) {
     const checkDay = (today + offset) % 7;
-    if (!shift.days.includes(checkDay)) continue;
+    if (!dayMatches(checkDay)) continue;
 
     if (offset === 0) {
       if (startMin <= nowMin) continue;
@@ -817,7 +817,8 @@ Deno.serve(async (req) => {
           if (minsToStart < 0) minsToStart += 1440;
           if (minsToStart >= 0 && minsToStart <= 30) {
             // Only a job that actually works today can start within the next half hour.
-            if (Array.isArray(_sh.days) && _sh.days.includes(_sToday)) { _sImminent = locId; break; }
+            // A shift that records no working day records no day restriction.
+            if (!Array.isArray(_sh.days) || _sh.days.length === 0 || _sh.days.includes(_sToday)) { _sImminent = locId; break; }
           }
         }
         // Also check rabbit-hole jobs for imminent shifts
@@ -829,7 +830,7 @@ Deno.serve(async (req) => {
             let minsToStart2 = sMin2 - _sNowMin;
             if (minsToStart2 < 0) minsToStart2 += 1440;
             if (minsToStart2 >= 0 && minsToStart2 <= 30) {
-              if (Array.isArray(job.shift.days) && job.shift.days.includes(_sToday)) { _sImminent = job.workplaceName; break; }
+              if (!Array.isArray(job.shift.days) || job.shift.days.length === 0 || job.shift.days.includes(_sToday)) { _sImminent = job.workplaceName; break; }
             }
           }
         }
@@ -1327,7 +1328,7 @@ Deno.serve(async (req) => {
             let minsToStart = sMin - _nowMin;
             if (minsToStart < 0) minsToStart += 1440;
             if (minsToStart >= 0 && minsToStart <= 30) {
-              if (Array.isArray(_shift.days) && _shift.days.includes(_today)) { imminentOtherJob = locId; break; }
+              if (!Array.isArray(_shift.days) || _shift.days.length === 0 || _shift.days.includes(_today)) { imminentOtherJob = locId; break; }
             }
           }
           // Also check rabbit-hole jobs for imminent shifts
@@ -1339,7 +1340,7 @@ Deno.serve(async (req) => {
               let minsToStart2 = sMin2 - _nowMin;
               if (minsToStart2 < 0) minsToStart2 += 1440;
               if (minsToStart2 >= 0 && minsToStart2 <= 30) {
-                if (Array.isArray(job.shift.days) && job.shift.days.includes(_today)) { imminentOtherJob = job.workplaceName; break; }
+                if (!Array.isArray(job.shift.days) || job.shift.days.length === 0 || job.shift.days.includes(_today)) { imminentOtherJob = job.workplaceName; break; }
               }
             }
           }
