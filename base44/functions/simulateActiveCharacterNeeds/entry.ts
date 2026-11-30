@@ -938,7 +938,7 @@ Deno.serve(async (req) => {
         let pendingConsequences = [];
 
         if (char.is_world_service) continue;
-        if (char.is_test_character || char.diagnostic_only) continue;
+        if (char.diagnostic_only) continue;
         if (char.is_jailed || char.resolved_presence_status === 'incarcerated') continue;
 
         let needs = getNeedsFromCharacter(char);

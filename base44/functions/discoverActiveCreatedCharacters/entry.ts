@@ -29,12 +29,8 @@ Deno.serve(async (req) => {
 
     console.log(`Raw query returned: ${characters.length} characters`);
 
-    // Apply exclusion filters
+    // Apply exclusion filters. Test designation never excludes a character.
     const filtered = characters.filter(c => {
-      if (c.is_test_character === true) {
-        console.log(`  EXCLUDED: ${c.name} (is_test_character=true)`);
-        return false;
-      }
       if (c.diagnostic_only === true) {
         console.log(`  EXCLUDED: ${c.name} (diagnostic_only=true)`);
         return false;

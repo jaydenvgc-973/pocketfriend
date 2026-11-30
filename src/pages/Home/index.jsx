@@ -402,7 +402,6 @@ export default function Home() {
                 ...allCharacters.filter(c =>
                   ['npc_fictitious', 'npc_family_member', 'npc_regular', 'npc_world_service'].includes(c.character_type) &&
                   c.status === 'active' &&
-                  !c.is_test_character &&
                   !c.diagnostic_only &&
                   !c.exclude_from_roster
                 ),

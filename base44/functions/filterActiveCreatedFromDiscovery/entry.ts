@@ -21,7 +21,6 @@ Deno.serve(async (req) => {
     for (const c of [...byCreatedBy, ...byOwnerEmail]) {
       if (homeSeen.has(c.id)) continue;
       homeSeen.add(c.id);
-      if (c.is_test_character === true) continue;
       if (c.diagnostic_only === true) continue;
       if (c.exclude_from_homepage === true) continue;
       if (c.character_type !== 'active_created_character') continue;

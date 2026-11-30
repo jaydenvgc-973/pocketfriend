@@ -123,11 +123,10 @@ Deno.serve(async (req) => {
       throw fetchErr;
     }
 
-    // Filter: only eligible types, active status, not sleeping/jailed/test
+    // Filter: only eligible types, active status, not sleeping/jailed/diagnostic
     const eligible = allChars.filter(c =>
       ELIGIBLE_TYPES.has(c.character_type) &&
       (!c.status || c.status === 'active') &&
-      !c.is_test_character &&
       !c.diagnostic_only &&
       !c.is_jailed &&
       c.resolved_current_location_id // must have a known location

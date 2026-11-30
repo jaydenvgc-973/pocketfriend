@@ -213,7 +213,6 @@ Deno.serve(async (req) => {
         c.status !== 'deleted' &&
         c.status !== 'soft_deleted' &&
         c.status !== 'moved_away' &&
-        !c.is_test_character &&
         !c.diagnostic_only
       );
     });

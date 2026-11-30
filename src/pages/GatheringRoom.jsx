@@ -309,9 +309,8 @@ export default function GatheringRoom() {
           "created_date",
           300
         );
-        const freshFiltered = fresh.filter(
-          c => c.is_test_character !== true && c.diagnostic_only !== true
-        );
+        // Rewriting the roster cache must not drop anyone by test designation.
+        const freshFiltered = fresh.filter(c => c.diagnostic_only !== true);
         queryClient.setQueryData(["characters", currentUser.email], freshFiltered);
       } catch (refreshErr) {
         // The backend Leave already succeeded — this is a frontend

@@ -21,8 +21,7 @@ const names = (list) => (Array.isArray(list) ? list : []).filter(Boolean);
 const NOVEL_DEAD_STATUS = ['deleted', 'soft_deleted', 'merged'];
 const usableCharacter = (c) => !!c && !!c.id && !!c.name
   && !NOVEL_DEAD_STATUS.includes(c.status)
-  && c.life_status !== 'deceased'
-  && c.is_test_character !== true;
+  && c.life_status !== 'deceased';
 
 const statusOf = (error) => {
   const value = Number(error?.status || error?.response?.status);

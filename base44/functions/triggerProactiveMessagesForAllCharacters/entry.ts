@@ -125,7 +125,7 @@ async function evaluateAndSendProactiveMessage(sr, characterId) {
   if (['deleted', 'moved_away', 'soft_deleted', 'merged'].includes(char.status)) {
     return { success: false, reason: 'character_inactive' };
   }
-  if (['npc_fictitious', 'npc_family_member', 'npc_world_service', 'npc_regular'].includes(char.character_type) || char.is_test_character || char.diagnostic_only) {
+  if (['npc_fictitious', 'npc_family_member', 'npc_world_service', 'npc_regular'].includes(char.character_type) || char.diagnostic_only) {
     return { success: false, reason: 'character_not_eligible_type' };
   }
 
@@ -368,7 +368,6 @@ Deno.serve(async (req) => {
           c.character_type !== 'npc_family_member' &&
           c.character_type !== 'npc_world_service' &&
           c.character_type !== 'npc_regular' &&
-          !c.is_test_character &&
           !c.diagnostic_only
         )
         .map(c => c.owner_email)
@@ -405,7 +404,6 @@ Deno.serve(async (req) => {
           c.character_type !== 'npc_family_member' &&
           c.character_type !== 'npc_world_service' &&
           c.character_type !== 'npc_regular' &&
-          !c.is_test_character &&
           !c.diagnostic_only
         );
 

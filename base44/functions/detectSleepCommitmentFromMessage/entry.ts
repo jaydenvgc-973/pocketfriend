@@ -258,7 +258,6 @@ function isWorldServiceOrTest(c) {
   if (c.character_type === 'npc_world_service') return true;
   if (c.is_world_service === true) return true;
   if (c.diagnostic_only === true) return true;
-  if (c.is_test_character === true) return true;
   const names = [c.name, c.display_name, c.primary_name].filter(Boolean).map(n => n.toLowerCase());
   return names.some(n => n.includes('vick servicio'));
 }

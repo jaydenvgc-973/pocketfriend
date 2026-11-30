@@ -1097,7 +1097,8 @@ Deno.serve(async (req) => {
     const updated = [];
 
     for (const character of characters) {
-      if (character.is_test_character) continue; // SAFETY GATE: skip test fixtures in production
+      // Test designation grants testing authorization only. A designated character
+      // keeps living normally, so it is never skipped here.
       if (!shouldTriggerAutonomy(character)) continue;
 
       // Inject world conditions into character as temporary context

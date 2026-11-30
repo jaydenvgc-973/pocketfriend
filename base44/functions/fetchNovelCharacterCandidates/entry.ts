@@ -158,7 +158,7 @@ Deno.serve(async (req) => {
     const crossAccount = resolved
       .filter((c) => c && c.id && c.name)
       .filter((c) => !DEAD_STATUS.includes(c.status) && c.life_status !== 'deceased')
-      .filter((c) => c.is_test_character !== true && c.character_type !== 'npc_world_service')
+      .filter((c) => c.character_type !== 'npc_world_service')
       .filter((c) => c.owner_email && String(c.owner_email).toLowerCase() !== myEmail)
       .map((c) => ({
         id: c.id,

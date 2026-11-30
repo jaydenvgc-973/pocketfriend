@@ -13,7 +13,6 @@ Deno.serve(async (req) => {
     });
 
     const filtered = characters.filter(c => 
-      c.is_test_character !== true &&
       c.diagnostic_only !== true &&
       c.exclude_from_homepage !== true
     );

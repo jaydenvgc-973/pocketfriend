@@ -282,7 +282,7 @@ Deno.serve(async (req) => {
         '-updated_date',
         300
       ).catch(() => []);
-      allChars = userChars.filter(c => ELIGIBLE_TYPES.has(c.character_type) && !c.is_test_character && !c.diagnostic_only && !c.is_jailed && c.owner_email);
+      allChars = userChars.filter(c => ELIGIBLE_TYPES.has(c.character_type) && !c.diagnostic_only && !c.is_jailed && c.owner_email);
       console.log(`[autonomousSocialBeats] User-scoped fallback fetch: ${allChars.length} characters for ${callerEmail}`);
     }
 
@@ -291,7 +291,6 @@ Deno.serve(async (req) => {
     // Filter to eligible types with owner_email (service role path needs full filter; user-scoped path already filtered)
     const eligible = allChars.filter(c =>
       ELIGIBLE_TYPES.has(c.character_type) &&
-      !c.is_test_character &&
       !c.diagnostic_only &&
       !c.is_jailed &&
       c.owner_email

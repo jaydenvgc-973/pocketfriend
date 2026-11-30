@@ -136,8 +136,8 @@ export function useSceneCharacters(currentUser) {
       seenShared.add(c.id);
       return true;
     });
+    // Test designation is never a reason to leave someone out of a scene.
     return [...activeChars, ...npcFictitious, ...npcFamily, ...regularNpcs, ...sharedEmployees, ...sharedVisitors].filter(c =>
-      c.is_test_character !== true &&
       c.diagnostic_only !== true &&
       c.exclude_from_default_scene_queries !== true &&
       // A deceased or removed character is never a living scene participant.

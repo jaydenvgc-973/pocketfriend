@@ -205,8 +205,9 @@ export function resolveNarrativeEligibility(character) {
     reasons.push('not_active');
   }
 
-  // Check 3: Test flag (support legacy test_character field)
-  const isTest = character.is_test_character || character.diagnostic_only || character.test_character === true;
+  // Check 3: Diagnostic-only records only. The Test Character designation is testing
+  // authorization, never an exclusion from ordinary behaviour.
+  const isTest = character.diagnostic_only === true;
   if (isTest) {
     reasons.push('test_or_diagnostic');
   }

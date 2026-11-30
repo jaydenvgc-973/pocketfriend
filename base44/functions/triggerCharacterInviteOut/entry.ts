@@ -38,7 +38,6 @@ Deno.serve(async (req) => {
       c.character_type !== 'npc_family_member' &&
       c.character_type !== 'npc_world_service' &&
       c.character_type !== 'npc_regular' &&
-      !c.is_test_character &&
       !c.diagnostic_only &&
       !c.exclude_from_roster
     );

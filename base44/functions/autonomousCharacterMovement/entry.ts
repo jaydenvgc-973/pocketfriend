@@ -1114,7 +1114,6 @@ Deno.serve(async (req) => {
       c.status !== 'deleted' &&
       c.status !== 'soft_deleted' &&
       c.status !== 'moved_away' &&
-      !c.is_test_character &&
       !c.diagnostic_only &&
       !c.exclude_from_homepage &&
       // Accept home via either explicit field OR resolved location marked as home type
@@ -1188,7 +1187,7 @@ Deno.serve(async (req) => {
           byUser[userEmail] = _refreshed.filter(c =>
             c.owner_email &&
             c.status !== 'deleted' && c.status !== 'soft_deleted' && c.status !== 'moved_away' &&
-            !c.is_test_character && !c.diagnostic_only && !c.exclude_from_homepage &&
+            !c.diagnostic_only && !c.exclude_from_homepage &&
             (c.current_home_location_id || (c.resolved_current_location_id && c.resolved_location_type === 'home'))
           );
         }
