@@ -14,6 +14,9 @@ export async function runNextSceneTransition(payload, deps) {
   const placeName = spaceLabel || destination.name;
   const travelers = nextSceneParticipants.filter((p) => (travelerIds || []).includes(p.id));
   const moving = mode === "watch" ? [] : travelers;
+  // The place they are leaving, read from the people who are actually in it before they
+  // move. The next scene is told it, so nobody behaves as though they were still there.
+  const leftFrom = [...new Set(moving.map((p) => String(p?.resolved_current_location_name || "").trim()).filter(Boolean))][0] || null;
   // Each chosen person moves through the same teleportation call the app already
   // uses to place a character at a location. Whoever it refuses stays exactly where
   // they are — and is never shown in the new scene as if they had traveled.
@@ -50,6 +53,7 @@ export async function runNextSceneTransition(payload, deps) {
   // business hours never close the living space inside it.
   if (environmentId) params.set("environmentId", environmentId);
   if (observeMode || mode === "watch") params.set("observe", "1");
+  if (leftFrom) params.set("from", leftFrom);
   // Marks this as a scene of its own even when it happens to share the same place and
   // cast — a confirmed transition always starts the destination scene.
   params.set("started", String(Date.now()));

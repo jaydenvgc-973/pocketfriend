@@ -18,9 +18,9 @@ export const TRANSPORT_OPTIONS = [
     label: "Airplane",
     emoji: "✈️",
     hub: "VGC International Airport",
-    // A flight is the full airport journey. Information Desk and Baggage Claim are not
-    // forced on every trip — they are simply not part of the default path.
-    stages: ["Exterior", "Main Lobby", "Security Checkpoint", "Boarding Gate", "Airplane"],
+    // A flight is the full airport journey: the information desk and baggage claim are
+    // ordinary parts of it, and each one advances through the existing ride bar.
+    stages: ["Exterior", "Main Lobby", "Information Desk", "Baggage Claim", "Security Checkpoint", "Boarding Gate", "Airplane"],
   },
 ];
 

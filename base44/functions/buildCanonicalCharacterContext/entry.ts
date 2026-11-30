@@ -484,12 +484,19 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
   // why, who came with them, and whether they have actually moved in yet.
   lines.push(...buildHousingChangeLines(character));
 
+  // They came here from somewhere else, in this scene. The last place is history: it is
+  // never where they are now, and it is never described as the room they are standing in.
+  if (character.arrived_from_place) {
+    const _now = character.scene_place?.name || character.current_place?.name || character.resolved_current_location_name || 'here';
+    lines.push(`YOU ARE HERE BECAUSE YOU JUST CAME FROM ${character.arrived_from_place} — you are at ${_now} now. ${character.arrived_from_place} is where the earlier part of today happened; it is not this room, not this place, and nothing around you belongs to it. A conversation that began there may continue naturally, but everything you say, do and notice belongs to ${_now}. Never speak or act as though you were still at ${character.arrived_from_place}, and never re-announce arriving.`);
+  }
+
   // Their own animal, from their own record. Never invented, never assumed — and only a
   // passing part of their day, not the subject of every line they say.
   if (character.pet) {
     const _petType = character.pet.pet_type_custom || character.pet.pet_type || 'pet';
     const _petName = String(character.pet.name || '').trim();
-    lines.push(`YOUR PET — ${_petName ? `${_petName}, your ${_petType}` : `your ${_petType}`}. They live with you where you live. You may mention them, feed them, play with them or talk to them naturally when you are home — they are not somewhere else, and you never invent a different animal.`);
+    lines.push(`YOUR PET — ${_petName ? `${_petName}, your ${_petType}` : `your ${_petType}`}. They live with you where you live. You may mention them, feed them, play with them or talk to them naturally when you are home — they are not somewhere else, and you never invent a different animal. They come up now and then in an ordinary day, never in every line.`);
   }
 
   // ── ESTABLISHED PLACE TO STAY ─────────────────────────────────────────────
@@ -1169,6 +1176,9 @@ Deno.serve(async (req) => {
       // given, that place's saved City is the one the character is standing in.
       sceneLocationId = null,
       sceneSpaceId = null,
+      // The place they were in before this scene began. A scene they walked into is not a
+      // scene they were already sitting in: it says plainly that they left the last one.
+      sceneArrivedFrom = null,
     } = await req.json();
 
     if (!characterId) {
@@ -1281,6 +1291,7 @@ Deno.serve(async (req) => {
       }
       if (sceneSpaceId) character = { ...character, scene_space_id: sceneSpaceId };
     }
+    if (sceneArrivedFrom) character = { ...character, arrived_from_place: String(sceneArrivedFrom) };
 
     // The place the character actually stays — loaded so a place that is not a building
     // (an encampment, a spot under a bridge, a park) is never described as one.

@@ -35,6 +35,22 @@ import { publishSceneImageFailure, publishSceneImageSuccess } from "@/lib/sceneI
  * word of the activity prompt, including any privacy, safety, identity or location
  * constraint, is left exactly as written.
  */
+// One owner's animal, read once and kept for the session: a picture is not worth a query
+// per frame, and the pet does not change between frames.
+const PET_CACHE = new Map();
+async function petOnRecord(ownerEmail, characterId) {
+  const key = `${ownerEmail}:${characterId}`;
+  if (PET_CACHE.has(key)) return PET_CACHE.get(key);
+  let pet = null;
+  try {
+    const rows = await base44.entities.OwnerBelongings.filter({ owner_email: ownerEmail, owner_type: "character", owner_id: characterId }, "-updated_date", 1);
+    pet = rows?.[0]?.pet || null;
+  } catch { pet = null; }
+  if (pet && !pet.pet_type && !pet.pet_type_custom && !pet.name) pet = null;
+  PET_CACHE.set(key, pet);
+  return pet;
+}
+
 function stripNoOtherPeopleClause(prompt) {
   return String(prompt || "")
     .replace(/\s*No other people(?:, no coworkers)?\./gi, "")
@@ -464,9 +480,21 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // No single room is the scene (the property as a whole): the note describes the
     // property itself instead of asserting a room nobody selected.
     // The designated setting outranks assumptions about the parent property.
+    // At home, the animal that actually lives with them may be somewhere in the room — lying
+    // down, following them, asleep on the furniture. Never posed, never held, never the
+    // subject: an ordinary part of the room, in some pictures and not others.
+    let petCue = "";
+    if (isHomeLocation && finalParticipants.length > 0) {
+      const owner = finalParticipants.find((p) => p && p.owner_email && p.id && !p.isUser);
+      const pet = owner ? await petOnRecord(owner.owner_email, owner.id) : null;
+      if (pet) {
+        const label = pet.name ? `${pet.name}, their ${pet.pet_type_custom || pet.pet_type || "pet"}` : `their ${pet.pet_type_custom || pet.pet_type || "pet"}`;
+        petCue = ` ${label}, lives here too and may be somewhere in the room in a natural, unposed way — lying on the floor or furniture, following them, half asleep. Never held up, never posed for the camera, never the subject of the picture, and not present in every frame.`;
+      }
+    }
     const envNote = spaceDescriptionNote + buildPhysicalSettingNote(physicalSettingFor(location, activeZoneName)) + (currentZoneForAction
       ? buildZoneLockEnvNote(activeZoneName, authoratativeEnvRefs.length > 0, lightingDesc, existingObjectCue)
-      : buildFacilityEnvNote(location.name, authoratativeEnvRefs.length > 0, lightingDesc));
+      : buildFacilityEnvNote(location.name, authoratativeEnvRefs.length > 0, lightingDesc)) + petCue;
 
     let prompt;
     if (isHomeLocation) {

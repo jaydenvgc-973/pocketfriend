@@ -16,6 +16,9 @@ import { base44 } from "@/api/base44Client";
  * continues, exactly as before.
  */
 export async function loadSceneResponseContext({ cast = [], characters = [], ownerEmail = null, locationId = null, spaceId = null }) {
+  // A scene they walked into states where they came from: the last place is history, never
+  // the room they are in now.
+  const arrivedFrom = (() => { try { return new URLSearchParams(window.location.search).get("from") || null; } catch { return null; } })();
   const ids = [...new Set((cast || []).filter((c) => c && !c.isNpc && c.id).map((c) => c.id))];
   const crossMem = {};
   const canonicalCtx = {};
@@ -35,6 +38,7 @@ export async function loadSceneResponseContext({ cast = [], characters = [], own
         // read from the same record whether this account owns it or shares it.
         sceneLocationId: locationId || null,
         sceneSpaceId: spaceId || null,
+        sceneArrivedFrom: arrivedFrom,
       })
         .then((r) => { if (r?.data?.systemPrompt) canonicalCtx[id] = r.data.systemPrompt; })
         .catch(() => {}),

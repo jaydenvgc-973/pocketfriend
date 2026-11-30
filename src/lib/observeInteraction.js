@@ -19,6 +19,7 @@ import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from '@/l
 import { buildSceneCircumstances } from '@/lib/sceneCircumstances';
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
+import { buildProgressionContract } from '@/lib/sceneProgression';
 
 // NARRATIVE — one event that has already happened. It may contain dialogue spoken during
 // it; the whole event, dialogue included, is what these people just lived through.
@@ -102,7 +103,7 @@ function backgroundCast(list) {
 
 // `spokenBy` is the character the observer spoke as, resolved from the existing Speak As
 // selection: { id, name, content }. The words are that character's own, not the observer's.
-export async function generateObserveBeat({ participants, responders, location, activeZone, messages, direction, narrative, ownerEmail, observerName = null, watchNote = null, ambient = [], npcSpeakers = [], actorName = null, actorNames = null, initiatorName = null, unitScope = null, spokenBy = null, venueContext = null }) {
+export async function generateObserveBeat({ participants, responders, location, activeZone, messages, direction, narrative, ownerEmail, observerName = null, watchNote = null, ambient = [], npcSpeakers = [], actorName = null, actorNames = null, initiatorName = null, unitScope = null, spokenBy = null, venueContext = null, situation = null }) {
   // One chosen person, or several taking part in the same activity. `actorName` is kept
   // for every existing caller; an activity performed by a group passes `actorNames`.
   const actionNames = (Array.isArray(actorNames) ? actorNames : []).filter(Boolean);
@@ -147,6 +148,11 @@ export async function generateObserveBeat({ participants, responders, location, 
         characterId: c.id,
         interactionContext: 'scene',
         ownerEmailHint: c.owner_email || ownerEmail || null,
+        // The place this scene is actually in, and where they came from: the record's own
+        // presence is history for the first, and the second is never this room.
+        sceneLocationId: location?.id || null,
+        sceneSpaceId: unitScope?.unitId || null,
+        sceneArrivedFrom: (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null),
       }).then((r) => { if (r?.data?.systemPrompt) canonicalCtx[c.id] = r.data.systemPrompt; })
         .catch(() => { /* context is additive */ }),
       base44.functions.invoke('retrieveCrossPageMemory', { characterId: c.id, limitMessages: 12 })
@@ -179,7 +185,9 @@ export async function generateObserveBeat({ participants, responders, location, 
   // established people in it.
   const ambientLine = (ambient || []).filter((a) => a && a.name);
   const placeBlock = `=== THE PLACE THEY ARE IN (RIGHT NOW) ===
-${unitScope ? `${unitScope.unitLabel}, inside ${unitScope.facilityName}` : location.name}${activeZone ? ` — ${activeZone}` : ''} (${location.category?.replace(/_/g, ' ') || 'venue'}) is a real, working place, not an empty stage.
+${situation
+  ? `${situation}\nThe place this scene opened in was ${location.name}${activeZone ? ` — ${activeZone}` : ''}. They are not there any more: nothing below is that room, and nobody behaves as though it were.`
+  : `${unitScope ? `${unitScope.unitLabel}, inside ${unitScope.facilityName}` : location.name}${activeZone ? ` — ${activeZone}` : ''} (${location.category?.replace(/_/g, ' ') || 'venue'}) is a real, working place, not an empty stage.`}
 ${ambientLine.length > 0
   ? `Other people are here, living their ordinary day:
 ${ambientLine.map((a) => `- ${a.name}${a.role ? `, ${String(a.role).toLowerCase()}` : ''}`).join('\n')}
@@ -310,6 +318,7 @@ This is history these people carry. Some of it happened with the account holder,
 ${memorySection}\n===` : ''}
 
 ${transcript ? `=== WHAT HAS JUST HAPPENED BETWEEN THEM ===\n${transcript}\n===` : 'Nothing has passed between them yet in this scene. It opens from where they already are.'}
+${buildProgressionContract({ transcript, place: location.name, situation, structured: !!venueContext })}
 ${spokenAttribution}
 ${watchNote ? `=== WHAT THEY ARE DOING TOGETHER RIGHT NOW ===\n${watchNote}\nThey are watching this together, in the same room. They may talk about it, react to it, or ignore it like real people do.\n===` : ''}
 ${narrative ? ESTABLISHED_NARRATIVE(narrative) : ''}
@@ -325,7 +334,8 @@ ${direction ? `- Now play out the directed moment above: the people named take t
 ${direction && initiatorName && actionNames.length <= 1 ? `- ${initiatorName} initiates it in this beat, before anyone reacts. Anyone who answers is answering what ${initiatorName} actually just said or did, never an action that has not happened.` : ''}
 - ${nameList} interact with each other directly: they speak to one another and react to what the other just said or did.${spokenBy?.name ? `\n- The line just spoken belongs to ${spokenBy.name}. The others answer ${spokenBy.name} as the person who said it.` : ''}
 - Their established personalities, relationship, history and current circumstances drive how they behave.
-- Move the moment forward. Do not restate or replay the transcript. Nobody repeats a line already spoken.
+- Move the moment forward. Do not restate or replay the transcript, in the same words or in new ones. Nobody repeats a line already spoken, and nobody restates a point already made.
+- These people are living this moment where they actually are right now, not where the conversation started. If they have moved, arrived, boarded, or are waiting somewhere, every observation and action belongs to that place.
 - Continuing is not an event. Ordinary conversation is a complete continuation: they simply keep talking. An activity already underway stays underway without being re-announced. Include a physical action or a new development ONLY when it genuinely follows from what was just said and done between these people — never because a beat was requested, and never to make the moment busier than it is.
 - Give each speaking participant at most one turn, 1-2 sentences, natural and in-character.
 - Characters do not say their own name out loud when speaking about themselves.
