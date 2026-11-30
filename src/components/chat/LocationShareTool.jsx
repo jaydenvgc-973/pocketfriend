@@ -24,8 +24,10 @@ import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, MapPin, Navigation, ArrowRight } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { resolveCharacterLocation } from "@/lib/locationResolutionEngine";
+import { useUserPresence } from "@/hooks/useUserPresence";
 
 /**
  * Derive the rabbit-hole workplace name from the character's employment config.
@@ -123,6 +125,9 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
     locationId: resolved.resolved_current_location_id || null,
     locationName: resolved.resolved_current_location_name || null,
     presenceStatus: resolved.resolved_presence_status || null,
+    // The space inside the place, when the resolver knows it — used so the scene opens in
+    // the character's actual room/zone rather than the property's first one.
+    zone: resolved.resolved_zone || null,
   };
 }
 
@@ -141,6 +146,10 @@ export default function LocationShareTool({
   // Authoritative resolved character location (consumed from the presence authority).
   const [resolvedCharLoc, setResolvedCharLoc] = useState(null);
   const [resolvingLoc, setResolvingLoc] = useState(false);
+  const navigate = useNavigate();
+  // The user's own presence, through the one authority that owns it. Go there moves it;
+  // View there never touches it.
+  const { setUserLocation } = useUserPresence(currentUser, userSettings, userSettings?.id);
 
   // Resolve the character's authoritative current location whenever the tool opens,
   // so the displayed "Currently:" reflects truth (and re-establishes it if drifted).
@@ -328,6 +337,26 @@ Write a short natural text message responding to receiving their location. React
     }
   };
 
+  /**
+   * Open the EXISTING Scenes experience at the character's authoritative current location.
+   * The character and the destination are already known, so nothing is selected again and
+   * nobody is relocated: View there watches the scene (the user is not present in it),
+   * Go there moves the user's own presence there through the existing presence authority
+   * and joins the scene as a participant.
+   */
+  const openSceneAt = async (watch) => {
+    if (!charLocId) {
+      setResult({ type: 'error', text: `There is no place to open — ${character?.name}'s current location is not a saved place.` });
+      return;
+    }
+    if (!watch) await setUserLocation(charLocId, charLocName);
+    const params = new URLSearchParams({ locationId: charLocId, characterIds: characterId });
+    if (resolvedCharLoc?.zone) params.set('zoneName', resolvedCharLoc.zone);
+    if (watch) params.set('observe', '1');
+    onClose?.();
+    navigate(`/scene?${params.toString()}`);
+  };
+
   const charDisplay = resolvingLoc && !resolvedCharLoc
     ? 'Resolving current location…'
     : charLocName
@@ -414,6 +443,27 @@ Write a short natural text message responding to receiving their location. React
             </div>
             <ArrowRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
           </button>
+
+          {/* Direct Scenes navigation. The character and their authoritative current
+              location are already known — View there watches, Go there joins. */}
+          <div className="flex gap-2">
+            <button
+              onClick={() => openSceneAt(true)}
+              disabled={isSending || !charLocId}
+              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors disabled:opacity-40"
+            >
+              <span className="text-xs font-semibold text-foreground">View there</span>
+              <span className="text-[10px] text-muted-foreground">Watch the scene</span>
+            </button>
+            <button
+              onClick={() => openSceneAt(false)}
+              disabled={isSending || !charLocId}
+              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/30 hover:bg-primary/20 transition-colors disabled:opacity-40"
+            >
+              <span className="text-xs font-semibold text-primary">Go there</span>
+              <span className="text-[10px] text-muted-foreground">Join them</span>
+            </button>
+          </div>
 
           <p className="text-[10px] text-muted-foreground/50 text-center pt-1">
             Verbal location requests in chat are still fully supported

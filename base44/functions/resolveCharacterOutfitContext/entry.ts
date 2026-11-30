@@ -577,8 +577,13 @@ Deno.serve(async (req) => {
     // outfit. Off shift, or where no work uniform applies, the saved outfit wins as before.
     const explicitSceneOutfit = character.scene_explicit_outfit;
     let prefetchedLocation: any = null;
-    if (explicitSceneOutfit?.outfit_id && locationId && explicitSceneOutfit.location_id === locationId) {
-      const preList = await base44.asServiceRole.entities.LocationReference.filter({ id: locationId }, null, 1).catch(() => []);
+    // An explicit outfit with NO location is the character's CURRENTLY WORN outfit: it stays
+    // worn through travel, another zone, a new scene and any other image, until they change
+    // clothes again. One saved for a place still applies at that place only.
+    const explicitApplies = !!explicitSceneOutfit?.outfit_id
+      && (!explicitSceneOutfit.location_id || (!!locationId && explicitSceneOutfit.location_id === locationId));
+    if (explicitApplies) {
+      const preList = locationId ? await base44.asServiceRole.entities.LocationReference.filter({ id: locationId }, null, 1).catch(() => []) : [];
       prefetchedLocation = preList?.[0] || null;
       const workAttireRequired = prefetchedLocation ? hasOnShiftWorkAttire(character, prefetchedLocation) : false;
       if (workAttireRequired) {

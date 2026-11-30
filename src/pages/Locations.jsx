@@ -40,6 +40,7 @@ import WorkplaceManager from "@/components/location/WorkplaceManager";
 import GatewayResidencyModal from "@/components/location/GatewayResidencyModal";
 import SchoolStudentsModal from "@/components/location/SchoolStudentsModal";
 import OnSiteResidenceSection from "@/components/location/OnSiteResidenceSection";
+import ResidentSleepingZoneSelect from "@/components/location/ResidentSleepingZoneSelect";
 import ResidentialUnitsSections from "@/components/location/ResidentialUnitsSections";
 import LocationHousingCostFields from "@/components/location/LocationHousingCostFields";
 import { hasOnSiteResidence } from "@/lib/onsiteResidence";
@@ -1203,6 +1204,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                        <ResidentSleepingZoneSelect zones={((form.residential_units || []).find(u => (u.occupant_character_ids || []).includes(resId))?.zone_names || (form.zones || []).map(z => z.zone_name)).map(n => (typeof n === "string" ? { zone_name: n } : n))} value={(form.resident_housing_context || {})[`sleep_zone:${resId}`]} onChange={(zoneName) => update("resident_housing_context", { ...(form.resident_housing_context || {}), [`sleep_zone:${resId}`]: zoneName })} />
                         {(form.category === 'outdoor' || form.category === 'community' || form.category === 'public') && (
                           <div className="flex gap-2">
                             {['shelter', 'homeless'].map(status => (

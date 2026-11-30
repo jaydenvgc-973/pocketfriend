@@ -128,7 +128,12 @@ Deno.serve(async (req) => {
     // locationId. Category is NEVER considered here — the user may wear any stored
     // outfit regardless of the location's expected category.
     const explicitSceneOutfit = settings.scene_explicit_outfit;
-    if (explicitSceneOutfit?.outfit_id && locationId && explicitSceneOutfit.location_id === locationId) {
+    // An explicit outfit with NO location is what the user is CURRENTLY WEARING: it stays
+    // worn through travel, another zone, a new scene and any other image, until they change
+    // clothes again. One saved for a place still applies at that place only.
+    const explicitApplies = !!explicitSceneOutfit?.outfit_id
+      && (!explicitSceneOutfit.location_id || (!!locationId && explicitSceneOutfit.location_id === locationId));
+    if (explicitApplies) {
       const explicitOutfit = outfits.find((o: any) => o.outfit_id === explicitSceneOutfit.outfit_id);
       if (explicitOutfit) {
         const t = buildOutfitText(explicitOutfit) || explicitOutfit.label?.trim() || null;

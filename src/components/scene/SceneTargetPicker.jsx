@@ -31,6 +31,11 @@ export default function SceneTargetPicker({
   // Why someone here cannot do this right now (for example no assigned employment).
   // The person stays listed so nothing is hidden; the reason is shown instead.
   unavailable = null,
+  // What each person's own record says about this command right now — "Working",
+  // "At work — not started", "No assigned employment" — and an action they can take
+  // from their own row (for example Start their shift where they already are).
+  status = null,
+  rowActions = null,
 }) {
   const [picked, setPicked] = useState(selectedIds || []);
   if (!action) return null;
@@ -89,31 +94,47 @@ export default function SceneTargetPicker({
             ) : (
               targets.map((person) => {
                 const isPicked = picked.includes(person.id);
-                const why = unavailable?.[person.id] || null;
+                const state = status?.[person.id] || null;
+                const why = unavailable?.[person.id] || (state?.tone === "muted" ? state.label : null);
+                const rowAction = rowActions?.[person.id] || null;
                 return (
-                  <button
-                    key={person.id}
-                    onClick={() => { if (!why) (multiple ? toggle(person) : onSelect?.(person)); }}
-                    disabled={!!why}
-                    className={`w-full flex items-center gap-3 px-4 py-2.5 transition-colors text-left ${why ? "opacity-60 cursor-not-allowed" : isPicked ? "bg-primary/10" : "hover:bg-secondary"}`}
-                  >
-                    <div className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center overflow-hidden flex-shrink-0">
-                      {person.avatar_url
-                        ? <img src={person.avatar_url} alt={person.name} className="w-full h-full object-cover" />
-                        : <span className="text-xs font-bold text-foreground">{person.name?.[0]}</span>
+                  <div key={person.id} className={`w-full flex items-center gap-2 pr-3 transition-colors ${why ? "" : isPicked ? "bg-primary/10" : "hover:bg-secondary"}`}>
+                    <button
+                      onClick={() => { if (!why) (multiple ? toggle(person) : onSelect?.(person)); }}
+                      disabled={!!why}
+                      className={`flex-1 min-w-0 flex items-center gap-3 px-4 py-2.5 transition-colors text-left ${why ? "opacity-60 cursor-not-allowed" : ""}`}
+                    >
+                      <div className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center overflow-hidden flex-shrink-0">
+                        {person.avatar_url
+                          ? <img src={person.avatar_url} alt={person.name} className="w-full h-full object-cover" />
+                          : <span className="text-xs font-bold text-foreground">{person.name?.[0]}</span>
+                        }
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-sm font-medium truncate ${isPicked ? "text-primary" : "text-foreground"}`}>{person.name}</p>
+                        {why && <p className="text-[10px] text-amber-400/90 truncate">{why}</p>}
+                      </div>
+                      {multiple
+                        ? (isPicked
+                          ? <span className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0"><Check className="w-3 h-3 text-primary-foreground" /></span>
+                          : <span className="w-5 h-5 rounded-full border border-border flex-shrink-0" />)
+                        : <span className="text-base leading-none">{action.emoji}</span>
                       }
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium truncate ${isPicked ? "text-primary" : "text-foreground"}`}>{person.name}</p>
-                      {why && <p className="text-[10px] text-amber-400/90 truncate">{why}</p>}
-                    </div>
-                    {multiple
-                      ? (isPicked
-                        ? <span className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0"><Check className="w-3 h-3 text-primary-foreground" /></span>
-                        : <span className="w-5 h-5 rounded-full border border-border flex-shrink-0" />)
-                      : <span className="text-base leading-none">{action.emoji}</span>
-                    }
-                  </button>
+                    </button>
+                    {state && state.tone !== "muted" && (
+                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${state.tone === "green" ? "text-emerald-400 bg-emerald-400/10" : "text-amber-400 bg-amber-400/10"}`}>
+                        {state.label}
+                      </span>
+                    )}
+                    {rowAction && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); rowAction.onClick?.(); }}
+                        className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-primary text-primary-foreground flex-shrink-0"
+                      >
+                        {rowAction.label}
+                      </button>
+                    )}
+                  </div>
                 );
               })
             )}

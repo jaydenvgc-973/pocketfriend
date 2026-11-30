@@ -70,7 +70,9 @@ function normalizeClosetItems(rawCloset) {
 // Priority: explicit scene outfit (matching this location) > category-based active id.
 function deriveActiveOutfitId(kind, record, locationId) {
   const explicit = record?.scene_explicit_outfit;
-  if (explicit?.outfit_id && locationId && explicit.location_id === locationId) {
+  // An explicit outfit with no location is the person's CURRENTLY WORN outfit: it stays
+  // worn everywhere until they change clothes again. One saved for a place applies there.
+  if (explicit?.outfit_id && (!explicit.location_id || (locationId && explicit.location_id === locationId))) {
     return explicit.outfit_id;
   }
   if (kind === 'user') {
@@ -120,11 +122,19 @@ export function resolveClothingOwner(target, records) {
        */
       async applyOverride(outfit, ctx) {
         if (!settings?.id) throw new Error('Your settings are still loading. Try again in a moment.');
+        // The chosen outfit becomes what the user is actually wearing — not a look that
+        // expires with this place or this scene. No location is recorded, so it stays worn
+        // through travel, a new zone and the next scene until the user changes clothes.
         const patch = {
           scene_explicit_outfit: {
             outfit_id: outfit.outfit_id,
-            location_id: ctx?.locationId || null,
+            location_id: null,
             set_at: new Date().toISOString(),
+          },
+          user_current_outfit: {
+            ...outfit,
+            outfit_id: outfit.outfit_id,
+            last_changed_at: new Date().toISOString(),
           },
         };
         await base44.entities.UserSettings.update(settings.id, patch);
@@ -153,11 +163,19 @@ export function resolveClothingOwner(target, records) {
     activeOutfitId: deriveActiveOutfitId('character', char, locationId),
     async applyOverride(outfit, ctx) {
       if (!char?.id) throw new Error('That character is no longer in the scene.');
+      // Their own record, their own outfit, their own identity: the selection is written
+      // to exactly this character and stays their currently worn outfit everywhere until
+      // they change clothes again. Nobody else's outfit is touched.
       const patch = {
         scene_explicit_outfit: {
           outfit_id: outfit.outfit_id,
-          location_id: ctx?.locationId || null,
+          location_id: null,
           set_at: new Date().toISOString(),
+        },
+        current_outfit: {
+          ...outfit,
+          outfit_id: outfit.outfit_id,
+          last_changed_at: new Date().toISOString(),
         },
       };
       await base44.entities.Character.update(char.id, patch);
