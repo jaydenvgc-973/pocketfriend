@@ -1163,7 +1163,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     }
     const workLoc = locationMap[workLocId];
     if (!_scheduledAt(workLocId)) {
-      return { disposition: 'rejected', canonicalFields: {}, reason: 'PROBE_DEPLOY_CHECK|' + JSON.stringify({ requestedLocId, workLocId, occ: character.occupation_location_id || null, cur: character.current_work_location_id || null, ws: character.work_start_time || null, we: character.work_end_time || null, days: character.work_days ?? null, hasLoc: !!workLoc, shift: workLoc?.worker_shifts?.[character.id] || null, et: `${etTime.getHours()}:${etTime.getMinutes()} d${etTime.getDay()}`, mapSize: Object.keys(locationMap || {}).length }) };
+      return { disposition: 'rejected', canonicalFields: {}, reason: 'not_scheduled_at_this_workplace' };
     }
     // A business inside this property governs its own access. Employment there
     // never authorizes a work presence after that business has closed.
@@ -2455,17 +2455,14 @@ Deno.serve(async (req) => {
       } catch (narrErr) {
         console.warn(`[enforceCharacterLocationPresence] Narrative emission failed (non-blocking): ${narrErr.message}`);
       }
-      // ── LOCATION-TRANSITION NARRATIVE, TRIGGERED BY THE COMMIT ITSELF ─────────
-      // The committed move requests the existing location-change narrative directly rather
-      // than waiting for a sweep to discover it. `narrative_trigger` is named as well
-      // because a mediated invoke reserves `trigger`. Never waited on — the commit and the
-      // character's own awareness must not be held up. Only a real location change reaches
-      // here, so an unchanged location never duplicates a narrative.
-      if (!obligatedNarrated && character.resolved_current_location_id && committed_result.resolved_current_location_id && character.resolved_current_location_id !== committed_result.resolved_current_location_id) {
-        const locNarrative = base44.asServiceRole.functions.invoke('generateAutomaticNarrative', { characterId: character_id, forceGenerate: true, trigger: 'location_change', narrative_trigger: 'location_change' })
-          .catch((e) => console.warn(`[enforceCharacterLocationPresence] Location narrative failed: ${e.message}`));
-        if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(locNarrative);
-      }
+      // ── LOCATION-TRANSITION NARRATIVE ─────────────────────────────────────────
+      // Not requested from here. A request started after this response is returned is
+      // discarded together with the request that started it, so an emission begun here
+      // never ran — the committed move produced no narrative at all. The emission belongs
+      // to the committed change itself, so it is made by the "Location Transition
+      // Narrative — Entity Trigger" workflow, which fires on this same write of
+      // resolved_current_location_id and runs independently of this response.
+      void obligatedNarrated;
     }
 
     // ── RETURN EXACT COMMITTED RESULT AND DISPOSITION ──────────────────────────

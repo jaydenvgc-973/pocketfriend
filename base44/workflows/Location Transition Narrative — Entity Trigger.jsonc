@@ -1,0 +1,43 @@
+{
+  "name": "Location Transition Narrative \u2014 Entity Trigger",
+  "description": "Emits the location-transition narrative from the committed change itself. Fires when a character's resolved_current_location_id changes \u2014 the sole canonical write made by the presence authority \u2014 and requests the existing narrative generator for that completed move. Runs independently of the request that committed the move, so the emission cannot be discarded with it.",
+  "trigger": {
+    "condition": "${ (.trigger.changed_fields | index(\"resolved_current_location_id\") != null) }",
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "update"
+      ],
+      "entity_name": "Character"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "location_transition_narrative",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "emit_narrative": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "generateAutomaticNarrative",
+            "args": {
+              "characterId": "${ .trigger.entity_id }",
+              "trigger": "location_change",
+              "narrative_trigger": "location_change",
+              "forceGenerate": true
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Narrate the committed move",
+            "description": "Existing narrative generator"
+          }
+        }
+      }
+    ]
+  }
+}

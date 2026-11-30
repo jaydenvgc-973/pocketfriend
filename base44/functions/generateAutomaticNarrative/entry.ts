@@ -54,6 +54,16 @@ Deno.serve(async (req) => {
       return Response.json({ success: false, skipped: true, reason: 'deceased', characterId });
     }
 
+    // A committed move is narrated for the characters whose lives the app follows. An NPC's
+    // movement is world background rather than one of those lives, and the frequent NPC
+    // distribution passes would otherwise fill every chat with entries about strangers.
+    // Only an explicit npc_* class is excluded: a legacy record that predates character_type
+    // keeps receiving narratives, because a missing newer field never removes a character
+    // from the systems that already worked for it.
+    if (trigger === 'location_change' && typeof character.character_type === 'string' && character.character_type.startsWith('npc_')) {
+      return Response.json({ success: false, skipped: true, reason: 'npc_move_not_narrated', characterId });
+    }
+
     // owner_email is the sole source of truth — created_by is permanently forbidden
     const ownerEmail = character.owner_email;
     const ownerUser = character.owner_user_id || null;
@@ -79,6 +89,10 @@ Deno.serve(async (req) => {
     // SCHOOL DISMISSAL is the same kind of discrete occurrence: the established school
     // schedule pathway established that the scheduled school day reached its end time.
     const isSchoolEnd = trigger === 'school_end';
+    // A COMMITTED LOCATION CHANGE is the same kind of discrete occurrence: the character's
+    // presence authority established that they are now somewhere else, and that completed
+    // transition is what is being narrated — not an ongoing state being re-narrated.
+    const isLocationChange = trigger === 'location_change';
 
     // ── CHECK INTERVAL (skip for manual triggers) ─────────────────────────
     const NOW = new Date();
@@ -1552,7 +1566,7 @@ If no actions occur, return empty action_effects array.`;
       character_name: character.name,
       owner_user_id: ownerUser,
       owner_email: ownerEmail,
-      event_type: isWorkEnd ? 'work_end' : isSchoolEnd ? 'school_end' : 'passive_time',
+      event_type: isWorkEnd ? 'work_end' : isSchoolEnd ? 'school_end' : isLocationChange ? 'location_change' : 'passive_time',
       narrative_text: narrativeText,
       memory_summary: memorySummary,
       timestamp: NOW.toISOString(),
@@ -1572,10 +1586,11 @@ If no actions occur, return empty action_effects array.`;
 
     console.log(`[generateAutomaticNarrative] ✓ Saved for ${narrativeName}: ${narrative.id} | trigger=${trigger}`);
 
-    // A completed shift or school day is shown where narrative entries already live: as a
-    // narrative message in the character's own conversations. Only the existing Chat
-    // (direct) and Text (phone) conversations are written to — none is created here.
-    if (isWorkEnd || isSchoolEnd) {
+    // A completed shift, a school day, or a committed move is shown where narrative entries
+    // already live: as a narrative message in the character's own conversations. Only the
+    // existing Chat (direct) and Text (phone) conversations are written to — none is
+    // created here, so a character with no conversation simply has no chat to show it in.
+    if (isWorkEnd || isSchoolEnd || isLocationChange) {
       try {
         const convos = await base44.asServiceRole.entities.Conversation.filter(
           { owner_email: ownerEmail, character_ids: characterId }, null, 20
