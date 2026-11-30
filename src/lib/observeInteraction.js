@@ -19,7 +19,7 @@ import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from '@/l
 import { buildSceneCircumstances } from '@/lib/sceneCircumstances';
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
-import { buildProgressionContract } from '@/lib/sceneProgression';
+import { buildProgressionContract, buildAutonomyContract } from '@/lib/sceneProgression';
 
 // NARRATIVE — one event that has already happened. It may contain dialogue spoken during
 // it; the whole event, dialogue included, is what these people just lived through.
@@ -336,14 +336,12 @@ ${direction && initiatorName && actionNames.length <= 1 ? `- ${initiatorName} in
 - Their established personalities, relationship, history and current circumstances drive how they behave.
 - Move the moment forward. Do not restate or replay the transcript, in the same words or in new ones. Nobody repeats a line already spoken, and nobody restates a point already made.
 - These people are living this moment where they actually are right now, not where the conversation started. If they have moved, arrived, boarded, or are waiting somewhere, every observation and action belongs to that place.
-- Continuing is not an event. Ordinary conversation is a complete continuation: they simply keep talking. An activity already underway stays underway without being re-announced. Include a physical action or a new development ONLY when it genuinely follows from what was just said and done between these people — never because a beat was requested, and never to make the moment busier than it is.
+- Ordinary conversation is a complete continuation, and so is one of them starting something of their own. An activity already underway stays underway without being re-announced. Include a development when it is what these people would actually do next — never to make the moment busier, and never to return to a subject that has already run its course.
 - Give each speaking participant at most one turn, 1-2 sentences, natural and in-character.
 - Characters do not say their own name out loud when speaking about themselves.
 - Background people of the place stay background unless they are the ones being spoken to: when a line is aimed at them they answer for themselves, in role; otherwise they work, pass by, and never take the moment over or replace the named participants.
 - No narration of the observer. No summary of the scene.
-- These people act on their own. You may return ONE spontaneous_action, and only when what has just passed between them genuinely leads to it: an affectionate exchange that is already going there between two adults who are free to, a conflict that has actually escalated, or the ordinary task their role and this conversation have already put in front of them. It must follow from the transcript, their relationship and their circumstances.
-- Most beats have NO action. Conversation alone is a complete beat. Never add one to make the scene busier, never repeat an action already in the transcript, never force flirting into a kiss or an argument into a fight, and never give anyone an action that belongs to another person's role or that their circumstances forbid.
-- Describe it briefly in the third person, naming the person, the way an established scene activity reads ("Marisol starts filing the intake forms."). Set ongoing true when it is something they are now doing rather than something completed in this beat.
+${buildAutonomyContract()}
 
 Return JSON only.`;
 
@@ -362,14 +360,17 @@ Return JSON only.`;
             },
           },
         },
-        // Their own action, when the moment genuinely led to one. Absent on most beats.
-        spontaneous_action: {
-          type: 'object',
-          properties: {
-            character_name: { type: 'string' },
-            description: { type: 'string' },
-            emoji: { type: 'string' },
-            ongoing: { type: 'boolean' },
+        // What they do on their own in this moment: one, several, or none.
+        spontaneous_actions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              character_name: { type: 'string' },
+              description: { type: 'string' },
+              emoji: { type: 'string' },
+              ongoing: { type: 'boolean' },
+            },
           },
         },
       },
@@ -416,20 +417,26 @@ Return JSON only.`;
   // An action these people take on their own is the SAME scene activity the strip
   // produces, so it is shown, remembered and continued from exactly as one the observer
   // chose — only ever for someone actually in this scene.
-  const raw = res?.spontaneous_action;
-  const actor = raw?.character_name ? allowed.get(String(raw.character_name).trim().toLowerCase()) : null;
-  const description = String(raw?.description || '').trim();
-  const action = (actor && description && !isInfantCharacter(actor))
-    ? {
-        id: `${stamp}_act`,
-        emoji: raw?.emoji || null,
-        content: filterDashes(description),
-        // A finished action is canon; something they are now doing is still underway.
-        is_canon_event: raw?.ongoing !== true,
-      }
-    : null;
+  const rawActions = Array.isArray(res?.spontaneous_actions)
+    ? res.spontaneous_actions
+    : (res?.spontaneous_action ? [res.spontaneous_action] : []);
+  const actions = rawActions.map((raw, i) => {
+    const actor = raw?.character_name ? allowed.get(String(raw.character_name).trim().toLowerCase()) : null;
+    const description = String(raw?.description || '').trim();
+    if (!actor || !description || isInfantCharacter(actor)) return null;
+    // The line always names the person who did it, the way the strip's activities read.
+    const text = filterDashes(description);
+    return {
+      id: `${stamp}_act_${i}`,
+      emoji: raw?.emoji || null,
+      content: text.toLowerCase().startsWith(actor.name.toLowerCase()) ? text : `${actor.name} ${text}`,
+      // A finished action is canon; something they are now doing is still underway.
+      is_canon_event: raw?.ongoing !== true,
+    };
+  }).filter(Boolean);
 
-  return { lines, action };
+  // `action` stays the first of them for every existing caller.
+  return { lines, action: actions[0] || null, actions };
 }
 
 /**

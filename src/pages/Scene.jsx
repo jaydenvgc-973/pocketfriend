@@ -37,7 +37,7 @@ import ObserveStageControls from "@/components/scene/ObserveStageControls";
 import SceneTargetPickers from "@/components/scene/SceneTargetPickers";
 import { getCourtActionAuthority, courtActors, courtSubjects, courtActionLine } from "@/lib/courtroomActions";
 import { generateObserveBeat, recordObserveBeatMemories, recordVoicedLineMemory, recordNarrativeMemories } from "@/lib/observeInteraction";
-import { buildCurrentSituation, buildProgressionContract } from "@/lib/sceneProgression";
+import { buildCurrentSituation, buildProgressionContract, buildAutonomyContract, autonomousActionsFrom } from "@/lib/sceneProgression";
 import NPCEvolutionTracker from "@/components/scene/NPCEvolutionTracker";
 import { getEnvironmentTypeForZone, getLocationEnvironments, isEnvironmentAccessibleNow } from "@/components/location/EnvironmentSelectorModal";
 import { isOnSiteResidenceZone } from "@/lib/onsiteResidence";
@@ -1273,7 +1273,7 @@ export default function Scene() {
       return;
     }
     try {
-      const { lines, action } = await generateObserveBeat({
+      const { lines, action, actions: beatActions } = await generateObserveBeat({
         participants: characterCast, responders: staffResponders, location, activeZone,
         messages: priorLine ? [...messagesRef.current, priorLine] : messagesRef.current,
         direction: note || null, narrative: narration || null, ownerEmail: currentUser?.email,
@@ -1299,13 +1299,12 @@ export default function Scene() {
           ? (buildWatchContextLabel(watchContext) || watchContext.linkAnalysisContext || (watchContext.title ? `They are watching "${watchContext.title}" together.` : "They are watching a video together."))
           : null,
       });
-      // Something they did on their own, when the moment genuinely led to it. It reads
-      // exactly like an activity the observer selected — because it is the same thing.
-      if (action) {
-        setMessages((prev) => [...prev, { id: action.id, sender: "activity", content: action.content, emoji: action.emoji, is_canon_event: action.is_canon_event, timestamp: new Date().toISOString() }]);
-      }
+      // Things they did on their own. They read exactly like an activity the observer
+      // selected — because they are the same thing, recognised and continued from alike.
+      const doneActions = beatActions?.length ? beatActions : (action ? [action] : []);
+      if (doneActions.length > 0) { for (const a of doneActions) setMessages((prev) => [...prev, { ...a, sender: "activity", autonomous: true, timestamp: new Date().toISOString() }]); }
       if (lines.length === 0) {
-        if (!action) setMessages((prev) => [...prev, { id: `obs_quiet_${Date.now()}`, sender: "narrative", content: "The moment passes quietly between them.", timestamp: new Date().toISOString() }]);
+        if (!doneActions.length) setMessages((prev) => [...prev, { id: `obs_quiet_${Date.now()}`, sender: "narrative", content: "The moment passes quietly between them.", timestamp: new Date().toISOString() }]);
       } else {
         for (const line of lines) {
           setMessages((prev) => [...prev, line]);
@@ -1557,10 +1556,10 @@ export default function Scene() {
       // Established events stay canon: a narrative line is something that has ALREADY
       // happened, never a character speaking or a new event.
       const conversationHistory = messages.slice(-12).map((m) => {
+        if (m.sender === "activity") return m.autonomous ? (m.is_canon_event ? `(already happened, on their own) ${m.content}` : `(underway, started on their own) ${m.content}`) : `(a directed moment, played out just now) ${m.content}`;
         if (m.is_canon_event) return `(already happened, before this moment) ${m.content}`;
         if (m.sender === "narrative") return `(situation) ${m.content}`;
         if (m.sender === "stage") return `(already played out) ${m.content}`;
-        if (m.sender === "activity") return `(a directed moment, played out just now) ${m.content}`;
         return `${m.sender === "user" ? displayName : m.senderName || "Character"}: ${m.content}`;
       }).join("\n");
       const privateNote = privateTarget ? `\nNOTE: ${displayName} pulled ${privateTarget.name} aside for a PRIVATE conversation. Only ${privateTarget.name} may respond.` : "";
@@ -1638,12 +1637,14 @@ export default function Scene() {
       const unitBoundary = buildUnitBoundaryBlock(sceneUnitScope);
 
       const responses = await base44.integrations.Core.InvokeLLM({
-        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name} (${location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ]\n}`,
-        response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } } } }
+        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name} (${location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
+        response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } }, spontaneous_actions: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, description: { type: "string" }, emoji: { type: "string" }, ongoing: { type: "boolean" } } } } } }
       });
 
       setIsTyping(false);
       const responseList = responses?.responses || [];
+      // What they did on their own in this moment — the same scene activity the strip makes.
+      const actionList = autonomousActionsFrom(responses, speakingEligible); if (actionList.length > 0) setMessages((prev) => [...prev, ...actionList]);
       for (const resp of responseList) {
         const respNameLower = resp.character_name?.trim().toLowerCase();
         const userNames = [displayName?.trim().toLowerCase(), currentUser?.full_name?.trim().toLowerCase(), currentUser?.email?.split("@")[0]?.toLowerCase(), settings?.fictional_world_name?.trim().toLowerCase(), ...(settings?.user_aliases || []).map((a) => a?.trim().toLowerCase())].filter(Boolean);
@@ -1659,7 +1660,7 @@ export default function Scene() {
         if (char && char.isNpc !== true) { const realBrought = broughtCharacters.filter((c) => !c.isNpc && c.id !== char.id); base44.functions.invoke("extractMemoriesFromTurn", { characterId: char.id, userMessage: continuation ? "(no new line — the scene carried on by itself)" : text, characterReply: cleanedContent, playingAsCharacterId: realBrought[0]?.id || null, witnessCharacterIds: realBrought.slice(1).map((c) => c.id) }).catch(() => {}); }
         await new Promise((r) => setTimeout(r, 400));
       }
-      if (responseList.length === 0) { const hasAnyone = dialogueEligible.length > 0; setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: hasAnyone ? `The atmosphere at ${location.name} hums quietly. No one responds right away.` : `You take in the surroundings at ${location.name}. Use the "Who's here" button to start talking to someone.`, timestamp: new Date().toISOString() }]); }
+      if (responseList.length === 0 && actionList.length === 0) { const hasAnyone = dialogueEligible.length > 0; setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: hasAnyone ? `The atmosphere at ${location.name} hums quietly. No one responds right away.` : `You take in the surroundings at ${location.name}. Use the "Who's here" button to start talking to someone.`, timestamp: new Date().toISOString() }]); }
     } catch { setIsTyping(false); }
   };
 

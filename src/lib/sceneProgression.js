@@ -55,6 +55,9 @@ export function buildCurrentSituation({ location, ride = null, cast = [] }) {
   return null;
 }
 
+import { isInfantCharacter } from '@/lib/characterAgeStage';
+import { filterDashes } from '@/lib/dashFilter';
+
 /**
  * How a scene continues. Passed to both generation paths; it never adds events by itself.
  */
@@ -75,8 +78,61 @@ ${moveForward}
 - If the newest line above is a narrative or an activity rather than speech, that is the situation they are in now. Nobody returns to the conversation that came before it as though it had not happened.
 - A direction or instruction that was already played out is history. It is never carried out a second time or referred to as something to do.
 - Let them differ, agree slowly, misunderstand, decline to answer, or stay quiet. Not everyone responds to every statement, and nobody is agreeable just to keep the exchange going.
-- When the moment genuinely allows it, one of them may start something ordinary — an activity this place actually permits — or something small and new may happen. Never because a beat was requested, never every beat, and never a location change, an arrival or a departure invented just to make the scene busier.
+- Someone starting something ordinary is a normal part of the scene, not an exception to it. Never invent a location change, an arrival or a departure just to make the scene busier.
 ===`;
+}
+
+/**
+ * How the people in a scene act on their own. The same contract for every participation
+ * mode: the account holder being present changes who they can talk to and share the moment
+ * with, never whether they are able to act. It adds no events by itself and never forces one.
+ */
+export function buildAutonomyContract({ present = false } = {}) {
+  return `=== THEY ARE LIVING THIS MOMENT ON THEIR OWN TERMS ===
+${present
+    ? `The account holder is here as a person taking part. Their presence changes who these people can talk to and share things with. It changes nothing about whether they are able to act.`
+    : `Nobody from outside this scene is here.`}
+- These people are individuals living their own lives in this moment. They do not wait to be told what to do, and they do not need anyone's permission to do something ordinary.
+- Anyone here may begin something of their own at any point, without discussing it first: hunger becomes food being made or eaten, dishes in the sink get washed, a bed gets made, tiredness becomes sitting down or lying down, a show gets put on, a pet gets picked up, a room gets tidied, an ordinary responsibility gets handled. A warm moment between two adults who are free to may become a kiss. Friction that has actually built may become an argument.
+- Their own needs, habits, personality, relationships, responsibilities and this place are reason enough. Nothing has to be raised in conversation beforehand, nobody announces a plan before doing it, and nobody asks whether they may.
+- More than one person may act in the same moment when that is what is happening. Several people can be doing different ordinary things at once.
+- Nobody thanks, credits or refers to anyone for it. There is no instruction behind it, no one who suggested it, and no one operating anybody.
+- Use only what this place, their age, their relationships and their circumstances actually allow. Never give anyone an action their role or their circumstances forbid.
+- This is never forced. A moment that is only conversation is complete on its own. Never invent an action to make the moment busier, and never repeat one that is already in this scene.
+${present ? `- Someone here may invite the account holder to join in, ask them something, or start something with them. What the account holder does about it is theirs alone: never write their words, decisions, consent, thoughts or participation.` : ``}
+- Describe an action briefly in the third person, naming the person, the way an established scene activity reads ("Marisol starts gathering the dishes."). Set ongoing true when it is something they are now doing rather than something finished in this beat.
+- Return any number of these actions — one, several, or none — according to what is actually happening. There is no quota in either direction.`;
+}
+
+/**
+ * Turns what the model returned as things these people did on their own into the SAME
+ * scene activity lines the strip produces — so they are shown, remembered and continued
+ * from identically, in either participation mode. Anyone not actually in this scene, and
+ * anyone below speaking age, is dropped.
+ */
+export function autonomousActionsFrom(res, people) {
+  const raw = Array.isArray(res?.spontaneous_actions)
+    ? res.spontaneous_actions
+    : (res?.spontaneous_action ? [res.spontaneous_action] : []);
+  const stamp = Date.now();
+  return raw.map((item, i) => {
+    const name = String(item?.character_name || '').trim().toLowerCase();
+    const who = (people || []).find((p) => String(p?.name || '').trim().toLowerCase() === name);
+    const description = String(item?.description || '').trim();
+    if (!who || !description || isInfantCharacter(who)) return null;
+    // The line always names the person who did it, the way the strip's activities read.
+    const text = filterDashes(description);
+    return {
+      id: `act_auto_${stamp}_${i}`,
+      sender: 'activity',
+      content: text.toLowerCase().startsWith(who.name.toLowerCase()) ? text : `${who.name} ${text}`,
+      emoji: item?.emoji || null,
+      // Finished is canon; still going on is underway — the same distinction the strip uses.
+      is_canon_event: item?.ongoing !== true,
+      autonomous: true,
+      timestamp: new Date().toISOString(),
+    };
+  }).filter(Boolean);
 }
 
 export default buildProgressionContract;
