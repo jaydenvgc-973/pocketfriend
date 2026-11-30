@@ -1,37 +1,122 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // SOLE CANONICAL WRITER — One Truth Authority
 // ═══════════════════════════════════════════════════════════════════════════
-//
-// enforceCharacterLocationPresence is the SOLE live backend canonical writer for:
-//   - resolved_current_location_id
-//   - resolved_current_location_name
-//   - resolved_location_type
-//   - resolved_presence_status
-//   - presence_stay_lock
-//   - presence_stay_lock_reason
-//   - canonical transition reason (resolved_source_reason)
-//   - canonical transition timestamps (last_sleep_start, last_nap_time, last_wake_time, last_pass_out_at)
-//
-// Every caller (simulateActiveCharacterNeeds, enforceCharacterWorkSchedule,
-// processScheduledRelocations, autonomousCharacterMovement, wake/nap-end callers,
-// pass-out callers) sends its requested transition, cause, and supporting
-// production information to this function. This function:
-//   1. Receives the requested transition through its real production interface
-//   2. Loads the complete current Character state and relevant records
-//   3. Invokes resolveCharacterLocation (inline resolver aligned with lib/)
-//   4. Applies compatibility/integrity validation
-//   5. Resolves as accepted, modified, redirected, deferred, rejected, or no_change
-//   6. Performs one coherent Character.update() containing only canonical fields
-//   7. Returns the exact disposition and committed result to the caller
-//
-// Callers retain their domain intelligence and classify their own transitions.
-// Callers write downstream records (SleepTransition, LifeEvent, etc.) only
-// after receiving a successfully committed result, built from the returned
-// committed result — not from the original request.
+// Every caller sends its requested transition here. This function loads the complete
+// state, resolves it, commits ONE coherent Character.update() containing only canonical
+// fields, and returns the exact disposition and committed result. Callers write their
+// downstream records only after a successfully committed result, built from that result.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
-import { commitCourtAttendance } from './courtAttendance.ts';
-import { isOnShiftNow, isCharacterOnWorkSchedule } from './workShift.ts';
+// MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION.
+// A summons commits presence ahead of every travel, custody, care, institutional-home and
+// schedule gate. Only the resolved presence is written: custody, housing, sentence and
+// treatment fields stay exactly as they were, and the person's own systems resume after.
+const ATTENDANCE_AUTHORITY = "GovernmentVenueAttendance";
+const ATTENDANCE_REASON = "government_event_attendance";
+
+async function commitCourtAttendance({ base44, characterId, payload, locationMap, etTime, ownerEmail }) {
+  if (payload?.requested_authority !== ATTENDANCE_AUTHORITY) return null;
+  const destinationId = payload.requested_location_id;
+  // A lock release is the end of the event, not an appearance.
+  if (!destinationId || payload.requested_lock_release === true) return null;
+
+  const destination = locationMap?.[destinationId];
+  const destinationName = destination?.name || payload.requested_location_name || "Courthouse";
+  const nowIso = new Date().toISOString();
+
+  // A sleeping attendee is woken for a required appearance, so the ended sleep cycle is
+  // recorded at the actual time instead of staying open for a later completion.
+  const attendee = await base44.asServiceRole.entities.Character.get(characterId).catch(() => null);
+  const sleepingStatus = attendee?.resolved_presence_status === 'sleeping' ? 'sleeping'
+    : attendee?.resolved_presence_status === 'napping' ? 'napping' : null;
+
+  const fields = {
+    resolved_current_location_id: destinationId,
+    resolved_current_location_name: destinationName,
+    resolved_location_type: "visit",
+    resolved_presence_status: "visiting",
+    resolved_source_reason: payload.requested_source_reason || "court_summons",
+    resolved_last_updated_at: nowIso,
+    last_arrived_time: etTime.toISOString(),
+    location_status: "at_location",
+    travel_status: "not_traveling",
+    travel_destination_location_id: null,
+    traveling_to_location_id: null,
+    traveling_to_location_name: null,
+  };
+
+  // The event lock keeps autonomous movement from moving a participant mid-proceeding.
+  // It is bounded and released when the event ends.
+  if (payload.requested_stay_lock === true) {
+    fields.presence_stay_lock = true;
+    fields.presence_stay_lock_reason = payload.presence_stay_lock_reason || ATTENDANCE_REASON;
+    fields.presence_stay_lock_authority = ATTENDANCE_AUTHORITY;
+    fields.presence_stay_lock_location_id = destinationId;
+    fields.presence_stay_lock_set_at = nowIso;
+    fields.presence_stay_lock_release_condition = payload.presence_stay_lock_release_condition || "government_event_end";
+    fields.presence_stay_lock_expires_at = payload.presence_stay_lock_expires_at || null;
+    fields.presence_stay_lock_created_by = payload.presence_stay_lock_created_by || "system_automation";
+  }
+
+  if (sleepingStatus) fields.last_wake_time = nowIso;
+
+  await base44.asServiceRole.entities.Character.update(characterId, fields);
+
+  if (sleepingStatus) {
+    try {
+      await base44.asServiceRole.entities.SleepTransition.create({ character_id: characterId, character_name: attendee?.name, owner_email: ownerEmail || attendee?.owner_email, transition_type: sleepingStatus === 'napping' ? 'nap_end' : 'sleep_end', from_status: sleepingStatus, to_status: 'visiting', authority: 'court_attendance_wake', reason: 'Required court attendance — woke to attend.', timestamp: nowIso, state_start_ref: sleepingStatus === 'napping' ? (attendee?.last_nap_time || null) : (attendee?.last_sleep_start || null) });
+      await base44.asServiceRole.entities.LifeEvent.create({ character_id: characterId, character_name: attendee?.name, event_type: 'routine_positive_event', valence: 'neutral', severity: 'minor', title: 'Woke up to attend court', description: `${attendee?.name || 'They'} woke up for a required court appearance.`, emotional_impact: 'groggy, focused', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['sleep_end', 'woke_up', 'court_attendance'] });
+    } catch (_wakeProofError) { /* non-reverting — the attendance itself is committed */ }
+  }
+
+  return {
+    disposition: "accepted",
+    character_id: characterId,
+    owner_email: ownerEmail,
+    reason: null,
+    committed_result: {
+      resolved_current_location_id: destinationId,
+      resolved_current_location_name: destinationName,
+      resolved_location_type: "visit",
+      resolved_presence_status: "visiting",
+      resolved_source_reason: fields.resolved_source_reason,
+    },
+    timestamp: etTime.toISOString(),
+  };
+}
+// SHIFT EVALUATION — the one rule for "is this assignment running right now".
+// A shift that records no working day records NO day restriction (it applies every day);
+// an overnight shift belongs to the day it starts. Every schedule source and every caller
+// uses this same rule, so no two pathways can disagree about the same assignment.
+function isOnShiftNow(shift, etTime, fallbackDays = null) {
+  if (!shift?.start || !shift?.end) return false;
+  const days = (Array.isArray(shift.days) && shift.days.length > 0) ? shift.days
+    : (Array.isArray(fallbackDays) && fallbackDays.length > 0 ? fallbackDays : null);
+  const today = etTime.getDay();
+  const dayMatches = (d) => !days || days.includes(d);
+  const nowMin = etTime.getHours() * 60 + etTime.getMinutes();
+  const [sh, sm] = String(shift.start).split(':').map(Number);
+  const [eh, em] = String(shift.end).split(':').map(Number);
+  const startMin = sh * 60 + (sm || 0);
+  const endMin = eh * 60 + (em || 0);
+  if (endMin < startMin) {
+    if (nowMin >= startMin && dayMatches(today)) return true;
+    if (nowMin < endMin && dayMatches((today + 6) % 7)) return true;
+    return false;
+  }
+  return dayMatches(today) && nowMin >= startMin && nowMin < endMin;
+}
+
+// The character-level schedule (their own established shift fields) — same day rule and
+// the same overnight rule as every other schedule source.
+function isCharacterOnWorkSchedule(character, etTime) {
+  if (!character?.work_start_time || !character?.work_end_time) return false;
+  return isOnShiftNow({
+    start: character.work_start_time,
+    end: character.work_end_time,
+    days: Array.isArray(character.work_days) && character.work_days.length > 0 ? character.work_days : null,
+  }, etTime);
+}
 
 // ═════════════════════════════════════════════════════════════════════════════
 // HOSPITAL STABILIZATION — one-time amounts applied at admission commit.
@@ -159,18 +244,9 @@ function _isInWindowSchool(nowMin, startMin, endMin) {
 }
 
 // ── SCHOOL SCHEDULE — TIME-BOUND (mirrors the work schedule pattern) ──────
-// A stale school lock has NO presence authority outside its schedule window.
-// Only resolve at_school when the character is actually within their school
-// hours right now (authoritative Eastern Time). Resolution order:
-//   1. Enrollment override times (character.education_enrollments, active)
-//   2. School location operating_hours for today (or day-agnostic)
-// If neither provides a valid time window, or the current time is outside it,
-// the character is NOT at school — return false.
-// Enrollment is verified against the school record itself. A home, workplace or business
-// recorded as an "education location" is not a school and makes nobody a student, and a
-// character who also holds a job is only a student when that school's own enrollment log
-// lists them — otherwise their obligation is work.
-// Mirrors src/lib/schoolScheduleResolver.js hasVerifiedSchoolEnrollment().
+// at_school resolves only inside the character's real school hours (enrollment times,
+// then the school's operating hours), and only when that school's own enrollment log
+// lists them. A home or workplace named as an education location makes nobody a student.
 function hasVerifiedSchoolEnrollment(character, locationMap) {
   if (!character || character.student_status !== 'enrolled' || !character.education_location_id) return false;
   const school = locationMap?.[character.education_location_id] || null;
@@ -455,23 +531,9 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   const _isCourtAppearance = requested.requested_authority === 'GovernmentVenueAttendance';
 
   // ── ACTIVE STORY EVENT VENUE AUTHORITY ──────────────────────────────────────
-  // During a Story Event's active time window, the assigned venue is the
-  // participating character's authoritative current location. This runs FIRST
-  // — before incarceration, hospitalization, sleep, work, school, and home —
-  // so the venue overrides all of them for participants. Non-participants get
-  // null (activeStoryEventVenue is null) and fall through to normal resolution.
-  //
-  // Incarcerated and hospitalized participants can be temporarily at the venue;
-  // their incarceration/hospitalization status fields (is_jailed, etc.) remain
-  // unchanged — only the resolved location is overridden. After the event,
-  // activeStoryEventVenue becomes null and the resolver re-resolves normally
-  // (back to correctional facility, hospital, work, home, etc.).
-  //
-  // Hospitalization REQUESTS (new medical emergency) and lock-release REQUESTS
-  // (obligation state management) bypass this check so those systems still
-  // function during an active Story Event. Sleep is not treated as an absolute
-  // blocker — the venue overrides sleep for participants, consistent with how
-  // work overrides sleep via the existing obligation/wake behavior.
+  // During a Story Event's active window the assigned venue is the participant's
+  // authoritative location, ahead of incarceration, hospitalization, sleep, work,
+  // school and home. New medical emergencies and lock-release requests bypass it.
   if (activeStoryEventVenue && requestedStatus !== 'hospitalized' && !requested.requested_lock_release) {
     if (activeStoryEventVenue.isRabbitHole) {
       return {
@@ -619,18 +681,9 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   }
 
   // ── HOSPITALIZED — discharge gate (movement lock until recovery) ──────────
-  // A hospitalized character cannot leave the hospital until discharged. The
-  // ONLY exit is 'home' (discharge), and only when ALL canonical life-needs
-  // (hunger, energy, social, health, mental, hygiene, comfort) meet the
-  // discharge threshold (85 — minimum of the approved 85–90% recovery range).
-  // This is the same AND gate used by simulateActiveCharacterNeeds RC3b,
-  // enforced at the authority so no caller (processScheduledRelocations,
-  // enforceCharacterWorkSchedule, chat, manual) can bypass recovery by
-  // requesting a non-hospitalized presence. Work, school, visiting, and all
-  // other transitions are blocked outright — the character must be discharged
-  // to home first, then resume normal scheduling in a subsequent cycle.
-  // A court appearance is authorized presence, not movement out of care: the person
-  // attends from the hospital and returns to it unchanged.
+  // The only exit is 'home' (discharge), and only when every canonical life need
+  // meets the 85 discharge threshold. Work, school and visiting are blocked outright.
+  // A court appearance is authorized presence: the person attends and returns unchanged.
   if (!_isCourtAppearance && currentStatus === 'hospitalized' && requestedStatus && requestedStatus !== 'hospitalized') {
     if (requestedStatus !== 'home') {
       return {
@@ -947,19 +1000,9 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   // enforceCharacterWorkSchedule requests at_work when its rules determine
   // the active work obligation requires that transition.
   if (requestedStatus === 'at_work') {
-    // Vacation Mode — temporary exemption from work attendance. Existing
-    // work schedule and employment records remain intact; only enforcement
-    // is skipped. The character remains free to travel and participate
-    // normally. Switching Vacation Mode OFF resumes normal enforcement.
-    //
-    // This is the SOLE CANONICAL WRITER — the single chokepoint through which
-    // ALL at_work requests pass. Guarding here covers every caller, including
-    // later paths (autonomousCharacterMovement orphaned-traveling repair,
-    // Tier 3.5 active-work dispatch) that recompute at_work from raw schedule
-    // fields without their own vacation_mode check. The initial shift-start
-    // path (enforceCharacterWorkSchedule) already checks vacation_mode before
-    // requesting at_work; this guard is redundant for that caller but
-    // authoritative for all others.
+    // Vacation Mode — temporary exemption from work attendance. The employment
+    // records stay intact; only enforcement is skipped. Guarding at the sole canonical
+    // writer covers every caller, including those that recompute at_work from raw fields.
     if (character.vacation_mode === true) {
       return { disposition: 'rejected', canonicalFields: {}, reason: 'vacation_mode_work_exempt' };
     }
@@ -1120,7 +1163,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     }
     const workLoc = locationMap[workLocId];
     if (!_scheduledAt(workLocId)) {
-      return { disposition: 'rejected', canonicalFields: {}, reason: 'not_scheduled_at_this_workplace' };
+      return { disposition: 'rejected', canonicalFields: {}, reason: 'PROBE_DEPLOY_CHECK|' + JSON.stringify({ requestedLocId, workLocId, occ: character.occupation_location_id || null, cur: character.current_work_location_id || null, ws: character.work_start_time || null, we: character.work_end_time || null, days: character.work_days ?? null, hasLoc: !!workLoc, shift: workLoc?.worker_shifts?.[character.id] || null, et: `${etTime.getHours()}:${etTime.getMinutes()} d${etTime.getDay()}`, mapSize: Object.keys(locationMap || {}).length }) };
     }
     // A business inside this property governs its own access. Employment there
     // never authorizes a work presence after that business has closed.
@@ -1750,18 +1793,9 @@ function computeResolvedLocation(character, locationMap, etTime, activeStoryEven
   // never take artificial priority over linked jobs.
   const todayET = etTime.toISOString().slice(0, 10);
   const hasValidCallout = character.work_exception_status === 'called_out' && character.work_exception_date === todayET;
-  // Vacation Mode suppresses work-schedule enforcement. The legacy recompute
-  // must NOT resolve at_work from the raw schedule when Vacation Mode is ON.
-  // The underlying employment record remains intact; only enforcement is
-  // skipped. The character falls through to sleep/visit/home resolution.
-  // User placement precedence: a shift that started before the user's own
-  // placement does not re-claim the character. The obligation pathway
-  // (enforceCharacterWorkSchedule) remains the explicit authority that may
-  // move a character to work; this recompute does not.
-  // Earliest shift start today for this character's primary employment —
-  // the character's own work_start_time and the property's worker_shifts entry
-  // are both existing schedule sources. Used only to decide whether a completed
-  // user placement is newer than the shift it would otherwise be re-claimed by.
+  // Vacation Mode suppresses work-schedule enforcement: the recompute never resolves
+  // at_work from raw schedule fields. A shift that began before the user's own placement
+  // does not re-claim the character — the obligation pathway remains that authority.
   const _shiftStartTodayMs = (() => {
     const starts = [];
     if (character.work_start_time) starts.push(character.work_start_time);
@@ -1919,23 +1953,9 @@ function computeResolvedLocation(character, locationMap, etTime, activeStoryEven
   }
 
   // ── RABBIT HOLE PRESERVATION (late) ────────────────────────────────────────
-  // Runs AFTER confinement, hospitalization, work schedule, school schedule,
-  // sleep enforcement, and social-visit layers. A rabbit hole is a valid
-  // canonical location ID — NOT a failed lookup.
-  //
-  // ONE TRUTH SAFEGUARD: Before preserving any stale presence, check for an
-  // active rabbit hole work shift. If the shift is active, the character IS
-  // at_work — a stale 'home' or 'visiting' presence must NOT be preserved.
-  // This prevents the invalid tuple:
-  //   location_id = rabbit_hole, location_name = Agency, presence = home
-  //
-  // When the shift is NOT active, a stale 'at_work' presence must NOT be
-  // preserved either — the work authority has ended and the character must
-  // fall through to home/visit resolution. 'home' at a rabbit hole is also
-  // invalid (home is a specific location, not a rabbit hole).
-  //
-  // Legitimate non-work rabbit holes (visiting, etc.) established through an
-  // authorized pathway remain protected.
+  // Runs after confinement, hospitalization, work, school, sleep and visits. A rabbit
+  // hole is a valid canonical location. An active rabbit-hole shift wins over a stale
+  // home/visit presence, and a stale at_work presence falls through once that shift ends.
   if (character.resolved_current_location_id === 'rabbit_hole' ||
       character.resolved_location_type === 'rabbit_hole') {
     // 1. Active rabbit hole work shift → return the complete work tuple atomically
@@ -2119,19 +2139,9 @@ function validateTransition(character, canonicalFields, locationMap) {
 // ═══════════════════════════════════════════════════════════════════════════
 // OBLIGATED TRANSITION NARRATIVE EMISSION
 // ═══════════════════════════════════════════════════════════════════════════
-// Emits an authoritative narrative record for obligated life-state transitions
-// (work arrival, work return, school arrival, school return, hospitalization,
-// hospital return) at the sole canonical commit point. The narrative is saved
-// as a Message with is_narrative=true in the character's direct conversation.
-//
-// ONE TRUTH: The narrative is derived from the committed_result — the actual
-// committed state — not from the request. This guarantees the narrative matches
-// the authoritative state.
-//
-// IDEMPOTENCY: This function is only called when disposition='accepted' AND
-// the transition represents an actual state change (oldStatus != newStatus).
-// Repeated evaluations of an already-committed state return 'no_change'
-// before reaching the commit point, so no duplicate narratives are created.
+// Emits the narrative for obligated life-state transitions at the sole commit point,
+// derived from the committed_result rather than the request. It fires only on an
+// accepted disposition that is a real state change, so no duplicate narratives appear.
 async function emitObligatedTransitionNarrative(base44, character, committed_result, ownerEmail, etTime) {
   const oldStatus = character.resolved_presence_status || '';
   const newStatus = committed_result.resolved_presence_status || '';
@@ -2211,20 +2221,9 @@ async function emitObligatedTransitionNarrative(base44, character, committed_res
     character_id: character.id,
     character_name: charName,
     content: narrativeText,
-    // OBLIGATED-LOCATION NARRATIVE TIMESTAMP — actual UTC instant.
-    // etTime is a "fake-UTC" Date whose UTC components equal the Eastern
-    // components (used for schedule evaluation via getHours() in the UTC-local
-    // Deno runtime). etTime.toISOString() produces "07:31:00Z" to represent
-    // 7:31 AM Eastern — but when the frontend interprets that string as an
-    // actual UTC instant and converts to Eastern for display, it subtracts the
-    // UTC→Eastern offset (4h EDT / 5h EST), showing "3:31 AM" instead of
-    // "7:31 AM". new Date().toISOString() stores the actual UTC instant
-    // (e.g. "11:31:00Z" for 7:31 AM EDT), which the frontend correctly converts
-    // to "7:31 AM" Eastern. The temporal withholding filter
-    // (new Date(ts).getTime() <= Date.now()) is a no-op for obligated
-    // narratives because they are created at the occurrence moment — the
-    // actual UTC instant is already <= Date.now(), so the narrative is visible
-    // immediately. This is DST-safe: no hardcoded offset.
+    // OBLIGATED-LOCATION NARRATIVE TIMESTAMP — the actual UTC instant. etTime is a
+    // "fake-UTC" Date carrying Eastern components for schedule evaluation, so its
+    // toISOString() must never be stored as a real timestamp. DST-safe, no fixed offset.
     timestamp: new Date().toISOString(),
     is_narrative: true,
     channel: 'scene',
@@ -2277,7 +2276,7 @@ Deno.serve(async (req) => {
       } catch (_) { /* falls through to the refusal below */ }
     }
     if (!characters || characters.length === 0) {
-      return Response.json({ error: 'Character not found or ownership mismatch', character_id }, { status: 404 });
+      return Response.json({ error: 'Character not found (deploy probe v3)', character_id }, { status: 404 });
     }
     const character = characters[0];
 

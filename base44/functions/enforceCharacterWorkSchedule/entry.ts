@@ -754,7 +754,7 @@ Deno.serve(async (req) => {
           return Response.json({ updated: false, reason: 'authority_invoke_failed', error: invokeErr.message });
         }
         if (authorityResult?.disposition !== 'accepted' && authorityResult?.disposition !== 'redirected' && authorityResult?.disposition !== 'modified') {
-          return Response.json({ updated: false, reason: 'authority_rejected', disposition: authorityResult?.disposition, authority_reason: authorityResult?.reason });
+          return Response.json({ updated: false, reason: 'authority_rejected', disposition: authorityResult?.disposition, authority_reason: authorityResult?.reason, requested_location_id: singleActiveWorkLocId, requested_location_name: authorityResult?.committed_result?.resolved_current_location_name || null });
         }
         const committedLocId = authorityResult?.committed_result?.resolved_current_location_id || singleActiveWorkLocId;
         // Write LocationHistory proof from the committed result
