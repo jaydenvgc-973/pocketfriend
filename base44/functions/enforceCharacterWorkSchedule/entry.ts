@@ -25,11 +25,14 @@ async function generateShiftEndNarrative(base44, characterId) {
 // Handles cross-midnight shifts correctly — e.g. 17:00→01:00 spanning two calendar days.
 function isLocationShiftActiveNow(shift, nowET) {
   if (!shift?.start || !shift?.end) return false;
-  // A schedule that records no working day records no working day. An absent or empty
-  // day list is a day off — never "every day". Without this, a shift carrying only a
-  // start and end time asserted itself seven days a week, including the character's
-  // days off, and the ordinary shift end was then applied to a day with no shift.
-  if (!Array.isArray(shift.days) || shift.days.length === 0) return false;
+  // DAY RULE — one interpretation across the app: a shift that records no working day
+  // records no day restriction, so it applies every day. resolveEmployment,
+  // workScheduleUtils.isCharacterOnShift and simulateActiveCharacterNeeds.isOnShift
+  // already read it that way. Reading the same empty list as a permanent day off made a
+  // real 8–4 assignment unschedulable: its owner was never woken for work and Start was
+  // always refused. A business inside a property is still gated by its own opening days.
+  const days = Array.isArray(shift.days) ? shift.days : [];
+  const dayMatches = (d) => days.length === 0 || days.includes(d);
   const nowMin = nowET.getHours() * 60 + nowET.getMinutes();
   const [sh, sm] = shift.start.split(':').map(Number);
   const [eh, em] = shift.end.split(':').map(Number);
@@ -42,11 +45,11 @@ function isLocationShiftActiveNow(shift, nowET) {
   if (isCrossMidnight) {
     // On shift if: today is a shift day AND time >= start (e.g. 17:00→23:59 window)
     //           OR yesterday was a shift day AND time < end (e.g. 00:00→01:00 overnight window)
-    const afterStartToday = shift.days.includes(today) && nowMin >= startMin;
-    const beforeEndYesterday = shift.days.includes(yesterday) && nowMin < endMin;
+    const afterStartToday = dayMatches(today) && nowMin >= startMin;
+    const beforeEndYesterday = dayMatches(yesterday) && nowMin < endMin;
     return afterStartToday || beforeEndYesterday;
   } else {
-    if (!shift.days.includes(today)) return false;
+    if (!dayMatches(today)) return false;
     return nowMin >= startMin && nowMin < endMin;
   }
 }
@@ -83,8 +86,10 @@ function isWithinShiftStartWakeWindow(shift, nowET) {
 // ── NEXT WORK EXECUTION TIME HELPERS ─────────────────────────────────────────
 function getMinutesUntilNextShiftStart(shift, clock) {
   if (!shift?.start) return null;
-  // No recorded working day means no upcoming scheduled shift — never a daily one.
-  if (!Array.isArray(shift.days) || shift.days.length === 0) return null;
+  // A shift that records no working day records no day restriction — its next start is
+  // today (if still ahead) or tomorrow, the same day rule the shift evaluation uses.
+  const days = Array.isArray(shift.days) ? shift.days : [];
+  const dayMatches = (d) => days.length === 0 || days.includes(d);
   const [sh, sm] = shift.start.split(':').map(Number);
   const startMin = sh * 60 + sm;
   const nowMin = clock.getHours() * 60 + clock.getMinutes();
@@ -493,12 +498,13 @@ Deno.serve(async (req) => {
           // A shift that records no working day has no occurrence to validate, so it never
           // keeps a work lock alive on a day the character does not work.
           const _days = Array.isArray(_shift.days) ? _shift.days : [];
-          if (_shiftStartMin === _expMin && _days.includes(_expDay)) { _occurrenceValid = true; break; }
+          const _dayMatches = (d) => _days.length === 0 || _days.includes(d);
+          if (_shiftStartMin === _expMin && _dayMatches(_expDay)) { _occurrenceValid = true; break; }
           if (_shiftEndMin === _expMin) {
             if (_isCrossMidnight) {
-              if (_days.includes(_expYesterday)) { _occurrenceValid = true; break; }
+              if (_dayMatches(_expYesterday)) { _occurrenceValid = true; break; }
             } else {
-              if (_days.includes(_expDay)) { _occurrenceValid = true; break; }
+              if (_dayMatches(_expDay)) { _occurrenceValid = true; break; }
             }
           }
         }

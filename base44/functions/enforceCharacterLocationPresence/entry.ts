@@ -31,6 +31,7 @@
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { commitCourtAttendance } from './courtAttendance.ts';
+import { isOnShiftNow, isCharacterOnWorkSchedule } from './workShift.ts';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // HOSPITAL STABILIZATION — one-time amounts applied at admission commit.
@@ -45,24 +46,8 @@ const _clampNeed = (v) => Math.max(0, Math.min(100, v));
 
 // ── HELPERS (aligned with src/lib/locationResolutionEngine.js) ────────────────
 
-function isOnShiftNow(shift, etTime, fallbackDays = null) {
-  if (!shift?.start || !shift?.end) return false;
-  // Day authority: the shift's own days first, then the character's established
-  // work days. No working day recorded at all means no scheduled shift — a day off is
-  // never read as "every day", and no other day list is substituted for it.
-  const days = (Array.isArray(shift.days) && shift.days.length > 0)
-    ? shift.days
-    : (Array.isArray(fallbackDays) && fallbackDays.length > 0 ? fallbackDays : null);
-  if (!days) return false;
-  if (!days.includes(etTime.getDay())) return false;
-  const now = etTime.getHours() * 60 + etTime.getMinutes();
-  const [sh, sm] = shift.start.split(':').map(Number);
-  const [eh, em] = shift.end.split(':').map(Number);
-  const startMin = sh * 60 + sm;
-  const endMin = eh * 60 + em;
-  if (endMin < startMin) return now >= startMin || now < endMin;
-  return now >= startMin && now < endMin;
-}
+// Shift evaluation lives in ./workShift.ts — one day rule and one overnight rule
+// for every schedule source in this authority.
 
 // ── EMPLOYER WORKSPACE INSIDE A PROPERTY ────────────────────────────────────
 // A business can operate inside a larger property (Agency (NJ) inside Gateway
@@ -113,19 +98,6 @@ function userPlacementAfter(character, atMs) {
   return Number.isFinite(ts) && Number.isFinite(atMs) && ts >= atMs;
 }
 
-function isCharacterOnWorkSchedule(character, etTime) {
-  if (!character.work_start_time || !character.work_end_time || !character.work_days) {
-    return false;
-  }
-  const dayOfWeek = etTime.getDay();
-  if (!character.work_days.includes(dayOfWeek)) return false;
-  const now = etTime.getTime();
-  const [workStartHour, workStartMin] = character.work_start_time.split(':').map(Number);
-  const [workEndHour, workEndMin] = character.work_end_time.split(':').map(Number);
-  const workStartMs = new Date(etTime).setHours(workStartHour, workStartMin, 0, 0);
-  const workEndMs = new Date(etTime).setHours(workEndHour, workEndMin, 0, 0);
-  return now >= workStartMs && now < workEndMs;
-}
 
 // ── RABBIT HOLE WORK SHIFT DETECTION ─────────────────────────────────────────
 // Returns the workplace name if the character has an active rabbit hole work
@@ -1111,41 +1083,43 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
         },
       };
     }
-    const workLocId = requestedLocId || character.occupation_location_id;
+    // ── EVERY ESTABLISHED ASSIGNMENT IS EVALUATED ────────────────────────────
+    // A character may hold several jobs, each with its own workplace and schedule. The
+    // assignment that decides is the one whose OWN shift is running right now — never
+    // "the primary job" by default — and an inactive shift at one employer never
+    // invalidates an active shift at another. Schedule sources follow the same priority
+    // as the rest of the app: the workplace's own worker_shifts entry, then the
+    // character-level schedule (primary job), then the job entry's own times.
+    const _jobLocIds = [];
+    if (character.occupation_location_id) _jobLocIds.push(character.occupation_location_id);
+    for (const _e of (character.additional_occupation_locations || [])) {
+      if (_e.location_id && !_jobLocIds.includes(_e.location_id)) _jobLocIds.push(_e.location_id);
+    }
+    const _scheduledAt = (locId) => {
+      const loc = locationMap[locId];
+      const shift = loc?.worker_shifts?.[character.id];
+      if (shift?.start && shift?.end) return isOnShiftNow(shift, etTime, character.work_days);
+      if (locId === character.occupation_location_id || locId === character.current_work_location_id) {
+        if (isCharacterOnWorkSchedule(character, etTime)) return true;
+      }
+      const entry = (character.additional_occupation_locations || []).find((e) => e.location_id === locId);
+      if (entry?.shift_start && entry?.shift_end) {
+        return isOnShiftNow({ start: entry.shift_start, end: entry.shift_end, days: entry.work_days || null }, etTime);
+      }
+      // No schedule recorded for this job. Scheduled enforcement never asserts one —
+      // employment alone is not an obligation — while an explicit user direction
+      // (Go to Work) keeps its existing off-schedule permission.
+      return requested.requested_authority !== 'enforceCharacterWorkSchedule'
+        && requested.requested_authority !== 'autonomousCharacterMovement';
+    };
+    // The workplace the caller named, or — when none is named — the assignment that is
+    // running right now, so a secondary job is never ignored.
+    const workLocId = requestedLocId || _jobLocIds.find((id) => _scheduledAt(id)) || character.occupation_location_id;
     if (!workLocId) {
       return { disposition: 'rejected', canonicalFields: {}, reason: 'no_work_location' };
     }
     const workLoc = locationMap[workLocId];
-    // ── THIS JOB'S OWN SHIFT IS THE AUTHORITY ────────────────────────────────
-    // A character may hold several jobs. Being scheduled at one workplace never places
-    // them at another: the requested workplace must be a job whose own shift is running
-    // right now. Same priority as the rest of the app — the workplace's worker_shifts
-    // entry first, then (primary job only) the character-level schedule, then the job
-    // entry's own times.
-    const _isPrimaryWorkplace = workLocId === (character.occupation_location_id || character.current_work_location_id);
-    const _jobShift = workLoc?.worker_shifts?.[character.id];
-    let _scheduledHereNow = false;
-    if (_jobShift?.start && _jobShift?.end) {
-      _scheduledHereNow = isOnShiftNow(_jobShift, etTime, character.work_days);
-    } else if (_isPrimaryWorkplace) {
-      _scheduledHereNow = isCharacterOnWorkSchedule(character, etTime);
-    } else {
-      const _jobEntry = (character.additional_occupation_locations || []).find((e) => e.location_id === workLocId);
-      if (_jobEntry?.shift_start && _jobEntry?.shift_end) {
-        _scheduledHereNow = isOnShiftNow(
-          { start: _jobEntry.shift_start, end: _jobEntry.shift_end, days: _jobEntry.work_days || null },
-          etTime,
-        );
-      } else {
-        // No schedule recorded for this job. Scheduled enforcement has no scheduled shift
-        // to honour, so it never asserts one — employment alone is not an obligation, and
-        // the ordinary shift hours are never applied to a day the job records no shift on.
-        // An explicit user direction (Go to Work) keeps its existing off-schedule permission.
-        _scheduledHereNow = requested.requested_authority !== 'enforceCharacterWorkSchedule'
-          && requested.requested_authority !== 'autonomousCharacterMovement';
-      }
-    }
-    if (!_scheduledHereNow) {
+    if (!_scheduledAt(workLocId)) {
       return { disposition: 'rejected', canonicalFields: {}, reason: 'not_scheduled_at_this_workplace' };
     }
     // A business inside this property governs its own access. Employment there

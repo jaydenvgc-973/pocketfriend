@@ -19,10 +19,47 @@ export const isSleepingCharacter = (c) => isCharacterAsleep(c);
  * job exists only on the location is still recognised. Multiple jobs keep the order the
  * character record already holds.
  */
-export const resolveCommandWorkplace = (person, locationMap) => {
+export const resolveCommandWorkplace = (person, locationMap, now = easternNow()) => {
   const jobs = resolveEmployment(person, Object.values(locationMap || {})).jobs.filter((job) => job.location_id);
-  const job = jobs[0] || null;
-  return job ? { id: job.location_id, name: job.location_name || "work" } : null;
+  if (jobs.length === 0) return null;
+  // The assignment that decides is the one whose OWN shift is running now — a secondary
+  // job is never ignored in favour of the primary one, and an inactive shift at one
+  // employer never invalidates an active shift at another.
+  const active = jobs.find((job) => isAssignmentActiveNow(job, now)) || null;
+  const job = active || jobs[0];
+  return {
+    id: job.location_id,
+    name: job.location_name || "work",
+    job_title: job.job_title,
+    scheduled_now: !!active,
+  };
+};
+
+// Eastern Time is authoritative for every schedule decision.
+const easternNow = () => {
+  const et = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+  return { day: et.getDay(), minutes: et.getHours() * 60 + et.getMinutes() };
+};
+
+/**
+ * Is this assignment running right now? Its own times and its own day list decide. A shift
+ * that records no working day records no day restriction, so it applies every day — the
+ * same rule the employment resolver, the schedule authority and the presence authority
+ * use. An overnight shift belongs to the day it starts.
+ */
+export const isAssignmentActiveNow = (job, now = easternNow()) => {
+  if (!job?.start_time || !job?.end_time) return false;
+  const days = Array.isArray(job.schedule_days) ? job.schedule_days : [];
+  const dayMatches = (d) => days.length === 0 || days.includes(d);
+  const toMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+  const start = toMin(job.start_time);
+  const end = toMin(job.end_time);
+  if (end < start) {
+    if (now.minutes >= start && dayMatches(now.day)) return true;
+    if (now.minutes < end && dayMatches((now.day + 6) % 7)) return true;
+    return false;
+  }
+  return dayMatches(now.day) && now.minutes >= start && now.minutes < end;
 };
 
 const ACCEPTED = ["accepted", "no_change"];
@@ -124,12 +161,26 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
         status[person.id] = { label: "Working", tone: "green" };
         continue;
       }
-      // Physically at one of their workplaces without having begun the workday.
-      const atJob = jobs.find((job) => job.location_id === here);
-      if (atJob) {
+      const now = easternNow();
+      const atJob = jobs.find((job) => job.location_id === here) || null;
+      const activeJob = jobs.find((job) => isAssignmentActiveNow(job, now)) || null;
+      // At a workplace whose own shift is running but not begun — they can start here,
+      // without being sent away and made to travel back.
+      if (atJob && isAssignmentActiveNow(atJob, now)) {
         status[person.id] = { label: "At work — not started", tone: "amber" };
         actions[person.id] = { label: "Start", onClick: () => startShift(person, atJob) };
+        continue;
       }
+      // Employed, but no assignment is running right now — the accurate schedule status,
+      // never "no assigned employment", and no Start for a shift that is not scheduled.
+      if (!activeJob) {
+        const schedule = jobs.map((job) => job.schedule_label).filter(Boolean)[0] || null;
+        status[person.id] = {
+          label: schedule ? `Off shift — ${schedule}` : "Off shift",
+          tone: "muted",
+        };
+      }
+      // Scheduled and elsewhere: the existing Go to Work selection and travel apply.
     }
     return { status, actions };
   }, [command, fullRecords, records, locations]);
