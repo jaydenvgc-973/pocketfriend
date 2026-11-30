@@ -29,6 +29,11 @@ export const ACTION_IMAGE_PROMPTS = {
   bottle_service:  (loc, who) => `Champagne bottle with sparkler at a VIP nightclub table, bokeh lights, photorealistic`,
   flirt:           (loc, who) => `${who} laughing and leaning toward each other in a ${loc}, flirty chemistry, photorealistic. No strangers.`,
   argue:           (loc, who) => `${who} with tense confrontational body language at a ${loc}, dramatic, photorealistic. No strangers.`,
+  // Watching the DJ is a moment inside this venue: the selected people are shown enjoying
+  // the set from where they actually are, never a picture of a stage with nobody in it.
+  watch_dj:        (loc, who) => who.includes("empty")
+    ? `A DJ booth at ${loc}, decks lit and hands on the mixer, a crowd in silhouette beyond, nightclub lighting, photorealistic.`
+    : `${who} watching the DJ at ${loc}, faces turned toward the booth, caught up in the music, nightclub lighting and bokeh, photorealistic. No strangers.`,
   // ── SCENE-WIDE ACTIVITIES ──
   smoke:           (loc, who) => who.includes("empty") ? `A lit cigarette smouldering in an ashtray at a ${loc}, thin curl of smoke, photorealistic. No people.` : `${who} smoking at a ${loc}, a lit cigarette in hand and a thin curl of smoke, unhurried posture, photorealistic. No other people.`,
   find_somewhere_warm: (loc, who) => who.includes("empty") ? `A sheltered corner out of the wind at a ${loc}, bare and cold, photorealistic. No people.` : `${who} out of the wind in a sheltered spot at a ${loc}, shoulders drawn in against the cold, breath visible, photorealistic. No other people.`,
@@ -259,6 +264,30 @@ export const IN_WORLD_ACTIVITY_TEXT = {
     // The same thing said between two named people, for a line that names them both.
     pair: "is intimate with",
   },
+  // ── THE VENUE'S OWN PEOPLE ──
+  // Talking to the bartender is a conversation, never an order. No drink is bought, poured
+  // or given by it; the drink activities are what purchase a drink.
+  chat_bartender: {
+    direction: "the person talking with the bartender has a real conversation with them — their day, what they are dealing with, the place, the music, the city, or whatever is actually on their mind, in their own voice, and the bartender answers as themselves; nothing is ordered, bought or poured by this",
+    past: "is talking with the bartender",
+  },
+  // Making a new friend is an interaction with a person who is actually here — never a
+  // description of the room.
+  make_friend: {
+    direction: "the person starting this approaches someone who is actually here and strikes up a real conversation with them — an introduction, a joke, a question, whatever fits this place — and that person answers as themselves",
+    past: "strikes up a conversation with someone new",
+    pair: "strikes up a conversation with",
+  },
+  watch_dj: {
+    direction: "the person is watching the DJ work the set, listening to the music and taking in the room around them",
+    past: "is watching the DJ",
+  },
+  // ── PETS ──
+  // The animal is the one on their own profile; the scene is told what is happening, never
+  // the button's name.
+  play_pet: { direction: "the person is playing with their own pet, the animal engaged and moving naturally where they already are", past: "is playing with their pet" },
+  feed_pet: { direction: "the person is feeding their own pet, setting its food down where it actually eats", past: "is feeding their pet" },
+  talk_pet: { direction: "the person is talking to their own pet from where they already are, the animal reacting naturally", past: "is talking to their pet" },
   // ── SHOPPING ──
   // Choosing a shopping activity means LOOKING. Merchandise has not been bought, tried on or
   // owned at this point, so the scene is told what the shopper is doing rather than handed

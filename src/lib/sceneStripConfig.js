@@ -184,6 +184,82 @@ export function needForAction(action) {
 }
 
 /**
+ * THE PLACE'S OWN BUSINESS.
+ *
+ * Whether an activity belongs to the place you are standing in and whether it affects a
+ * Life Need are two different questions. Ordering a drink, browsing a shop, asking staff
+ * for help or cleaning up the home you are in are the reason you are HERE — they belong to
+ * This Location, whatever need they happen to move. Their effects, prices and pipelines are
+ * untouched; only where the button is found changes.
+ */
+const LOCATION_SPECIFIC_ACTION_IDS = new Set([
+  // Retail — the store's own business
+  "buy", "buy_outfit", "checkout", "retail_checkout", "retail_browse", "retail_ask",
+  "clothing_browse", "clothing_ask_price", "clothing_ask_size", "clothing_buy",
+  "clothing_register", "clothing_try_on", "clothing_accessories",
+  "shoe_browse", "shoe_ask_price", "shoe_ask_size", "shoe_sit_try", "shoe_walk_fit",
+  "shoe_mirror", "shoe_buy",
+  "accessories_browse", "accessories_ask", "accessories_try", "accessories_mirror",
+  "accessories_buy", "shop_mens_clothing", "shop_womens_clothing",
+  "buy_home_goods", "buy_music", "buy_books", "buy_electronics", "buy_toys", "buy_gifts",
+  "try_on", "list", "sample", "produce", "employee",
+  // Asking the people who work here
+  "ask", "ask_question", "ask_help", "ask_aisle", "ask_trainer", "vip_request",
+  "chat_bartender", "chat_server", "chat_locals", "chat_member", "chat_classmates",
+  "chat_stranger", "meet_regular", "share_table", "notice_watching",
+  // Bars, clubs, restaurants and cafés
+  "order", "order_drink", "drinks", "buy_round", "char_buy_round", "char_pays", "check",
+  "bottle_service", "dance", "dance_with_stranger", "watch_dj", "make_friend",
+  "flirt", "flirt_server", "sit_booth", "sit_counter", "read_menu", "linger",
+  "jukebox", "dessert", "pie", "milkshake", "order_breakfast", "order_late_night",
+  "order_takeout", "order_coffee", "order_pastry", "ask_refill", "watch_cook",
+  "hotel_dining", "hotel_drink",
+  // The home you are actually in
+  "home_clean_up", "home_dishes", "home_make_bed", "home_shower", "home_brush_teeth",
+  "home_workout", "cook", "watch_tv",
+  // The pets that live here
+  "walk_pet", "play_pet", "feed_pet", "talk_pet",
+]);
+
+// Families of established activities that are the venue's own business wherever they run.
+const LOCATION_SPECIFIC_PREFIXES = [
+  "salon_", "gov_", "medical_", "hotel_", "shelter_", "jail_", "workplace_",
+  "business_", "school_", "education_", "religion_", "community_",
+  "buffet_", "bar_food_", "sk_", "unhoused_",
+];
+
+/** Is this activity the place's own business, rather than an everyday need? */
+export function isLocationSpecificAction(action) {
+  if (!action?.id) return false;
+  if (LOCATION_SPECIFIC_ACTION_IDS.has(action.id)) return true;
+  return LOCATION_SPECIFIC_PREFIXES.some((p) => action.id.startsWith(p));
+}
+
+/**
+ * WHERE AN OVERNIGHT STAY IS ACTUALLY POSSIBLE.
+ *
+ * Stay Overnight is permission to sleep at the dwelling you are visiting — not a way into
+ * anywhere. A home, a hotel, a shelter, an actual residence inside a property, or a
+ * configured unhoused living space qualifies. A bar, a club, a shop or an office does not,
+ * and no operating-hours rule is bypassed by spending the night somewhere that was never a
+ * place to sleep.
+ */
+const OVERNIGHT_CATEGORIES = new Set(["home", "hotel", "shelter"]);
+
+export function isOvernightEligibleLocation(location, activeUnit = null) {
+  if (!location) return false;
+  // An actual residence of this property — apartment, unit, dorm room, living space.
+  if (activeUnit) return true;
+  const category = String(location.category || "").toLowerCase();
+  if (OVERNIGHT_CATEGORIES.has(category)) return true;
+  const subtypes = Array.isArray(location.subtype) ? location.subtype : [location.subtype].filter(Boolean);
+  if (subtypes.some((s) => String(s).toLowerCase() === "unhoused_living_space")) return true;
+  if ((location.residential_units || []).length > 0) return true;
+  if ((location.environments || []).some((e) => e && (e.type === "residential" || e.type === "community"))) return true;
+  return false;
+}
+
+/**
  * Split the strip's activities into the three groups, each activity exactly once.
  * Order is preserved inside every group; the Life Needs group follows the established
  * need order, and the General group follows GENERAL_STRIP_ORDER.
@@ -195,6 +271,8 @@ export function buildActivitySections(list) {
   for (const action of list || []) {
     if (!action?.id) continue;
     if (generalStripKey(action)) { general.push(action); continue; }
+    // The place's own business comes first, whatever need it happens to affect.
+    if (isLocationSpecificAction(action)) { place.push(action); continue; }
     const need = needForAction(action);
     if (need) { needs.push({ action, need }); continue; }
     place.push(action);

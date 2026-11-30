@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { X, Car } from "lucide-react";
 import { carLabel, hasCar } from "@/lib/ownerBelongings";
+import { TRANSPORT_OPTIONS } from "@/lib/sceneTransport";
 
 /**
  * RideVehiclePicker — "Whose ride is it?"
@@ -11,7 +12,7 @@ import { carLabel, hasCar } from "@/lib/ownerBelongings";
  * Each row shows whether that owner has a car on their own profile — nothing is assumed and
  * the first person in the scene is never used as a default.
  */
-export default function RideVehiclePicker({ open, userPresent = true, currentUser, displayName, participants = [], belongings = [], onSelect, onClose }) {
+export default function RideVehiclePicker({ open, userPresent = true, currentUser, displayName, participants = [], belongings = [], onSelect, onSelectTransport = null, onClose }) {
   if (!open) return null;
 
   const carFor = (ownerType, ownerId) => belongings.find((r) => r.owner_type === ownerType && r.owner_id === ownerId)?.car || null;
@@ -63,6 +64,25 @@ export default function RideVehiclePicker({ open, userPresent = true, currentUse
         </div>
 
         <p className="text-[10px] text-muted-foreground leading-relaxed">A car is added in the owner's profile under Property / Belongings. Cancelling leaves the scene exactly as it is.</p>
+
+        {/* Public and hired transportation: available whoever is here, and whether or not
+            anyone owns a car. Choosing one opens the same destination modal a car does. */}
+        <div className="space-y-1.5 pt-2 border-t border-border">
+          <p className="text-xs font-bold text-foreground">Take Transportation</p>
+          <p className="text-[10px] text-muted-foreground">Choose another way to reach your destination.</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {TRANSPORT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => onSelectTransport?.(opt)}
+                className="flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border border-border bg-secondary hover:border-primary/40 transition-colors"
+              >
+                <span className="text-base leading-none">{opt.emoji}</span>
+                <span className="text-[11px] text-foreground font-medium">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </motion.div>
     </div>,
     document.body

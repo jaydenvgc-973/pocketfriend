@@ -6,6 +6,7 @@ import { X, Loader2, Check, User, Search, PawPrint, Car } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import CarBelongingsEditor from "@/components/property/CarBelongingsEditor";
 import { loadBelongings, saveBelongings } from "@/lib/ownerBelongings";
+import ImageLightbox from "@/components/ui/ImageLightbox";
 import {
   buildRecipient,
   buildPurchasedPiece,
@@ -178,8 +179,13 @@ export default function ProductPurchaseModal({
     return () => { cancelled = true; };
   }, [chosenRecipientId, item_label, item_kind, paidPurchase, preview_image_url]);
 
-  // The image saved to the closet is the one showing the recipient wearing it.
-  const entryImageUrl = wornImageUrl || preview_image_url;
+  // The image saved to the closet is the one showing the recipient wearing it. A pet or a
+  // vehicle is never worn: its picture is the animal or the vehicle itself, taken from the
+  // purchase it came from — never a picture of the person buying it.
+  const [enlarged, setEnlarged] = useState(false);
+  const entryImageUrl = isProperty
+    ? (item_details?.image_url || item_details?.pet_image_url || preview_image_url)
+    : (wornImageUrl || preview_image_url);
 
   const reset = () => {
     setError(null);
@@ -367,7 +373,7 @@ export default function ProductPurchaseModal({
               <div className="bg-secondary/50 rounded-xl p-3 space-y-2">
                 <div className="w-full h-56 rounded-lg bg-primary/10 flex items-center justify-center overflow-hidden relative">
                   {entryImageUrl
-                    ? <img src={entryImageUrl} alt={item_label || "Purchase"} className="w-full h-full object-cover" />
+                    ? <button type="button" onClick={() => setEnlarged(true)} className="w-full h-full" title="Tap to enlarge"><img src={entryImageUrl} alt={item_label || "Purchase"} className="w-full h-full object-cover" /></button>
                     : <span className="text-4xl">{isPet ? "🐾" : isVehicle ? "🚗" : "🛍️"}</span>
                   }
                   {isGeneratingPreview && (
@@ -533,6 +539,9 @@ export default function ProductPurchaseModal({
             </div>
           </motion.div>
         </motion.div>
+      )}
+      {enlarged && entryImageUrl && (
+        <ImageLightbox src={entryImageUrl} alt={item_label || "Purchase"} onClose={() => setEnlarged(false)} />
       )}
     </AnimatePresence>
   );

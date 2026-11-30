@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { buildRideNarrative, rideSeating, rideViewForAction, rideImageRequest, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
+import { buildTransportNarrative, transportStageImageRequest } from "@/lib/sceneTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
 
 /**
@@ -62,6 +63,42 @@ export function useSceneRide({
     const owner = payload?.ride || null;
     const car = owner?.car || null;
     const destination = payload?.destination || null;
+    const transport = payload?.transport || null;
+
+    // TRANSPORTATION — the same journey with a different vehicle. The riders, the chosen
+    // destination and the existing transition are unchanged; the hub's own zones supply the
+    // environment, and the journey advances through those stages before arrival.
+    if (transport && destination?.id) {
+      const transportTravelers = nextSceneParticipants.filter((p) => (payload.travelerIds || []).includes(p.id));
+      const transportUserInCar = payload.mode === "go" && !observeMode && !!currentUser?.id;
+      const transportRiders = [...(transportUserInCar ? [{ id: currentUser.id, name: displayName, isUser: true }] : []), ...transportTravelers];
+      const nextTransportRide = {
+        transport,
+        hub: transport.hub || null,
+        hubName: transport.hubName || transport.hub?.name || transport.hub || "the terminal",
+        stages: Array.isArray(transport.stages) ? transport.stages : [],
+        stageIndex: 0,
+        destination,
+        zoneName: payload.zoneName || "", unitId: payload.unitId || "",
+        environmentId: payload.environmentId || "", spaceLabel: payload.spaceLabel || "",
+        travelerIds: payload.travelerIds || [], riders: transportRiders, userInCar: transportUserInCar,
+      };
+      setRide(nextTransportRide);
+      setMessages((prev) => [...prev, {
+        id: `transport_start_${Date.now()}`,
+        sender: "narrative",
+        content: buildTransportNarrative({
+          option: transport, riders: transportRiders, hubName: nextTransportRide.hubName,
+          boardingZone: nextTransportRide.stages[0], destinationName: payload.spaceLabel || destination.name,
+        }),
+        is_canon_event: true,
+        timestamp: new Date().toISOString(),
+      }]);
+      const firstShot = transportStageImageRequest(nextTransportRide);
+      if (firstShot) drawImage(firstShot);
+      return;
+    }
+
     // Without a recorded vehicle or a destination there is no ride: the established
     // transition handles the choice exactly as it always has.
     if (!owner?.ownerId || !car || !destination?.id) return handleNextSceneConfirm(payload);
@@ -117,5 +154,17 @@ export function useSceneRide({
     return handleNextSceneConfirm(payload);
   };
 
-  return { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot };
+  // Waiting or boarding, then travelling, then arriving. Each step shows the zone the riders
+  // are actually in, from that zone's own references — no new modal, no new system.
+  const advanceTransportStage = () => {
+    if (!ride?.transport) return;
+    const lastStage = (ride.stages || []).length - 1;
+    if ((ride.stageIndex || 0) >= lastStage) return;
+    const nextRide = { ...ride, stageIndex: (ride.stageIndex || 0) + 1 };
+    setRide(nextRide);
+    const shot = transportStageImageRequest(nextRide);
+    if (shot) drawImage(shot);
+  };
+
+  return { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage };
 }

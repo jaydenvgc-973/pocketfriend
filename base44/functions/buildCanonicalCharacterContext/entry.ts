@@ -484,6 +484,14 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
   // why, who came with them, and whether they have actually moved in yet.
   lines.push(...buildHousingChangeLines(character));
 
+  // Their own animal, from their own record. Never invented, never assumed — and only a
+  // passing part of their day, not the subject of every line they say.
+  if (character.pet) {
+    const _petType = character.pet.pet_type_custom || character.pet.pet_type || 'pet';
+    const _petName = String(character.pet.name || '').trim();
+    lines.push(`YOUR PET — ${_petName ? `${_petName}, your ${_petType}` : `your ${_petType}`}. They live with you where you live. You may mention them, feed them, play with them or talk to them naturally when you are home — they are not somewhere else, and you never invent a different animal.`);
+  }
+
   // ── ESTABLISHED PLACE TO STAY ─────────────────────────────────────────────
   // Having somewhere to sleep, having a regular spot, and being housed are three
   // different things. An established place to stay is stated as what it is.
@@ -1284,6 +1292,17 @@ Deno.serve(async (req) => {
       : [];
     const settings = settingsList?.[0] || {};
     const worldName = settings?.fictional_world_name || null;
+
+    // ── THE ANIMAL THAT ACTUALLY LIVES WITH THEM ────────────────────────────
+    // Read from the same Property / Belongings record the profile edits. A character
+    // without one gets nothing; no animal is ever invented or assumed.
+    try {
+      const _petRows = await base44.asServiceRole.entities.OwnerBelongings
+        .filter({ owner_email: resolvedEmail, owner_type: 'character', owner_id: character.id }, '-updated_date', 1)
+        .catch(() => []);
+      const _pet = _petRows?.[0]?.pet || null;
+      if (_pet && (_pet.pet_type || _pet.pet_type_custom || _pet.name)) character = { ...character, pet: _pet };
+    } catch (_) { /* no pet on record */ }
 
     // ── EXISTING REAL-WORLD INTELLIGENCE ────────────────────────────────────
     // world_context_cache and daily_weather_cache are fetched daily by

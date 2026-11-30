@@ -3,14 +3,42 @@ import { Car } from "lucide-react";
 import { carLabel } from "@/lib/ownerBelongings";
 
 /**
- * SceneRideBar — the one line that says the scene is currently a car.
+ * SceneRideBar — the one line that says the scene is currently a journey.
  *
- * It states whose vehicle it is, what it is, and where it is headed, so the destination
- * chosen for the ride stays visible for the whole ride. It is not a control: the ride ends
- * through Arrive at Destination in the strip.
+ * It states what the scene is travelling in, and where it is headed, so the destination
+ * chosen for the journey stays visible the whole way. A car ride ends through Arrive at
+ * Destination in the strip. A journey by bus, train, taxi or plane also advances through
+ * its own stages here — boarding first, then travelling — using the hub's existing zones.
  */
-export default function SceneRideBar({ ride }) {
+export default function SceneRideBar({ ride, onAdvance = null }) {
   if (!ride) return null;
+
+  if (ride.transport) {
+    const option = ride.transport;
+    const stages = ride.stages || [];
+    const index = ride.stageIndex || 0;
+    const stage = stages[index] || null;
+    const canAdvance = index < stages.length - 1;
+    return (
+      <div className="flex items-center gap-2 px-3 py-1.5 border-t border-border bg-primary/10 flex-shrink-0">
+        <span className="text-sm leading-none">{option.emoji}</span>
+        <span className="flex-1 min-w-0 text-[11px] text-foreground truncate">
+          {option.label} from {ride.hubName || "the terminal"} → {ride.spaceLabel || ride.destination?.name}
+          {stage ? ` · ${stage}` : ""}
+        </span>
+        {canAdvance && onAdvance && (
+          <button
+            onClick={onAdvance}
+            title={`Continue to ${stages[index + 1]}`}
+            className="text-[10px] px-2 py-1 rounded-lg bg-primary text-primary-foreground font-medium flex-shrink-0"
+          >
+            {index === 0 ? "Board" : "Continue"}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const whose = ride.ownerType === "user" ? "your" : `${ride.ownerName}'s`;
   return (
     <div className="flex items-center gap-2 px-3 py-1.5 border-t border-border bg-primary/10 flex-shrink-0">

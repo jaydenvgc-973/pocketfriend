@@ -50,6 +50,10 @@ const BUSINESS_CATEGORIES = [
   { category: "religion", label: "Worship" },
   { category: "government", label: "Government" },
   { category: "public", label: "Public venue" },
+  // A workspace inside a hub is classified by what it actually is — a bus terminal, a taxi
+  // stand, a subway station — independently of the parent property. The existing
+  // transportation venue types supply the list; none are added or renamed.
+  { category: "transportation", label: "Transportation" },
 ];
 
 const labelOf = (value, labels) =>

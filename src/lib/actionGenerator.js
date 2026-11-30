@@ -147,7 +147,8 @@ const PARK_ACTIONS = classifyAll([
   { id: "chat_stranger", label: "Chat with stranger", emoji: "💬", cost: 0, type: "social" },
   { id: "bring_dog", label: "Bring / pet a dog", emoji: "🐕", cost: 0, type: "social" },
   // Walk Pet walks the animal registered on the actor's own profile — never an invented one.
-  { id: "walk_pet", label: "Walk Pet", emoji: "🦮", cost: 0, type: "functional", requires_actor: true },
+  // Species-specific: only an owner who actually has that animal can do it.
+  { id: "walk_pet", label: "Walk Pet", emoji: "🦮", cost: 0, type: "functional", requires_actor: true, pet_activity: true, pet_species: "dog" },
   { id: "cloud_watch", label: "Cloud watch", emoji: "☁️", cost: 0, type: "observational" },
   { id: "sit_outside", label: "Sit outside", emoji: "🌤️", cost: 0, type: "observational" },
   // Marriage is not City Hall's alone: an open-air ceremony uses the same pipeline.
@@ -262,6 +263,13 @@ const HOME_ACTIONS = classifyAll([
   // Moonwink — the strip's title only. The label is never spoken, written, or remembered
   // by a character; the interaction is played out in ordinary language. Adults only.
   { id: "moonwink", label: "Moonwink", emoji: "🌙", cost: 0, type: "social", suggested_zone: "Bedroom", adults_only: true },
+  // The animal that actually lives here. Each one reads the owner's own Property /
+  // Belongings record — an owner without a pet is told so, and nothing is invented.
+  // They are the home's own activities, so they belong to This Location, and they are
+  // done where the person already is: on the sofa, in bed, at the desk.
+  { id: "play_pet", label: "Play with Pet", emoji: "🎾", cost: 0, type: "functional", requires_actor: true, pet_activity: true },
+  { id: "feed_pet", label: "Feed Pet", emoji: "🥣", cost: 0, type: "functional", requires_actor: true, pet_activity: true },
+  { id: "talk_pet", label: "Talk to Pet", emoji: "🐾", cost: 0, type: "functional", requires_actor: true, pet_activity: true },
   // A wedding at home is the same marriage, recorded the same way.
   { id: "gov_marry", label: "Wedding Ceremony", emoji: "💍", cost: 0, type: "functional" },
 ]);

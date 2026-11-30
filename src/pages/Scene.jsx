@@ -92,7 +92,9 @@ import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import SceneRideFlow from "@/components/scene/SceneRideFlow";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import { runNextSceneTransition } from "@/lib/sceneNextScene";
-import { loadBelongings, hasPet, buildWalkPetPrompt } from "@/lib/ownerBelongings";
+import { loadBelongings, hasPet, buildWalkPetPrompt, petActivityPrompt, petMatchesSpecies, petLabel } from "@/lib/ownerBelongings";
+import { buildSelfieDescription } from "@/lib/sceneSelfie";
+import { resolvePetAction, drawPetMoment } from "@/lib/scenePetAction";
 import { rideImageRequest } from "@/lib/sceneRide";
 import { useSceneRide } from "@/hooks/useSceneRide";
 import SceneRideBar from "@/components/scene/SceneRideBar";
@@ -104,7 +106,7 @@ import useSpawnNpc from "@/hooks/useSpawnNpc";
 import { TRAIT_GATED_CRIME_ACTIONS } from "@/lib/actionGenerator";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
-import { CATEGORY_EMOJIS, isUserPresenceEntity } from "@/lib/sceneStripConfig";
+import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
 
 export default function Scene() {
   const navigate = useNavigate();
@@ -140,6 +142,9 @@ export default function Scene() {
   const [hasUserRequestedImage, setHasUserRequestedImage] = useState(false);
   const [actions, setActions] = useState([]);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
+  // Take a Selfie opens the same Scene Photo modal with its people already chosen and the
+  // moment already described. Nothing is generated or sent by the activity itself.
+  const [photoModalSeed, setPhotoModalSeed] = useState(null);
   // Send / Receive Money — which side of the established financial interaction was chosen.
   const [moneyMode, setMoneyMode] = useState(null);
   // The scene's phone. A presentation layer over existing messaging, games and Scene Photo.
@@ -1787,10 +1792,8 @@ export default function Scene() {
     // by hand, and never the person watching.
     const serviceStaff = action.requires_staff ? resolveActivityStaff(location, action, staffOptions) : null;
     // A watched walk is walked by the animal on that character's own profile, or not at all.
-    if (action.id === "walk_pet") {
-      const pet = (await loadBelongings(currentUser?.email, "character", actors[0].id))?.pet || null;
-      if (!hasPet(pet)) { setMissingBelonging({ kind: "pet", ownerName: actors[0].name, isUser: false }); return; }
-    }
+    const observedPet = await resolvePetAction({ action, actors, fallbackPeople: observeActors, currentUser, displayName });
+    if (observedPet?.blocked) { if (observedPet.missing) setMissingBelonging(observedPet.missing); else setMessages((prev) => [...prev, observedPet.message]); return; }
     const names = actors.map((a) => a.name).filter(Boolean);
     const whoNames = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
     // A watched offer opens the same product card — nothing is charged or eaten until it is accepted.
@@ -1805,6 +1808,7 @@ export default function Scene() {
         // The picture is the activity itself, drawn in the room the activity establishes.
         generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), showerState: SHOWER_ACTION_IDS.includes(action.id), actionOverridePrompt: actionImageFn(location?.name || location?.category, whoNames) });
       }
+      if (observedPet?.pet) await drawPetMoment({ action, pet: observedPet.pet, ownerName: observedPet.ownerName, actors, draw: (extra) => generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), ...extra }) });
       if (EATING_ACTION_IDS.includes(action.id)) {
         const mealSize = ['buy_round', 'char_buy_round', 'drinks', 'drink'].includes(action.id) ? 'snack' : 'meal';
         actors.forEach((actor) => { base44.functions.invoke('recordEatingEvent', { characterId: actor.id, mealSize, foodDescription: action.label, locationName: location?.name }).catch(() => {}); });
@@ -2115,7 +2119,7 @@ export default function Scene() {
   };
 
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
-  const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot } = useSceneRide({
+  const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
     drawImage: (opts) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, ...opts }),
     location, nextSceneParticipants, currentUser, displayName, observeMode, setMessages, handleNextSceneConfirm });
   // The space-picture guard reads this: a ride suspends every room redraw.
@@ -2127,14 +2131,10 @@ export default function Scene() {
     // WALK A PET walks the animal registered on the walker's own profile. An actor without
     // one is told exactly that, and the activity does not happen — no invented animal, no
     // picture, and no effect for something nobody did.
-    let walkPet = null; let walkPetOwner = null;
-    if (action.id === "walk_pet") {
-      const walker = (Array.isArray(actors) && actors.length > 0 ? actors : selectedPeopleHere)[0] || null;
-      const walkerIsUser = !walker || walker.isUser || walker.id === currentUser?.id;
-      walkPet = (await loadBelongings(currentUser?.email, walkerIsUser ? "user" : "character", walkerIsUser ? (currentUser?.id || "user") : walker?.id))?.pet || null;
-      walkPetOwner = walkerIsUser ? displayName : walker?.name;
-      if (!hasPet(walkPet)) { setMissingBelonging({ kind: "pet", ownerName: walkPetOwner, isUser: walkerIsUser }); return; }
-    }
+    // A PET ACTIVITY acts on the animal on the actor's own profile: no pet is told so, and a
+    // species-specific activity (Walk Pet) says what they actually have instead.
+    const petCtx = await resolvePetAction({ action, actors, fallbackPeople: selectedPeopleHere, currentUser, displayName });
+    if (petCtx?.blocked) { if (petCtx.missing) setMissingBelonging(petCtx.missing); else setMessages((prev) => [...prev, petCtx.message]); return; }
     if (actionCooldown) return; setActionCooldown(true);
     const actingPeople = Array.isArray(actors) && actors.length > 0 ? actors : selectedPeopleHere;
     try {
@@ -2185,12 +2185,14 @@ export default function Scene() {
       // a shower in the bathroom) shows that room — one picture, and never beside an action image.
       else if (zoneChanged || action.suggested_zone_name) requestSpaceImage();
       // The walk is drawn with the walker's own animal, from that animal's own reference.
-      if (walkPet) generateSceneImage({ location, locationZones, activeZone: actionZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, actionFocusIds: actingPeople.map((c) => c.id).filter(Boolean), actionOverridePrompt: buildWalkPetPrompt(walkPetOwner, walkPet), extraReferenceImages: walkPet.image_url ? [walkPet.image_url] : [] });
+      if (petCtx?.pet) { const petDrawn = await drawPetMoment({ action, pet: petCtx.pet, ownerName: petCtx.ownerName, actors: actingPeople, draw: (extra) => generateSceneImage({ location, locationZones, activeZone: actionZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, actionFocusIds: actingPeople.map((c) => c.id).filter(Boolean), ...extra }) }); if (petDrawn > 0) queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] }); }
       const payerNote = isProductCardAction ? (cost > 0 ? ` — $${cost}` : "") : payer === "character" && broughtCharacters[0] && cost > 0 ? ` (${broughtCharacters[0].name} pays)` : cost > 0 ? ` — $${cost}` : "";
       // The strip is not a text box: choosing an activity is a scene action, shown as a
       // centered activity naming the people taking part — not as an outgoing message.
       const behavior = activityBehaviorFor(action);
-      const activityNames = actingPeople.map((c) => c.name).filter(Boolean); if (HOUSEHOLD_ACTION_IDS.includes(action.id) && userParticipant && !userActs) activityNames.unshift(displayName);
+      // Making a new friend engages someone who is actually here — a real person from Who's Here, including a temporary NPC — never a description of the room.
+      const friendHere = action.id === "make_friend" ? (allPossibleNpcs || []).find((n) => n?.id && !n.isUser && n.id !== currentUser?.id && !actingPeople.some((p) => p.id === n.id)) : null;
+      const activityNames = [...actingPeople.map((c) => c.name).filter(Boolean), ...(friendHere ? [friendHere.name] : [])]; if (HOUSEHOLD_ACTION_IDS.includes(action.id) && userParticipant && !userActs) activityNames.unshift(displayName);
       await sendMessage(`[${action.emoji} ${action.label}${payerNote}]`, true, null, null, (isProductCardAction || isFreeOfferingAction) ? action.action_category : null, isProductCardAction ? cost : null, isProductCardAction ? (action.purchase_source || 'menu') : (isFreeOfferingAction ? 'complimentary' : null), isFreeOfferingAction, null, {
         content: activityFeedLine({
           actionId: action.id,
@@ -2338,7 +2340,7 @@ export default function Scene() {
         onArriveAtDestination={handleArriveAtDestination}
         rideDestinationName={ride?.spaceLabel || ride?.destination?.name || null}
         onCharacterCommand={setCommandAction}
-        onStayOvernight={() => setShowStayOvernight(true)}
+        onStayOvernight={isOvernightEligibleLocation(location, activeUnit) ? () => setShowStayOvernight(true) : null}
       />
       {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
 
@@ -2348,7 +2350,7 @@ export default function Scene() {
         candidates={observeMode ? observeActors : activityActors} locationMap={locationMap}
         currentUser={currentUser} setMessages={setMessages} queryClient={queryClient} />
 
-      {ride && <SceneRideBar ride={ride} />}{spawnNpcModal}
+      {ride && <SceneRideBar ride={ride} onAdvance={advanceTransportStage} />}{spawnNpcModal}
 
       {privateTarget && <div className="flex items-center justify-between px-3 py-1.5 bg-primary/10 border-t border-primary/30 flex-shrink-0"><span className="text-xs text-primary font-medium">🤫 Private with {privateTarget.name}</span><button onClick={() => { setPrivateTarget(null); setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `You rejoin the group.`, timestamp: new Date().toISOString() }]); }} className="text-[10px] text-primary/70 hover:text-primary underline">End private chat</button></div>}
 
@@ -2395,7 +2397,7 @@ export default function Scene() {
         onOpenMediaGallery={openMediaGalleryFromPhone}
         onClose={() => setShowPhone(false)}
       />}</AnimatePresence>
-      <AnimatePresence>{showPhotoModal && <ScenePhotoModal location={location} characters={observeMode ? observeCast : allSceneChars} allPossibleNpcs={allPossibleNpcs} currentUser={currentUser} displayName={displayName} excludeUser={observeMode} activeZone={activeZone} transcript={messages} onClose={() => setShowPhotoModal(false)} allCharacters={characters} onGenerateSceneImage={(actionOverridePrompt) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, actionOverridePrompt, ambientPopulation: sceneAmbientPopulation })} isGeneratingImage={isGeneratingImage} />}</AnimatePresence>
+      <AnimatePresence>{showPhotoModal && <ScenePhotoModal location={location} characters={observeMode ? observeCast : allSceneChars} allPossibleNpcs={allPossibleNpcs} currentUser={currentUser} displayName={displayName} excludeUser={observeMode} activeZone={activeZone} transcript={messages} initialParticipantIds={photoModalSeed?.participantIds || null} initialPrompt={photoModalSeed?.prompt || ""} onClose={() => { setShowPhotoModal(false); setPhotoModalSeed(null); }} allCharacters={characters} onGenerateSceneImage={(actionOverridePrompt) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, actionOverridePrompt, ambientPopulation: sceneAmbientPopulation })} isGeneratingImage={isGeneratingImage} />}</AnimatePresence>
       <AnimatePresence>{showTourModal && <RealtorTourModal isOpen={showTourModal} location={location} onClose={() => setShowTourModal(false)} onAddRealtor={(realtorNpc) => { setExtraNpcs((prev) => prev.find((n) => n.id === realtorNpc.id) ? prev : [...prev, realtorNpc]); if (selectedNpcIds === null || !selectedNpcIds.includes(realtorNpc.id)) setSelectedNpcIds((prev) => [...(prev || []), realtorNpc.id]); }} />}</AnimatePresence>
       <AnimatePresence>{showMoveInPopup && (!isSharedLocation || isGatewayHouse) && <MoveInPopup isOpen={showMoveInPopup} character={broughtCharacters[0]} sourceHome={locationsData.find((l) => l.id === broughtCharacters[0]?.current_home_location_id)} destinationHome={location} allCharacters={characters} broughtCharacters={broughtCharacters} onApprove={handleMoveIn} onReject={() => setShowMoveInPopup(false)} onClose={() => setShowMoveInPopup(false)} isLoading={isMoveInLoading} />}</AnimatePresence>
 

@@ -10,7 +10,7 @@ import { buildOwnShareCharacters, loadCrossAccountContacts, alphabetizeByName } 
 import { isUserPresenceEntity } from "@/lib/sceneStripConfig";
 import { buildPhotoMomentContext, PHOTO_CAPTION_RULES, violatesPhotoMoment } from "@/lib/scenePhotoCaptionContext";
 
-export default function ScenePhotoModal({ location, characters, allPossibleNpcs, currentUser, displayName, onClose, allCharacters, onGenerateSceneImage, isGeneratingImage, excludeUser = false, activeZone = null, transcript = [] }) {
+export default function ScenePhotoModal({ location, characters, allPossibleNpcs, currentUser, displayName, onClose, allCharacters, onGenerateSceneImage, isGeneratingImage, excludeUser = false, activeZone = null, transcript = [], initialParticipantIds = null, initialPrompt = "" }) {
   // Build the full selectable participant list from the canonical scene list (same source as Who's here)
   const allSceneParticipants = (() => {
     const combined = [...(characters || [])];
@@ -22,12 +22,19 @@ export default function ScenePhotoModal({ location, characters, allPossibleNpcs,
     return combined.filter((c) => !isUserPresenceEntity(c, currentUser?.id));
   })();
 
-  const [participants, setParticipants] = useState(allSceneParticipants.map(c => c.id));
+  // Take a Selfie opens this modal with its people already chosen — only people who are
+  // actually in the scene can arrive preselected, and everyone else stays available.
+  const [participants, setParticipants] = useState(() => {
+    const seed = Array.isArray(initialParticipantIds) ? initialParticipantIds.filter(id => allSceneParticipants.some(c => c.id === id)) : [];
+    return seed.length > 0 ? seed : allSceneParticipants.map(c => c.id);
+  });
   // Being in the scene does not mean being in this photo — the user may want a photo of the
   // others, so their own chip is a real choice, on by default.
   const [includeUser, setIncludeUser] = useState(!excludeUser);
   const [recipients, setRecipients] = useState([]);
-  const [prompt, setPrompt] = useState("");
+  // The selfie's own description arrives already written; the user can edit it, regenerate
+  // it, or clear it before pressing Generate.
+  const [prompt, setPrompt] = useState(initialPrompt || "");
   const [isGeneratingPrompt, setIsGeneratingPrompt] = useState(false);
   const [generatedImage, setGeneratedImage] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);

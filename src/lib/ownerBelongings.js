@@ -126,6 +126,45 @@ export function petPrompt(pet) {
   return `Photorealistic photograph of a ${type}${name ? ` named ${name}` : ""} in a warm home interior, full body, natural light, sharp detail, the animal's breed, coloring and markings clearly visible. No people.`;
 }
 
+/** What animal this actually is, as a single normalised word: dog, cat, bird, fish… */
+export function petSpecies(pet) {
+  const custom = String(pet?.pet_type_custom || "").trim().toLowerCase();
+  const preset = String(pet?.pet_type || "").trim().toLowerCase();
+  if (preset && preset !== "other") return preset;
+  if (custom) return custom;
+  return "";
+}
+
+/** Does the owner's animal match the species an activity requires? */
+export function petMatchesSpecies(pet, required) {
+  if (!required) return true;
+  const species = petSpecies(pet);
+  if (!species) return false;
+  return species.includes(String(required).toLowerCase());
+}
+
+/**
+ * Playing with, feeding and talking to the animal that actually lives here. The species and
+ * the animal's own name come from its Property / Belongings record; nothing is assumed and
+ * no animal is invented. The activity is done where the person already is — sitting on the
+ * sofa, lying in bed, at the desk — never by relocating them to another room.
+ */
+export function petActivityPrompt({ actionId, ownerName, pet }) {
+  const type = petLabel(pet);
+  const name = String(pet?.name || "").trim();
+  const animal = name ? `${name}, their ${type}` : `their ${type}`;
+  const who = ownerName || "They";
+  const sameAnimal = "the animal is exactly the one in the supplied pet reference image — same breed, coloring, markings and size";
+  switch (actionId) {
+    case "feed_pet":
+      return `${who} feeding ${animal} in their own home, the food or bowl set down where the animal actually eats, ${sameAnimal}, the person staying where they already are, photorealistic. No other people.`;
+    case "talk_pet":
+      return `${who} talking to ${animal} in their own home — speaking to the animal from where they already are, the animal nearby and reacting naturally (a look, a head tilt, a tail, a slow blink), ${sameAnimal}, photorealistic. No other people.`;
+    default:
+      return `${who} playing with ${animal} in their own home — a toy, a hand, a game, the animal engaged and moving naturally, ${sameAnimal}, the person staying where they already are, photorealistic. No other people.`;
+  }
+}
+
 /** Walk Pet — the selected actor with the pet registered on their own profile. */
 export function buildWalkPetPrompt(ownerName, pet) {
   const type = petLabel(pet);
