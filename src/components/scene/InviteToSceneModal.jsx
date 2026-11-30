@@ -89,7 +89,7 @@ function InviteResult({ result }) {
  * - fictional_relationships[].person_name without a related_character_id is NOT selectable.
  * - family_members[] entries without _linked_character_id are NOT selectable.
  */
-export default function InviteToSceneModal({ isOpen, onClose, location, characters, userDisplayName, initiator = null, onCharacterArrived }) {
+export default function InviteToSceneModal({ isOpen, onClose, location, characters, userDisplayName, initiator = null, onCharacterArrived, observeCast = [] }) {
   const [selected, setSelected] = useState([]);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState([]);
@@ -98,6 +98,7 @@ export default function InviteToSceneModal({ isOpen, onClose, location, characte
   const [loadStatus, setLoadStatus] = useState('idle'); // 'idle'|'loading'|'fresh'|'error'|'user_only'
   const [repairDiagnostics, setRepairDiagnostics] = useState([]);
   const [ownerEmail, setOwnerEmail] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
   // Who the selected participants already know, read from the established contact graph.
   const [known, setKnown] = useState({ ids: new Set(), names: new Set() });
 
@@ -120,6 +121,7 @@ export default function InviteToSceneModal({ isOpen, onClose, location, characte
       .then(user => {
         if (!user?.email || cancelled) return;
         setOwnerEmail(user.email);
+        setCurrentUser(user);
         return fetchUnifiedRoster(base44, user.email)
           .then(({ roster: r, repairDiagnostics: diag }) => {
             if (cancelled) return;
@@ -156,14 +158,19 @@ export default function InviteToSceneModal({ isOpen, onClose, location, characte
     return () => { cancelled = true; };
   }, [isOpen]);
 
-  // WHO THE SCENE ALREADY KNOWS — only the participants currently selected in this
-  // observed moment. Their established contacts (family, relationships, people in their
-  // world, verified conversations) are the same contact graph the app already uses; no
-  // relationship is added, inferred or scored here.
-  const selectedParticipants = observeMode ? getSceneObserveCast() : [];
-  const participantIds = selectedParticipants
-    .filter((p) => p?.id && !p.isNpc && !String(p.id).startsWith("npc_"))
-    .map((p) => p.id);
+  // WHO THE SCENE ALREADY KNOWS — the people actually taking part in this moment: the cast
+  // on screen, which is the same selection the Scenes page holds. When that cast is not
+  // available, the character who is here asking is still the one asking. Their established
+  // contacts (family, relationships, people in their world, verified conversations) are the
+  // same contact graph the World Phone shows; no relationship is added, inferred or scored.
+  // The observer is never one of the people issuing an invitation.
+  const selectedParticipants = useMemo(() => {
+    const cast = (observeCast?.length > 0 ? observeCast : getSceneObserveCast()) || [];
+    const real = cast.filter((p) => p?.id && !p.isNpc && !String(p.id).startsWith("npc_"));
+    if (real.length > 0) return real;
+    return initiator?.id ? [initiator] : [];
+  }, [isOpen, observeCast, initiator]);
+  const participantIds = selectedParticipants.map((p) => p.id);
   const participantKey = participantIds.join(",");
 
   useEffect(() => {
@@ -175,7 +182,9 @@ export default function InviteToSceneModal({ isOpen, onClose, location, characte
     Promise.all(
       selectedParticipants
         .filter((p) => participantIds.includes(p.id))
-        .map((p) => resolveCharacterContacts(p, ownerEmail).catch(() => []))
+        // The full character record carries their established contacts; the cast entry alone
+        // may be a lightweight identity, which would hide everyone they know.
+        .map((p) => resolveCharacterContacts(recordsById.get(p.id) || p, ownerEmail, currentUser).catch(() => []))
     ).then((lists) => {
       if (cancelled) return;
       const ids = new Set();
@@ -187,7 +196,7 @@ export default function InviteToSceneModal({ isOpen, onClose, location, characte
       setKnown({ ids, names });
     });
     return () => { cancelled = true; };
-  }, [isOpen, observeMode, ownerEmail, participantKey]);
+  }, [isOpen, observeMode, ownerEmail, currentUser, participantKey, recordsById]);
 
   const selectedIdSet = useMemo(
     () => new Set(selected.map((p) => p.canonical_person_id)),
