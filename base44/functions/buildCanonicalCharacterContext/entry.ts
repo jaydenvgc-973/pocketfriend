@@ -32,6 +32,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
+import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
 
@@ -461,21 +462,27 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
     lines.push("HOUSING: Homeless and unsheltered.");
   } else if (character.housing_context === 'temporary_shelter' || character.temporary_housing_location_id) {
     const tempName = character.temporary_housing_location_id
-      ? (character.resolved_current_location_name && character.resolved_current_location_id === character.temporary_housing_location_id
-          ? character.resolved_current_location_name : "a temporary shelter")
+      ? (character.home_place?.name
+          || (character.resolved_current_location_name && character.resolved_current_location_id === character.temporary_housing_location_id
+            ? character.resolved_current_location_name : "a temporary shelter"))
       : "an emergency shelter";
     lines.push(`HOUSING: Staying at ${tempName}. Temporary — stability is not guaranteed.`);
   } else if (character.current_home_location_id) {
-    // Has a real home ID — this is the housing truth field
-    // We can display a home name only if we have it explicitly stored
-    const homeName = character.resolved_current_location_name && character.resolved_current_location_id === character.current_home_location_id
-      ? character.resolved_current_location_name
-      : null;
+    // Has a real home ID — this is the housing truth field. Its name is known even when
+    // the character is somewhere else right now: where you live is not where you stand.
+    const homeName = character.home_place?.name
+      || (character.resolved_current_location_name && character.resolved_current_location_id === character.current_home_location_id
+        ? character.resolved_current_location_name
+        : null);
     lines.push(`HOUSING: Has a stable home${homeName ? ` (${homeName})` : ''}.`);
   } else if (!character.current_home_location_id && !character.temporary_housing_location_id && !character.is_homeless) {
     // No home ID on record — legacy record or unset
     lines.push("HOUSING: Home not yet confirmed in system records.");
   }
+
+  // The character's own record of their most recent housing change: where they came from,
+  // why, who came with them, and whether they have actually moved in yet.
+  lines.push(...buildHousingChangeLines(character));
 
   // ── ESTABLISHED PLACE TO STAY ─────────────────────────────────────────────
   // Having somewhere to sleep, having a regular spot, and being housed are three
@@ -670,9 +677,9 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
     lines.push(`CURRENT EMOTIONAL STATE: ${character.emotional_state}.`);
   }
 
-  // Pending move
-  if (character.pending_relocation) {
-    lines.push("PENDING MOVE: A housing/location change is queued but not yet executed.");
+  // Pending move — a queued relocation that has not been executed yet.
+  if (character.pending_scheduled_relocation_at && character.next_location_id) {
+    lines.push(`PENDING MOVE: a move to ${character.next_location_name || 'a new place'} is queued but has not happened yet. You are not there. Do not describe living there, being there, or having already moved.`);
   }
 
   // Recent life event

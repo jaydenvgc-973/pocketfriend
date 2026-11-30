@@ -59,6 +59,50 @@ Deno.serve(async (req) => {
 
     const results = [];
 
+    // Who already lives at the destination, and who is moving alongside them. Recorded on
+    // the character's own memory of the move, so the household they are joining is known
+    // rather than guessed.
+    let destinationResidentNames = [];
+    if (locationRecord) {
+      const destUnit = (locationRecord.residential_units || []).find(u => u.unit_id === moveToUnitId) || null;
+      const residentRows = locationRecord.residents || [];
+      const named = residentRows.filter(r => r.character_name).map(r => ({ id: r.character_id, name: r.character_name }));
+      const ids = [...new Set([
+        ...((destUnit?.occupant_character_ids) || []),
+        ...residentRows.map(r => r.character_id).filter(Boolean),
+      ])];
+      const missing = ids.filter(id => !named.some(n => n.id === id));
+      let extra = [];
+      if (missing.length > 0) {
+        try {
+          extra = await base44.asServiceRole.entities.Character.filter({ id: { $in: missing } })
+            .then(rows => (rows || []).map(c => ({ id: c.id, name: c.name })))
+            .catch(() => []);
+        } catch { /* names stay unresolved rather than invented */ }
+      }
+      destinationResidentNames = [...named, ...extra].map(p => p.name).filter(Boolean);
+    }
+
+    const coMoverNamesById = {};
+    try {
+      const coChars = await base44.asServiceRole.entities.Character.filter({ id: { $in: movingCharacterIds }, owner_email: userEmail });
+      (coChars || []).forEach(c => { coMoverNamesById[c.id] = c.name; });
+    } catch { /* a co-mover's name stays unresolved rather than invented */ }
+
+    // The character's own wake time today, in Eastern Time — used only to schedule a move
+    // that must wait until they wake. Falls back to now when that time has already passed.
+    const wakeTimeToday = (char) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(String(char?.wake_up_time || '').trim());
+      if (!m) return moveTimestamp;
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const p = {}; for (const x of parts) p[x.type] = x.value;
+      const offsetMin = (() => { const n = new Date(); const et = new Date(n.toLocaleString('en-US', { timeZone: 'America/New_York' })); return Math.round((et.getTime() - n.getTime()) / 60000); })();
+      const offStr = `${offsetMin >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(offsetMin) / 60)).padStart(2, '0')}:${String(Math.abs(offsetMin) % 60).padStart(2, '0')}`;
+      const at = new Date(`${p.year}-${p.month}-${p.day}T${String(parseInt(m[1], 10)).padStart(2, '0')}:${m[2]}:00${offStr}`);
+      if (isNaN(at.getTime()) || at.getTime() <= Date.now()) return moveTimestamp;
+      return at.toISOString();
+    };
+
     for (const charId of movingCharacterIds) {
       // Ownership check: owner_email only — no created_by fallback
       const chars = await base44.asServiceRole.entities.Character.filter({ id: charId, owner_email: userEmail });
@@ -83,16 +127,13 @@ Deno.serve(async (req) => {
             ? 'temporary_shelter'
             : (housingContext || null),
 
-        // Always clear stale pending relocation fields before potentially setting new ones
-        pending_relocation: false,
-        pending_relocation_location_id: null,
-        pending_relocation_location_name: null,
-        pending_relocation_trigger: null,
-        pending_relocation_created_at: null,
-
-        // Timestamps
-        last_housing_change_at: moveTimestamp,
-        resolved_source_reason: reasonLabel,
+        // Clear any relocation queued earlier. These are the fields the existing relocation
+        // processor reads — a housing change never keeps a queue of its own.
+        next_location_id: null,
+        next_location_name: null,
+        pending_scheduled_relocation_at: null,
+        pending_relocation_source: null,
+        pending_relocation_confirmed_at: null,
       };
 
       // ── HOME / RESIDENCE FIELD BACKFILL ──────────────────────────────────────
@@ -118,40 +159,48 @@ Deno.serve(async (req) => {
       }
 
       // ── LIVE PRESENCE: Determine whether to move now ──────────────────────────
+      // A queued timing writes the destination into the existing scheduled-relocation
+      // fields; processScheduledRelocations then moves the person through the presence
+      // authority. A destination that is not a place (homeless / no fixed residence /
+      // unknown) is not an arrival anywhere, so it applies at once.
+      const isUnresolvedDestination = isHomeless || isNoLocation || isUnknown;
       let shouldMoveLivePresenceNow = false;
 
-      if (presenceTransitionTiming === 'immediate') {
+      const queueRelocation = (trigger) => {
+        if (!moveToLocationId) return;
+        update.next_location_id = moveToLocationId;
+        update.next_location_name = moveToLocationName || null;
+        // Relocating on wake waits for the character's own wake time; a later travel cycle
+        // is simply the next run of the existing processor.
+        update.pending_scheduled_relocation_at =
+          trigger === 'on_wake' && isAsleep ? wakeTimeToday(character) : moveTimestamp;
+        update.pending_relocation_source = 'housing_change';
+        update.pending_relocation_confirmed_at = moveTimestamp;
+        update.pending_relocation_from = character.resolved_current_location_id || null;
+        update.pending_relocation_from_name = character.resolved_current_location_name || null;
+      };
+
+      if (presenceTransitionTiming === 'housing_only') {
+        // Housing truth only — live presence is left exactly as it is.
+      } else if (isUnresolvedDestination) {
+        shouldMoveLivePresenceNow = true;
+      } else if (presenceTransitionTiming === 'immediate') {
         if (isAsleep) {
           if (sleepStateHandling === 'wake_and_relocate') {
             shouldMoveLivePresenceNow = true;
             update.last_sleep_start = null; // clear sleep state
           } else if (sleepStateHandling === 'relocate_on_wake') {
-            // Queue it — housing truth written now, presence moves on wake
-            update.pending_relocation = true;
-            update.pending_relocation_location_id = moveToLocationId || null;
-            update.pending_relocation_location_name = moveToLocationName || null;
-            update.pending_relocation_trigger = 'on_wake';
-            update.pending_relocation_created_at = moveTimestamp;
-            shouldMoveLivePresenceNow = false;
+            queueRelocation('on_wake');
           }
           // else housing_only: no presence change
         } else {
           shouldMoveLivePresenceNow = true;
         }
       } else if (presenceTransitionTiming === 'on_wake') {
-        update.pending_relocation = true;
-        update.pending_relocation_location_id = moveToLocationId || null;
-        update.pending_relocation_location_name = moveToLocationName || null;
-        update.pending_relocation_trigger = 'on_wake';
-        update.pending_relocation_created_at = moveTimestamp;
+        queueRelocation('on_wake');
       } else if (presenceTransitionTiming === 'next_travel_cycle') {
-        update.pending_relocation = true;
-        update.pending_relocation_location_id = moveToLocationId || null;
-        update.pending_relocation_location_name = moveToLocationName || null;
-        update.pending_relocation_trigger = 'next_travel_cycle';
-        update.pending_relocation_created_at = moveTimestamp;
+        queueRelocation('next_travel_cycle');
       }
-      // housing_only: no presence fields changed
 
       if (shouldMoveLivePresenceNow) {
         if (isHomeless || isNoLocation) {
@@ -308,9 +357,11 @@ Deno.serve(async (req) => {
         owner_email: userEmail,
       }).catch(() => {});
 
-      // Write a categorized entry into character.memories array so it appears
-      // in "What They've Been Through" on the profile page.
-      // Displacement/eviction events are categorized as 'challenges'.
+      // ── THE CHARACTER'S OWN MEMORY OF THE MOVE ────────────────────────────────
+      // One entry per housing change, carrying everything the modal established: the
+      // reason, the place and the exact dwelling, where they came from, who moved with
+      // them and who already lives there. buildCanonicalCharacterContext reads this entry
+      // back as the character's own knowledge of the move — nothing is re-derived.
       const DISPLACEMENT_REASONS = new Set([
         'eviction', 'kicked_out', 'could_not_afford', 'safety_concern', 'lost_housing',
         'temporary_displacement', 'entered_homelessness', 'breakup_separation',
@@ -318,45 +369,63 @@ Deno.serve(async (req) => {
       ]);
       const isDisplacement = isHomeless || isNoLocation ||
         DISPLACEMENT_REASONS.has(reasonForMove) ||
-        moveToLocationType === 'shelter';
+        moveToLocationType === 'shelter' ||
+        housingClassification === 'unhoused';
 
-      const memoryCategory = isDisplacement ? 'challenges'
-        : (moveToLocationType === 'hotel' ? 'challenges' : null);
+      const oldLocationId = character.current_home_location_id || previousHomeLocationId || null;
+      const coMoverNames = movingCharacterIds
+        .filter(id => id !== charId)
+        .map(id => coMoverNamesById[id])
+        .filter(Boolean);
+      const residentsHere = destinationResidentNames
+        .filter(n => n && n !== character.name && !coMoverNames.includes(n));
 
-      if (memoryCategory) {
-        const oldLocationId = character.current_home_location_id || previousHomeLocationId || null;
-        const memoryEntry = {
-          title: isHomeless ? 'Lost housing unexpectedly'
-            : reasonForMove === 'eviction' ? 'Was evicted from their home'
-            : reasonForMove === 'kicked_out' ? 'Was kicked out of their home'
-            : reasonForMove === 'could_not_afford' ? 'Could not afford housing'
-            : reasonForMove === 'safety_concern' ? 'Had to leave for safety reasons'
-            : reasonForMove === 'breakup_separation' ? 'Lost their home after a breakup'
-            : reasonForMove === 'family_conflict' ? 'Housing disrupted by family conflict'
-            : 'Experienced housing instability',
-          description: eventDesc,
-          emotional_impact: 'Significant disruption to stability, security, and daily life.',
-          category: memoryCategory,
-          // Source metadata for precise deduplication — do NOT dedupe by title alone
-          source_event_type: 'housing_displacement',
-          source_event_at: moveTimestamp,
-          source_location_id: oldLocationId,
-          source_reason: reasonForMove || null,
-        };
-        // Owner-scoped read — no unscoped character reads even with service role
-        const currentChar = await base44.asServiceRole.entities.Character.filter({ id: charId, owner_email: userEmail }).then(r => r?.[0]).catch(() => null);
-        if (currentChar) {
-          const existing = Array.isArray(currentChar.memories) ? currentChar.memories : [];
-          // Dedupe by source_event_type + source_event_at (specific event key, not title)
-          const alreadyExists = existing.some(m =>
-            m.source_event_type === 'housing_displacement' &&
-            m.source_event_at === moveTimestamp
-          );
-          if (!alreadyExists) {
-            await base44.asServiceRole.entities.Character.update(charId, {
-              memories: [...existing, memoryEntry],
-            }).catch(() => {});
-          }
+      const memoryEntry = {
+        title: isHomeless ? 'Lost housing unexpectedly'
+          : reasonForMove === 'eviction' ? 'Was evicted from their home'
+          : reasonForMove === 'kicked_out' ? 'Was kicked out of their home'
+          : reasonForMove === 'could_not_afford' ? 'Could not afford housing'
+          : reasonForMove === 'safety_concern' ? 'Had to leave for safety reasons'
+          : reasonForMove === 'breakup_separation' ? 'Lost their home after a breakup'
+          : reasonForMove === 'family_conflict' ? 'Housing disrupted by family conflict'
+          : isDisplacement ? 'Experienced housing instability'
+          : moveToLocationName ? `Moved to ${moveToLocationName}` : 'Moved to a new home',
+        description: eventDesc,
+        emotional_impact: isDisplacement
+          ? 'Significant disruption to stability, security, and daily life.'
+          : 'A change of home affects daily routine, familiar surroundings, and who is nearby.',
+        category: isDisplacement ? 'challenges' : 'life_event',
+        // Source metadata for precise deduplication — do NOT dedupe by title alone
+        source_event_type: 'housing_change',
+        source_event_at: moveTimestamp,
+        source_reason: reasonForMove || null,
+        source_reason_note: otherReasonNote || null,
+        source_previous_location_id: oldLocationId,
+        source_previous_location_name: previousHomeLocationName || null,
+        source_previous_housing_context: previousHousingStatus || null,
+        source_location_id: moveToLocationId || null,
+        source_location_name: moveToLocationName || null,
+        source_unit_id: moveToUnitId || null,
+        source_unit_name: moveToUnitName || null,
+        source_housing_context: update.housing_context || null,
+        // Whether they have physically moved in yet, or the move is still queued.
+        source_presence_mode: shouldMoveLivePresenceNow ? 'moved_in' : 'queued',
+        source_co_movers: coMoverNames,
+        source_residents: residentsHere,
+      };
+      // Owner-scoped read — no unscoped character reads even with service role
+      const currentChar = await base44.asServiceRole.entities.Character.filter({ id: charId, owner_email: userEmail }).then(r => r?.[0]).catch(() => null);
+      if (currentChar) {
+        const existing = Array.isArray(currentChar.memories) ? currentChar.memories : [];
+        // Dedupe by source_event_type + source_event_at (specific event key, not title)
+        const alreadyExists = existing.some(m =>
+          m.source_event_type === 'housing_change' &&
+          m.source_event_at === moveTimestamp
+        );
+        if (!alreadyExists) {
+          await base44.asServiceRole.entities.Character.update(charId, {
+            memories: [...existing, memoryEntry],
+          }).catch(() => {});
         }
       }
 

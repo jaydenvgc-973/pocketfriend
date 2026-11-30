@@ -43,6 +43,14 @@ const TIMING_OPTIONS = [
   { value: "housing_only", label: "Update housing only", desc: "Do not change live presence yet" },
 ];
 
+// The existing Scenes participation choices, offered when the move itself opens a scene.
+// The move happens either way — this only decides where the user is while it does.
+const PARTICIPATION_OPTIONS = [
+  { value: "travel", label: "Travel with them", desc: "You go along and take part in the scene there." },
+  { value: "watch", label: "Watch", desc: "They move. You observe without being there." },
+  { value: "send", label: "Send without me", desc: "They move alone. You stay exactly where you are." },
+];
+
 const SLEEP_OPTIONS = [
   { value: "wake_and_relocate", label: "Wake and relocate immediately" },
   { value: "relocate_on_wake", label: "Keep sleeping, relocate when they wake up" },
@@ -134,6 +142,7 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
   const [movingCharacterIds, setMovingCharacterIds] = useState([]);
   const [presenceTiming, setPresenceTiming] = useState("housing_only");
   const [sleepHandling, setSleepHandling] = useState("relocate_on_wake");
+  const [moveParticipation, setMoveParticipation] = useState("travel");
   const [applyRelationshipImpact, setApplyRelationshipImpact] = useState(false);
   const [notes, setNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -174,6 +183,9 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
     .some(isCharacterAsleep);
 
   const showSleepOptions = anySelectedAsleep && presenceTiming === "immediate";
+  // A move that happens now opens the new living space as a scene, so the user is asked
+  // whether they go with them, watch, or send them alone.
+  const opensSceneHere = presenceTiming === "immediate" && !!selectedLocation?.locationId;
   const showRelationshipOption = RELATIONSHIP_IMPACT_REASONS.has(reasonForMove);
 
   // Sort: residential first, then rest; filter by search
@@ -257,12 +269,22 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
       }
       const _moveToName = isNone ? null : isNoFixed ? "No fixed residence" : isUnknown ? null : selectedLocation?.name;
 
-      // A completed immediate move to a real place opens the scene there, with the
-      // characters who actually moved. An unresolved destination opens nothing.
+      // A completed immediate move to a real place opens the new living space as a scene,
+      // with the characters who actually moved. The user decides whether they travel with
+      // them, watch, or send them alone — and sending them alone still moves them.
       if (presenceTiming === "immediate" && realLocId) {
         const movedIds = [character.id, ...movingCharacterIds];
         onSaved?.();
-        navigate(`/scene?locationId=${realLocId}&characterIds=${encodeURIComponent(movedIds.join(","))}`);
+        // Sent without the user: the move has already happened and no scene opens for them.
+        if (moveParticipation === "send") return;
+        const params = new URLSearchParams({
+          locationId: realLocId,
+          characterIds: movedIds.join(","),
+          started: String(Date.now()),
+        });
+        if (selectedLocation?.unitId) params.set("unitId", selectedLocation.unitId);
+        if (moveParticipation === "watch") params.set("observe", "1");
+        navigate(`/scene?${params.toString()}`);
         return;
       }
 
@@ -506,6 +528,29 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
                   ))}
                 </div>
 
+                {opensSceneHere && (
+                  <div className="space-y-2 border-t border-border pt-3">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">You</p>
+                    <p className="text-[11px] text-muted-foreground">Their move does not move you.</p>
+                    <div className="space-y-1.5">
+                      {PARTICIPATION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => setMoveParticipation(opt.value)}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl text-sm border transition-colors ${
+                            moveParticipation === opt.value
+                              ? "bg-primary/10 border-primary/30 text-foreground"
+                              : "bg-secondary border-transparent text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <p className="font-medium">{opt.label}</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">{opt.desc}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {showSleepOptions && (
                   <div className="space-y-2 border-t border-border pt-3">
                     <div className="flex items-center gap-1.5">
@@ -566,6 +611,7 @@ export default function LogHousingChangeModal({ character, currentUser, onClose,
                   <Row label="Also moving" value={movingCharacterIds.length > 0 ? `${movingCharacterIds.length} other character(s)` : "No one else"} />
                   <Row label="Presence timing" value={TIMING_OPTIONS.find(t => t.value === presenceTiming)?.label || presenceTiming} />
                   {showSleepOptions && <Row label="Sleep handling" value={SLEEP_OPTIONS.find(s => s.value === sleepHandling)?.label || sleepHandling} />}
+                  {opensSceneHere && <Row label="You" value={PARTICIPATION_OPTIONS.find(p => p.value === moveParticipation)?.label || moveParticipation} />}
                   {applyRelationshipImpact && <Row label="Relationship impact" value="Will be applied" highlight />}
                   {notes && <Row label="Notes" value={notes} />}
                 </div>
