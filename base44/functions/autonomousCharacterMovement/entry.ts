@@ -1328,13 +1328,13 @@ Deno.serve(async (req) => {
         if (char.resolved_presence_status === 'traveling' && !activeSession) {
           const homeId = char.current_home_location_id || char.home_location_id || null;
           const isShift = (
-            Array.isArray(char.work_days) && char.work_days.length > 0 &&
             char.work_start_time && char.work_end_time && char.occupation_location_id &&
             char.vacation_mode !== true
           ) ? (() => {
             const nowMin2 = nowET.getHours() * 60 + nowET.getMinutes();
             const s = toMin(char.work_start_time), e = toMin(char.work_end_time);
-            if (s === null || e === null || !char.work_days.includes(nowET.getDay())) return false;
+            const _wd2 = Array.isArray(char.work_days) ? char.work_days : [];
+            if (s === null || e === null || (_wd2.length > 0 && !_wd2.includes(nowET.getDay()))) return false;
             return e < s ? (nowMin2 >= s || nowMin2 < e) : (nowMin2 >= s && nowMin2 < e);
           })() : false;
           const todayET2 = nowET.toISOString().slice(0, 10);
@@ -1575,10 +1575,12 @@ Deno.serve(async (req) => {
 
           // WORK: shift must be currently active AND 6h minimum met (or medical emergency)
           const hasActiveWorkObligation = (() => {
-            if (!Array.isArray(char.work_days) || !char.work_start_time || !char.work_end_time) return false;
+            if (!char.work_start_time || !char.work_end_time) return false;
             const _isPrimaryRH = char.work_details?.is_rabbit_hole === true;
             if (!_isPrimaryRH && !char.occupation_location_id) return false;
-            if (!char.work_days.includes(dowNow3)) return false;
+            // A shift that records no working day records no day restriction.
+            const _wd3 = Array.isArray(char.work_days) ? char.work_days : [];
+            if (_wd3.length > 0 && !_wd3.includes(dowNow3)) return false;
             if (char.work_exception_status === 'called_out' && char.work_exception_date === todayET3) return false;
             const s3 = toMin(char.work_start_time), e3 = toMin(char.work_end_time);
             if (s3 === null || e3 === null) return false;
@@ -1730,8 +1732,10 @@ Deno.serve(async (req) => {
           const orderedJobs = [];
           {
             const _isPrimaryRH = char.work_details?.is_rabbit_hole === true;
-            const _hasPrimarySchedule = Array.isArray(char.work_days) && char.work_days.length > 0 &&
-              char.work_start_time && char.work_end_time;
+            // An established start and end ARE the schedule. Requiring a non-empty day list
+            // made an undated assignment invisible to this dispatch: the character was never
+            // sent to work, and the tiers below moved them home mid-shift.
+            const _hasPrimarySchedule = !!(char.work_start_time && char.work_end_time);
             if (_hasPrimarySchedule) {
               if (_isPrimaryRH) {
                 orderedJobs.push({ type: 'primary', isRabbitHole: true, locationName: char.occupation_location_name || 'Work' });
@@ -1796,9 +1800,11 @@ Deno.serve(async (req) => {
             }
 
             if (!shiftStart || !shiftEnd) continue;
-            // No recorded working day is a day off — never a shift that runs every day.
-            if (!Array.isArray(shiftDays) || shiftDays.length === 0) continue;
-            if (!shiftDays.includes(dowNow)) continue;
+            // A shift that records no working day records no day restriction, so it applies
+            // every day — the same rule the employment resolver, the schedule authority and
+            // the presence authority already use.
+            const _shiftDaysNow = Array.isArray(shiftDays) ? shiftDays : [];
+            if (_shiftDaysNow.length > 0 && !_shiftDaysNow.includes(dowNow)) continue;
             const sMin = toMin(shiftStart);
             const eMin = toMin(shiftEnd);
             if (sMin === null || eMin === null) continue;
@@ -1990,12 +1996,13 @@ Deno.serve(async (req) => {
             let preShiftMinutes = null; // minutes until shift start
             
             // Check primary work shift
-            if (Array.isArray(char.work_days) && char.work_days.length > 0 &&
-                char.work_start_time && char.occupation_location_id) {
+            if (char.work_start_time && char.occupation_location_id) {
+              // A shift that records no working day records no day restriction.
+              const _wd4 = Array.isArray(char.work_days) ? char.work_days : [];
               const hasCallout4 = char.work_exception_status === 'called_out' && char.work_exception_date === todayET4;
               if (!hasCallout4) {
                 // Check today's shift
-                if (char.work_days.includes(dowNow4)) {
+                if (_wd4.length === 0 || _wd4.includes(dowNow4)) {
                   const shiftStartMin = toMin(char.work_start_time);
                   if (shiftStartMin !== null && shiftStartMin > nowMin4) {
                     const minsToShift = shiftStartMin - nowMin4;
@@ -2005,7 +2012,7 @@ Deno.serve(async (req) => {
                 // Check tomorrow's shift (for late-night characters)
                 if (preShiftMinutes === null) {
                   const tomorrowDow = (dowNow4 + 1) % 7;
-                  if (char.work_days.includes(tomorrowDow)) {
+                  if (_wd4.length === 0 || _wd4.includes(tomorrowDow)) {
                     const shiftStartMin = toMin(char.work_start_time);
                     if (shiftStartMin !== null) {
                       const minsToTomorrowShift = (24 * 60 - nowMin4) + shiftStartMin;

@@ -2186,7 +2186,7 @@ async function emitObligatedTransitionNarrative(base44, character, committed_res
     narrativeText = `${charName} has returned home from being hospitalized.`;
   }
 
-  if (!narrativeText) return;
+  if (!narrativeText) return false;
 
   // Find or create the character's direct conversation
   let convoId = null;
@@ -2211,7 +2211,7 @@ async function emitObligatedTransitionNarrative(base44, character, committed_res
         owner_email: ownerEmail,
       });
       convoId = newConvo.id;
-    } catch (_) { return; }
+    } catch (_) { return false; }
   }
 
   // Save the narrative as a system message
@@ -2228,6 +2228,7 @@ async function emitObligatedTransitionNarrative(base44, character, committed_res
     is_narrative: true,
     channel: 'scene',
   });
+  return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2448,10 +2449,22 @@ Deno.serve(async (req) => {
     // state transition (oldStatus != newStatus). Repeated evaluations of an
     // already-committed state return 'no_change' and never reach this code.
     if (character.character_type === 'active_created_character' && committed_result) {
+      let obligatedNarrated = false;
       try {
-        await emitObligatedTransitionNarrative(base44, character, committed_result, effectiveOwnerEmail, etTime);
+        obligatedNarrated = (await emitObligatedTransitionNarrative(base44, character, committed_result, effectiveOwnerEmail, etTime)) === true;
       } catch (narrErr) {
         console.warn(`[enforceCharacterLocationPresence] Narrative emission failed (non-blocking): ${narrErr.message}`);
+      }
+      // ── LOCATION-TRANSITION NARRATIVE, TRIGGERED BY THE COMMIT ITSELF ─────────
+      // The committed move requests the existing location-change narrative directly rather
+      // than waiting for a sweep to discover it. `narrative_trigger` is named as well
+      // because a mediated invoke reserves `trigger`. Never waited on — the commit and the
+      // character's own awareness must not be held up. Only a real location change reaches
+      // here, so an unchanged location never duplicates a narrative.
+      if (!obligatedNarrated && character.resolved_current_location_id && committed_result.resolved_current_location_id && character.resolved_current_location_id !== committed_result.resolved_current_location_id) {
+        const locNarrative = base44.asServiceRole.functions.invoke('generateAutomaticNarrative', { characterId: character_id, forceGenerate: true, trigger: 'location_change', narrative_trigger: 'location_change' })
+          .catch((e) => console.warn(`[enforceCharacterLocationPresence] Location narrative failed: ${e.message}`));
+        if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(locNarrative);
       }
     }
 
