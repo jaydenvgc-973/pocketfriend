@@ -1386,12 +1386,9 @@ export default function Scene() {
     ownerEmail: currentUser?.email, presenceWindows: presenceWindowsRef.current,
   });
 
-  // The four ways out of the scene, unchanged in behaviour.
-  const { handleLeaveWithCharacters, handleLeaveCharactersBehind, handleStayHere, openMediaGalleryFromPhone } = useSceneExitActions({
-    setShowLeaveModal, setShowPhone, broughtCharacters, travelOrigins, currentUser, location, locationMap,
-    observeMode, isSharedResidence, setUserAway, exitMemoryArgs: _exitMemoryArgs, writeJournal: _writeSceneJournal,
-    writeSceneExitMemories, releaseGovernmentAttendance, queryClient, navigate, exitDestinationRef,
-  });
+  // The four ways out of the scene are created below, once the government attendance
+  // release they use has been established by the venue system. Referring to it here
+  // crashed the page on every entry.
 
   // The scene acknowledges what the authoritative presence system actually commits for the
   // people in it — falling asleep, waking, leaving for work or school, departing — and
@@ -1647,6 +1644,13 @@ export default function Scene() {
       setObserveCastIds((prev) => (prev ? prev.filter((id) => !remoteIds.includes(id)) : prev));
       setRemoteParticipants([]);
     },
+  });
+
+  // The four ways out of the scene, unchanged in behaviour.
+  const { handleLeaveWithCharacters, handleLeaveCharactersBehind, handleStayHere, openMediaGalleryFromPhone } = useSceneExitActions({
+    setShowLeaveModal, setShowPhone, broughtCharacters, travelOrigins, currentUser, location, locationMap,
+    observeMode, isSharedResidence, setUserAway, exitMemoryArgs: _exitMemoryArgs, writeJournal: _writeSceneJournal,
+    writeSceneExitMemories, releaseGovernmentAttendance, queryClient, navigate, exitDestinationRef,
   });
 
   // The setup modal is the preparation stage for the event. Every selected participant is
