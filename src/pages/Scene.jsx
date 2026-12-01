@@ -21,6 +21,8 @@ import InviteToSceneModal from "@/components/scene/InviteToSceneModal";
 import WhosHereDropdown from "@/components/scene/WhosHereDropdown";
 import { writeSceneExitMemories } from "@/lib/sceneExitMemory";
 import { useSceneCompletion } from "@/hooks/useSceneCompletion";
+import { useSceneExitActions } from "@/hooks/useSceneExitActions";
+import { useScenePresenceAcknowledgment } from "@/hooks/useScenePresenceAcknowledgment";
 import ResidenceOptionsDropdown from "@/components/scene/ResidenceOptionsDropdown";
 import RealtorTourModal from "@/components/scene/RealtorTourModal";
 import MoveInPopup from "@/components/travel/MoveInPopup";
@@ -859,15 +861,8 @@ export default function Scene() {
     [broughtCharacters.map((c) => c.id).join(',')]
   );
   const observeDefaultIds = useMemo(() => {
-    // The cast of a watched scene is exactly who is in the chosen space. A workplace is
-    // its own space — its people on shift, never the building's residents. When the whole
-    // property or venue is the scene, everyone genuinely present is the cast: the count
-    // comes from actual presence, never from a fixed number.
-    // The cast is exactly the people in the space being watched: an apartment's own
-    // occupants, or the business's own people on shift. Never the rest of the building
-    // and never every resident of a multi-unit property — a multi-purpose property does
-    // not make everyone in it part of this moment. Those people stay offered in Who's
-    // Here and join only when the observer picks them.
+    // The cast is exactly the people in the chosen space — an apartment's own occupants, or
+    // the business's own people on shift. Everyone else stays offered in Who's Here.
     const base = observeSentIds.length > 0 ? observeSentIds : presentHereIds;
     const chosenBackground = observeCandidates.filter((c) => c.isNpc).map((c) => c.id);
     // The household's assigned caregiver is part of a watched residence: the children they
@@ -1377,91 +1372,24 @@ export default function Scene() {
     ownerEmail: currentUser?.email, presenceWindows: presenceWindowsRef.current,
   });
 
-  const handleLeaveWithCharacters = async () => {
-    setShowLeaveModal(false);
-    await Promise.all([
-      ...broughtCharacters.map((char) => {
-        // A companion goes back where they came from — the place they were before this
-        // trip — not necessarily home. Someone who was at work, at school or at a
-        // friend's place returns there; only a companion with no recorded origin goes home.
-        const originId = travelOrigins[char.id];
-        if (originId) {
-          return base44.functions.invoke('enforceCharacterLocationPresence', {
-            character_id: char.id, owner_email: currentUser?.email,
-            requested_presence_status: originId === char.current_home_location_id ? 'home' : 'visiting',
-            requested_location_id: originId,
-            requested_location_name: locationMap[originId]?.name || null,
-            requested_source_reason: 'returned_from_trip_with_user', requested_authority: 'SceneExit'
-          }).catch(() => {});
-        }
-        return base44.functions.invoke('enforceCharacterLocationPresence', {
-          character_id: char.id, owner_email: currentUser?.email,
-          requested_presence_status: 'home',
-          requested_source_reason: 'returned_home_with_user', requested_authority: 'SceneExit'
-        }).catch(() => {});
-      }),
-      writeSceneExitMemories(_exitMemoryArgs('left_together')).catch(() => {}),
-      _writeSceneJournal('left_together')
-    ]);
-    // A government proceeding or ceremony ends with the scene: the participants are
-    // released to their own schedules instead of staying anchored to the venue.
-    releaseGovernmentAttendance?.();
-    if (isSharedResidence) setUserAway().catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] }); navigate(exitDestinationRef.current || "/travel");
-  };
+  // The four ways out of the scene, unchanged in behaviour.
+  const { handleLeaveWithCharacters, handleLeaveCharactersBehind, handleStayHere, openMediaGalleryFromPhone } = useSceneExitActions({
+    setShowLeaveModal, setShowPhone, broughtCharacters, travelOrigins, currentUser, location, locationMap,
+    observeMode, isSharedResidence, setUserAway, exitMemoryArgs: _exitMemoryArgs, writeJournal: _writeSceneJournal,
+    writeSceneExitMemories, releaseGovernmentAttendance, queryClient, navigate, exitDestinationRef,
+  });
 
-  const handleLeaveCharactersBehind = async () => {
-    setShowLeaveModal(false);
-    await Promise.all([
-      ...broughtCharacters.map((char) =>
-        base44.functions.invoke('enforceCharacterLocationPresence', {
-          character_id: char.id, owner_email: currentUser?.email,
-          requested_presence_status: residencePresenceStatus(char),
-          requested_location_id: location.id, requested_location_name: location.name,
-          requested_source_reason: 'user_stay_decision', requested_authority: 'SceneExit',
-          requested_stay_lock: true, presence_stay_lock_reason: 'user_scene_stay',
-          presence_stay_lock_authority: 'SceneExit', presence_stay_lock_release_condition: 'scene_end',
-          presence_stay_lock_created_by: 'user'
-        }).catch(() => {})
-      ),
-      writeSceneExitMemories(_exitMemoryArgs('stayed_behind')).catch(() => {}),
-      _writeSceneJournal('stayed_behind')
-    ]);
-    releaseGovernmentAttendance?.();
-    if (isSharedResidence) setUserAway().catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] }); navigate(exitDestinationRef.current || "/travel");
-  };
+  // The scene acknowledges what the authoritative presence system actually commits for the
+  // people in it — falling asleep, waking, leaving for work or school, departing — and
+  // refreshes Who's Here, so an open scene never holds a version of reality that contradicts
+  // the rest of Pocketfriend. Read from the committed records; never a second authority.
+  useScenePresenceAcknowledgment({
+    locationId: location?.id, locationName: location?.name,
+    participants: sceneParticipants, setMessages, queryClient,
+  });
 
-  // Stay Here — the Scenes page closes, the world does not move. The scene is completed
-  // through the same journal/memory process, but nobody leaves the place: the user's
-  // authoritative presence and every character's location are left exactly as they are.
-  const handleStayHere = async () => {
-    setShowLeaveModal(false);
-    await Promise.all([
-      writeSceneExitMemories(_exitMemoryArgs('stayed_here')).catch(() => {}),
-      _writeSceneJournal('stayed_here')
-    ]);
-    queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
-    navigate(exitDestinationRef.current || "/travel");
-  };
-
-  // The phone's Media Gallery is a Scenes exit like any other: the same physical exit
-  // choices, the same journal and memories — only the page that opens afterwards is the
-  // Gallery. Watching a scene has nobody to ask about a physical exit, so the scene is
-  // completed and the Gallery opens.
-  const openMediaGalleryFromPhone = async () => {
-    setShowPhone(false);
-    exitDestinationRef.current = "/media-gallery";
-    if (!observeMode) { setShowLeaveModal(true); return; }
-    await Promise.all([
-      // The scene is completed before the page changes. A failed write is a failure of the
-      // write, never of the exit: the Gallery still opens.
-      writeSceneExitMemories(_exitMemoryArgs("stayed_here")).catch(() => {}),
-      _writeSceneJournal("stayed_here")
-    ]);
-    queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
-    navigate("/media-gallery");
-  };
+  // Staying here, leaving them behind, and the phone's Gallery are exit paths too — all in
+  // useSceneExitActions, with the same journal and memory writes as before.
 
   useEffect(() => { const el = bottomRef.current; if (!el) return; const container = el.parentElement; if (container) { const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight; if (distFromBottom < 150) el.scrollIntoView({ behavior: "smooth", block: "end" }); } }, [messages.length]);
 

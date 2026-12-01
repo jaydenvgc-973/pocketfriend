@@ -55,7 +55,8 @@ export function useScenePresenceAcknowledgment({
     if (!locationId || typeof base44.entities.Character?.subscribe !== "function") return;
 
     const unsubscribe = base44.entities.Character.subscribe((event) => {
-      const rec = event?.data;
+      // The subscription reports { id, type, data }; older clients hand over the record.
+      const rec = event?.data || event;
       if (!rec?.id || !castIdsRef.current.includes(rec.id)) return;
 
       const key = presenceKey(rec);
