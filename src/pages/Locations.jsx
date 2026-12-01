@@ -42,6 +42,7 @@ import SchoolStudentsModal from "@/components/location/SchoolStudentsModal";
 import OnSiteResidenceSection from "@/components/location/OnSiteResidenceSection";
 import ResidentSleepingZoneSelect from "@/components/location/ResidentSleepingZoneSelect";
 import ResidentialUnitsSections from "@/components/location/ResidentialUnitsSections";
+import StandaloneWorkerEmploymentFields from "@/components/location/StandaloneWorkerEmploymentFields";
 import LocationHousingCostFields from "@/components/location/LocationHousingCostFields";
 import { hasOnSiteResidence } from "@/lib/onsiteResidence";
 import { isRecoveryYard, isLockedRecoveryYardZone, lockedRecoveryYardZoneNames, withLockedRecoveryYardZones } from "@/lib/recoveryYardZones";
@@ -1459,6 +1460,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           payType={form.worker_pay_type}
           payRates={form.worker_pay_rates}
           onUpdate={update}
+          housingContext={form.resident_housing_context || {}}
           onToggleWorker={toggleWorkplaceWorker}
           getCharacterAvailability={(char) => getWorkerAvailabilityV2(char, allLocations, editingLocation?.id)}
           locationName={form.name}
@@ -1520,53 +1522,13 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-xs text-muted-foreground uppercase tracking-wider">Type</label>
-                        <select value={form.worker_pay_type[workerId] || 'hourly'} onChange={(e) => update("worker_pay_type", { ...form.worker_pay_type, [workerId]: e.target.value })} className="text-xs px-2 py-1.5 bg-input border border-border rounded text-foreground">
-                          <option value="hourly">Hourly</option>
-                          <option value="annual">Annual</option>
-                        </select>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-xs text-muted-foreground uppercase tracking-wider">Rate</label>
-                        <div className="flex items-center gap-1">
-                          <span className="text-xs">$</span>
-                          <Input type="number" value={form.worker_pay_rates[workerId] || 0} onChange={(e) => update("worker_pay_rates", { ...form.worker_pay_rates, [workerId]: parseFloat(e.target.value) || 0 })} className="h-8 text-xs flex-1" placeholder="15" />
-                        </div>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-xs text-muted-foreground uppercase tracking-wider">Position</label>
-                        <PositionInput category={form.category} value={form.worker_job_titles[workerId] || ''} onChange={(val) => update("worker_job_titles", { ...form.worker_job_titles, [workerId]: val })} />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-xs text-muted-foreground uppercase tracking-wider">Shift Start</label>
-                        <Input type="time" value={form.worker_shifts?.[workerId]?.start || '09:00'} onChange={(e) => update("worker_shifts", { ...form.worker_shifts, [workerId]: { ...form.worker_shifts?.[workerId], start: e.target.value } })} className="h-8 text-xs" />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-xs text-muted-foreground uppercase tracking-wider">Shift End</label>
-                        <Input type="time" value={form.worker_shifts?.[workerId]?.end || '17:00'} onChange={(e) => update("worker_shifts", { ...form.worker_shifts, [workerId]: { ...form.worker_shifts?.[workerId], end: e.target.value } })} className="h-8 text-xs" />
-                      </div>
-                    </div>
-                    <div className="pt-1 border-t border-border">
-                      <label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Work Days</label>
-                      <div className="flex gap-1 flex-wrap">
-                        {['Su','Mo','Tu','We','Th','Fr','Sa'].map((d, i) => {
-                          const shiftDays = form.worker_shifts?.[workerId]?.days || [1,2,3,4,5];
-                          const active = shiftDays.includes(i);
-                          return (
-                            <button key={i} type="button" onClick={() => {
-                              const cur = form.worker_shifts?.[workerId]?.days || [1,2,3,4,5];
-                              const newDays = active ? cur.filter(x => x !== i) : [...cur, i].sort();
-                              update("worker_shifts", { ...form.worker_shifts, [workerId]: { ...form.worker_shifts?.[workerId], days: newDays } });
-                            }}
-                              className={`w-7 h-7 rounded-full text-[10px] font-medium border transition-colors ${active ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border text-muted-foreground hover:border-primary/40'}`}>{d}</button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <StandaloneWorkerEmploymentFields
+                      form={form}
+                      update={update}
+                      workerId={workerId}
+                      zones={(form.zones || []).map(z => z.zone_name).filter(Boolean)}
+                      housingContext={form.resident_housing_context || {}}
+                    />
                   </div>
                 );
               })}

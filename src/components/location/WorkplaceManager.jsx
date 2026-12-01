@@ -10,6 +10,8 @@ import LocationHoursEditor from "@/components/location/LocationHoursEditor";
 import { Input } from "@/components/ui/input";
 import { ZONE_PRESETS } from "@/lib/locationFormConfig";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
+import WorkerWorkZoneSelect from "@/components/location/WorkerWorkZoneSelect";
+import { workZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
 
 /**
  * WorkplaceManager — the individual businesses inside ONE location.
@@ -73,6 +75,9 @@ export default function WorkplaceManager({
   allCharacters = [],
   nameById = {},
   shifts = {},
+  // The place's per-person assignment map. A working zone is saved here, keyed by the
+  // business the person is employed by, so two jobs keep independent working zones.
+  housingContext = {},
   jobTitles = {},
   payType = {},
   payRates = {},
@@ -550,6 +555,18 @@ export default function WorkplaceManager({
                                 </button>
                               </div>
 
+                              {/* Where this employee predominantly works, right beside
+                                  their name — this business's own rooms only. */}
+                              <div className="px-1.5 pb-1">
+                                <WorkerWorkZoneSelect
+                                  compact
+                                  zones={workplace.zone_names || []}
+                                  value={readZoneAssignment(housingContext, workZoneKey(characterId, workplace.workplace_id))}
+                                  onChange={(zoneName) => onUpdate?.("resident_housing_context",
+                                    writeZoneAssignment(housingContext, workZoneKey(characterId, workplace.workplace_id), zoneName))}
+                                />
+                              </div>
+
                               {isEditing && (
                                 <div className="px-1.5 pb-1.5 space-y-1.5 border-t border-border pt-1.5">
                                   <div className="grid grid-cols-3 gap-1.5">
@@ -606,6 +623,14 @@ export default function WorkplaceManager({
                                       />
                                     </div>
                                   </div>
+                                  {/* The same saved working zone, edited here in the
+                                      employment section. Both places share one value. */}
+                                  <WorkerWorkZoneSelect
+                                    zones={workplace.zone_names || []}
+                                    value={readZoneAssignment(housingContext, workZoneKey(characterId, workplace.workplace_id))}
+                                    onChange={(zoneName) => onUpdate?.("resident_housing_context",
+                                      writeZoneAssignment(housingContext, workZoneKey(characterId, workplace.workplace_id), zoneName))}
+                                  />
                                   <div>
                                     <label className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1 block">Work Days</label>
                                     <div className="flex gap-1 flex-wrap">

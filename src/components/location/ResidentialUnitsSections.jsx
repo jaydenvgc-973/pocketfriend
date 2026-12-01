@@ -5,6 +5,7 @@ import UnhousedLivingSpacesSection from "@/components/location/UnhousedLivingSpa
 import { isUnhousedLivingSpace, hasHousedVenueType, isUnhousedResidenceUnit } from "@/lib/unhousedLivingSpace";
 import { lockedRecoveryYardZoneNames } from "@/lib/recoveryYardZones";
 import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
+import { sleepZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
 
 /**
  * ResidentialUnitsSections — the living arrangements inside one property.
@@ -41,6 +42,14 @@ export default function ResidentialUnitsSections({
   worldCity = "",
 }) {
   const [apartmentsExpanded, setApartmentsExpanded] = useState(false);
+
+  // Where a resident usually sleeps, saved once per person on this place. Every editor
+  // that shows it reads and writes this same assignment.
+  const sleepZoneFor = (characterId) => readZoneAssignment(form.resident_housing_context, sleepZoneKey(characterId));
+  const changeSleepZone = (characterId, zoneName) => setForm((p) => ({
+    ...p,
+    resident_housing_context: writeZoneAssignment(p.resident_housing_context, sleepZoneKey(characterId), zoneName),
+  }));
 
   // A Generic parent shows the living arrangements its selected child categories allow.
   // A record with no recorded categories keeps every section it already had.
@@ -172,6 +181,8 @@ export default function ResidentialUnitsSections({
               onChange={setHousedUnits}
               isWorld={isWorld}
               worldCity={worldCity}
+              sleepZoneFor={sleepZoneFor}
+              onChangeSleepZone={changeSleepZone}
               {...labels}
             />
           )}
@@ -197,6 +208,8 @@ export default function ResidentialUnitsSections({
           locationName={form.name}
           locationDescription={form.description}
           onChange={setUnhousedUnits}
+          sleepZoneFor={sleepZoneFor}
+          onChangeSleepZone={changeSleepZone}
         />
       )}
     </>

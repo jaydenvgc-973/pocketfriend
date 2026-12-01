@@ -35,6 +35,9 @@ export default function UnhousedLivingSpacesSection({
   // Inside a World each living space is in its own city; a regular property has one City.
   isWorld = false,
   worldCity = "",
+  // The same sleeping-zone assignment the residents list uses — one saved value.
+  sleepZoneFor = () => "",
+  onChangeSleepZone = null,
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -82,6 +85,8 @@ export default function UnhousedLivingSpacesSection({
           locationName={locationName}
           locationDescription={locationDescription}
           onChange={onChange}
+          sleepZoneFor={sleepZoneFor}
+          onChangeSleepZone={onChangeSleepZone}
           sectionLabel="Unhoused Living Spaces"
           unitSingular="living space"
           occupantNoun="occupant"

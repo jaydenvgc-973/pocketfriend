@@ -4,7 +4,9 @@ import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import ResidenceSpacesEditor from "@/components/location/ResidenceSpacesEditor";
 import SpaceDescriptionField from "@/components/location/SpaceDescriptionField";
+import ResidentSleepingZoneSelect from "@/components/location/ResidentSleepingZoneSelect";
 import { roomDescription, spaceImageUrls, spaceZoneImageUrls, withRoomDescription } from "@/lib/spaceDescription";
+import { zoneNamesOf } from "@/lib/zoneAssignments";
 
 const UNKNOWN_NAME = "Unknown resident";
 
@@ -64,6 +66,10 @@ export default function ApartmentManager({
   // the whole place, so no per-residence city is offered there.
   isWorld = false,
   worldCity = "",
+  // Where each occupant of THIS residence usually sleeps, and the handler that saves it.
+  // The same saved assignment the residents list shows — never a second copy.
+  sleepZoneFor = () => "",
+  onChangeSleepZone = null,
 }) {
   const [newUnitName, setNewUnitName] = useState("");
   const [editingUnitId, setEditingUnitId] = useState(null);
@@ -398,7 +404,8 @@ export default function ApartmentManager({
                     {occupants.map(charId => {
                       const char = resolveChar(charId);
                       return (
-                        <div key={charId} className="flex items-center gap-2 py-0.5 group">
+                        <div key={charId} className="py-0.5 space-y-1">
+                        <div className="flex items-center gap-2 group">
                           {char ? <CharacterAvatar character={char} size="sm" /> : (
                             <div className="w-5 h-5 rounded-full bg-secondary flex items-center justify-center text-[8px] font-bold text-muted-foreground flex-shrink-0">
                               ?
@@ -428,6 +435,15 @@ export default function ApartmentManager({
                           >
                             <X className="w-3 h-3" />
                           </button>
+                        </div>
+                        {/* Where this resident usually sleeps INSIDE this residence — the
+                            residence's own rooms only, never the property's other spaces.
+                            Saved to the same assignment the residents list reads. */}
+                        <ResidentSleepingZoneSelect
+                          zones={zoneNamesOf(unit).map(name => ({ zone_name: name }))}
+                          value={sleepZoneFor(charId)}
+                          onChange={(zoneName) => onChangeSleepZone?.(charId, zoneName)}
+                        />
                         </div>
                       );
                     })}

@@ -7,6 +7,7 @@
 // downstream records only after a successfully committed result, built from that result.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { resolveAssignedSleepZone, resolveAssignedWorkZone } from './zoneAssignments.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION.
 // A summons commits presence ahead of every travel, custody, care, institutional-home and
 // schedule gate. Only the resolved presence is written: custody, housing, sentence and
@@ -844,7 +845,8 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       resolved_presence_status: requestedStatus,
       resolved_source_reason: requested.requested_source_reason || 'sleep_state',
       resolved_last_updated_at: new Date().toISOString(),
-      resolved_zone: (sleepHomeLoc?.usual_sleeping_zone || {})[character.id] || (Array.isArray(sleepHomeLoc?.residential_units) ? sleepHomeLoc.residential_units.map((u) => (u.usual_sleeping_zone || {})[character.id]).find(Boolean) : null) || null,
+      // Their own sleeping-zone assignment at this residence, as saved in the Places editor.
+      resolved_zone: resolveAssignedSleepZone(sleepHomeLoc, character),
       presence_stay_lock: true,
       presence_stay_lock_reason: (character.presence_stay_lock === true && String(character.presence_stay_lock_reason || '').startsWith('overnight_stay') && character.presence_stay_lock_location_id === sleepHomeId) ? character.presence_stay_lock_reason : (requestedStatus === 'sleeping' ? 'sleep_state' : 'nap_state'),
       presence_stay_lock_authority: requested.requested_authority || 'enforceCharacterLocationPresence',
@@ -1185,6 +1187,8 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       resolved_presence_status: 'at_work',
       resolved_source_reason: requested.requested_source_reason || 'work_schedule',
       resolved_last_updated_at: new Date().toISOString(),
+      // Their predominant working zone at THIS employer, as saved in the Places editor.
+      resolved_zone: resolveAssignedWorkZone(workLoc, character, _requestedEmployerWorkplace),
       presence_stay_lock: true,
       presence_stay_lock_reason: 'work_shift',
       presence_stay_lock_authority: 'enforceCharacterWorkSchedule',
