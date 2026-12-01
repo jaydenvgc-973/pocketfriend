@@ -283,10 +283,14 @@ const getOccupationSocialContext = (character) => {
 const INTERNAL_CHANNEL_TYPES = new Set(['direct', 'phone', 'world_phone', 'scene', 'group', 'npc']);
 const isInternalValue = (v) =>
   !v ||
+  typeof v !== 'string' ||
   INTERNAL_CHANNEL_TYPES.has(v.toLowerCase()) ||
-  v.startsWith('world_phone::') ||
+  v.includes('::') ||                 // any internal reference key (story_event::, world_phone::, …)
+  v.startsWith('world_phone_') ||
   v.startsWith('npc_chat__') ||
   v.startsWith('bilateral_') ||
+  v.startsWith('story_event') ||
+  v.startsWith('media_gallery') ||
   /^[a-f0-9]{20,}/.test(v) || // raw MongoDB-style ID
   /^[a-f0-9-]{36}$/.test(v);  // UUID
 
@@ -378,7 +382,7 @@ const TIcon = ({ type }) => { const I = ICON_MAP[type] || Activity; return <I cl
 // Key: characterId → dashboard data object.
 // VERSION stamp: bump this whenever the data shape or classification logic changes so
 // stale pre-fix cached entries are automatically discarded on next load.
-const DASHBOARD_CACHE_VERSION = 19; // added timelineSourcesComplete flag
+const DASHBOARD_CACHE_VERSION = 20; // story event titles + real participant names (no internal identifiers)
 const dashboardCache = {};
 const dashboardCacheVersion = {};
 
@@ -525,7 +529,13 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
       ownerEmail
         ? base44.entities.EventParticipation.filter({ character_id: charId, owner_email: ownerEmail }, "-participation_date", 30).catch(() => [])
         : Promise.resolve([]),
-    ]).then(([msgsR, txR, narrR, charNarrR, convosR, locsR, lifeEventsR, rcvMsgsR, locHistR, allCharsR, eventPartR]) => {
+      // Story Events — resolves a story_event::<id> conversation to its established event name
+      base44.entities.StoryEvent.filter({}, "-created_date", 60).catch(() => []),
+      // Owner settings — the account holder's established Pocketfriend name
+      ownerEmail
+        ? base44.entities.UserSettings.filter({ owner_email: ownerEmail }).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(async ([msgsR, txR, narrR, charNarrR, convosR, locsR, lifeEventsR, rcvMsgsR, locHistR, allCharsR, eventPartR, storyEventsR, userSettingsR]) => {
       const msgs       = msgsR.status       === "fulfilled" ? (msgsR.value       || []) : [];
       const txns       = txR.status         === "fulfilled" ? (txR.value         || []) : [];
       const narrs      = narrR.status       === "fulfilled" ? (narrR.value       || []) : [];
@@ -541,6 +551,27 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
       const allChars   = allCharsR.status   === "fulfilled" ? (allCharsR.value   || []) : [];
       // Event participation — community events the character attended
       const eventParts = eventPartR?.status === "fulfilled" ? (eventPartR.value  || []) : [];
+      // Story Events — id → established event title. Internal story_event::<id> references
+      // are never displayed; only the event's own name is.
+      const storyEvents = storyEventsR?.status === "fulfilled" ? (storyEventsR.value || []) : [];
+      const storyEventTitleById = {};
+      storyEvents.forEach(e => { if (e?.id && e.title) storyEventTitleById[e.id] = e.title; });
+      // Older Story Events fall outside the recent window — resolve the exact ones these
+      // conversations reference so every entry shows its own event name.
+      const missingStoryIds = convos
+        .map(c => (typeof c.title === 'string' && c.title.startsWith('story_event::'))
+          ? c.title.slice('story_event::'.length).split('::')[0]
+          : null)
+        .filter(id => id && !storyEventTitleById[id]);
+      if (missingStoryIds.length > 0) {
+        try {
+          const found = await base44.entities.StoryEvent.filter({ id: { $in: [...new Set(missingStoryIds)] } });
+          (found || []).forEach(e => { if (e?.id && e.title) storyEventTitleById[e.id] = e.title; });
+        } catch { /* an unresolved reference stays generic — never its identifier */ }
+      }
+      // The account holder's established world name — used when the other participant is the user.
+      const userSettings = (userSettingsR?.status === "fulfilled" ? (userSettingsR.value || []) : [])[0] || null;
+      const userWorldName = (userSettings?.fictional_world_name || '').trim() || null;
       // Recent Activity timeline completeness — true ONLY if every timeline-authoritative
       // source query fulfilled. A silent 429 on any of these must NOT render as "no activity"
       // (the empty-placeholder bug) nor as a partial timeline. locHistR is optional-gated.
@@ -620,18 +651,28 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
 
       const isInternalTitle = (t) =>
         !t ||
+        typeof t !== 'string' ||
+        t.includes("::") ||
         t.startsWith("npc_chat__") ||
         t.startsWith("bilateral_") ||
         t.startsWith("world_phone_") ||
-        t.startsWith("world_phone::") ||
+        t.startsWith("story_event") ||
         /^[a-f0-9-]{36}/.test(t);
 
       // convoId → { name, isGroup, isWorldPhone, beatType }
       const convoMeta = {};
       convos.forEach(c => {
+        // A Story Event conversation is titled story_event::<id>. Keep the id internal and
+        // carry the event's own established name instead.
+        const rawTitle = typeof c.title === 'string' ? c.title : '';
+        const storyEventId = rawTitle.startsWith('story_event::')
+          ? rawTitle.slice('story_event::'.length).split('::')[0]
+          : null;
+        const storyEventTitle = storyEventId ? (storyEventTitleById[storyEventId] || null) : null;
+
         const isGroup = c.type === "group";
         const isWP    = c.channel === "world_phone";
-        if (isGroup) { convoMeta[c.id] = { name: null, isGroup: true, isWorldPhone: false }; return; }
+        if (isGroup) { convoMeta[c.id] = { name: null, isGroup: true, isWorldPhone: false, storyEventId, storyEventTitle }; return; }
 
         // Resolve participant name — never expose raw IDs, channel types, or viewed character's own name
         let name = isInternalTitle(c.title) ? null : c.title;
@@ -641,7 +682,7 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
           name = resolveOtherParticipantName(c, charId, viewedCharName, relNameById);
         }
 
-        convoMeta[c.id] = { name, isGroup: false, isWorldPhone: isWP };
+        convoMeta[c.id] = { name, isGroup: false, isWorldPhone: isWP, storyEventId, storyEventTitle };
       });
 
       // Enrich convoMeta from ALL messages (both sides of the conversation)
@@ -1145,6 +1186,15 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
           }
         }
 
+        // A Story Event is not a conversation: show the event's own established name.
+        // An unresolved reference stays generic — the internal identifier is never shown.
+        const storyEventTitle = meta.storyEventId ? (meta.storyEventTitle || "Story Event") : null;
+
+        // The other participant may be the account holder — show their established world name.
+        if (!resolvedName && userWorldName && (m.sender_type === 'user' || m.typed_by_user === true)) {
+          resolvedName = userWorldName;
+        }
+
         // Full diagnostic log for every entry — always log so failures are visible
         console.log(
           `[CharacterDashboard] RESOLVE | viewed_character_id=${charId} viewed_name="${viewedCharName}"` +
@@ -1172,10 +1222,10 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
 
         timelineEntries.push({
           time: m.timestamp || m.created_date,
-          icon: meta.isWorldPhone || meta.isAutonomousBeat ? "phone" : "message",
-          text: buildMsgText(m._resolvedEmotion || m.emotional_state, resolvedName, meta.isGroup, meta.isWorldPhone, beatType),
+          icon: storyEventTitle ? "heart" : (meta.isWorldPhone || meta.isAutonomousBeat ? "phone" : "message"),
+          text: storyEventTitle || buildMsgText(m._resolvedEmotion || m.emotional_state, resolvedName, meta.isGroup, meta.isWorldPhone, beatType),
           emotion: m._resolvedEmotion || m.emotional_state,
-          _unresolved: !resolvedName, // internal flag — never shown in UI
+          _unresolved: !resolvedName && !storyEventTitle, // internal flag — never shown in UI
         });
       });
 
@@ -1478,7 +1528,7 @@ export default function CharacterDashboard({ character, allCharacters = [] }) {
                     <div key={i} className={`flex items-start gap-2.5 px-4 py-2.5 border-l-2 ${entryAccent(entry.emotion)}`}>
                       <div className="mt-0.5 flex-shrink-0 text-muted-foreground"><TIcon type={entry.icon} /></div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs text-foreground leading-snug">{entry.text}</p>
+                        <p className="text-xs text-foreground leading-snug break-words">{entry.text}</p>
                         {entry.sub && <p className="text-[10px] text-muted-foreground mt-0.5">{entry.sub}</p>}
                       </div>
                       <div className="flex-shrink-0 text-right ml-1">

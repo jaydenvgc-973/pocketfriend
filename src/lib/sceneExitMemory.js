@@ -104,6 +104,10 @@ export async function writeSceneExitMemories({
   }
 
   const now = new Date().toISOString();
+  // The scene's own last recorded moment is when these experiences happened. Leaving the
+  // page later must never become the time the experience occurred.
+  const lastMoment = [...(messages || [])].reverse().find((m) => m?.timestamp || m?.created_date);
+  const occurredAt = lastMoment ? (lastMoment.timestamp || lastMoment.created_date) : now;
 
   // What happened, as established events. Continuity needs the scene's completed events,
   // never a transcript of who said what — dialogue excerpts do not belong in memory.
@@ -158,7 +162,7 @@ export async function writeSceneExitMemories({
         title: userPresent ? `Scene at ${location.name} with ${userDisplayName || "the user"}` : `Scene at ${location.name}`,
         description,
         emotional_impact: "shared experience",
-        timestamp: now,
+        timestamp: occurredAt,
         source_context: "scene_exit",
         owner_email: ownerEmail,
       });

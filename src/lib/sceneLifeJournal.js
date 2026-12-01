@@ -65,13 +65,17 @@ export async function writeSceneLifeEvents({
   (messages || []).forEach((m, index) => {
     const text = String(m?.content || "").trim();
     if (!text) return;
+    // Each moment keeps the time it actually happened. Leaving the scene later never
+    // becomes the time of an earlier experience.
+    const ts = m?.timestamp || m?.created_date || null;
     // A strip activity is a scene event, not something anyone said — it belongs in the
     // journal the same way an established narrative moment does.
-    if (m.sender === "narrative" || m.sender === "activity") timeline.push({ index, kind: "event", text });
+    if (m.sender === "narrative" || m.sender === "activity") timeline.push({ index, kind: "event", text, ts });
     else if (m.sender === "user" || m.sender === "character") {
       timeline.push({
         index,
         kind: "talk",
+        ts,
         text: `${m.sender === "user" ? (userDisplayName || "the user") : (m.senderName || "Someone")}: ${text}`,
       });
     }
@@ -84,7 +88,10 @@ export async function writeSceneLifeEvents({
     const from = Number.isInteger(window?.from) ? window.from : 0;
     const to = Number.isInteger(window?.to) ? window.to : (messages || []).length;
     const mine = timeline.filter((t) => t.index >= from && t.index < to);
-    return { char, mine, sig: mine.map((t) => t.index).join(",") };
+    // The memory is dated by the last moment this person was actually there for — the
+    // scene's own occurrence time, not the time the user left the page.
+    const timed = mine.filter((t) => t.ts);
+    return { char, mine, sig: mine.map((t) => t.index).join(","), occurredAt: timed.length ? timed[timed.length - 1].ts : null };
   });
   // Only people with something of their own to remember are written for. An empty window
   // is not a memory, and nothing is invented to fill it.
@@ -178,7 +185,7 @@ Return JSON only, nothing before or after it, exactly this shape:
   const now = new Date().toISOString();
   const hasTalk = timeline.some((t) => t.kind === "talk");
 
-  const writes = writing.map(({ char }) => {
+  const writes = writing.map(({ char, occurredAt }) => {
     const others = cast.filter((c) => c.id !== char.id).map((c) => c.name);
     const remembered = entries.find((e) =>
       e?.character_id === char.id
@@ -204,7 +211,8 @@ Return JSON only, nothing before or after it, exactly this shape:
       evidence_source: "conversation_derived",
       context_tags: ["scene", location.name, ...others],
       systems_updated: ["memory"],
-      timestamp: now,
+      // Occurrence time, never the scene-exit time.
+      timestamp: occurredAt || now,
     }).then((created) => {
       queryClientInstance.invalidateQueries({ queryKey: ["lifeEvents", char.id] });
       return created;
