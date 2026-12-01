@@ -411,8 +411,12 @@ export default function Scene() {
         })
         .map((e) => e.id);
     }
-    return present.map((e) => e.id);
-  }, [location?.id, activeUnitId, activeWorkspace?.workplace_id, unitPresentOccupantIds.join(','), privateSpaceOccupantIds, unifiedPresenceEntities, currentUser?.id, characters.length, regularNpcIds]);
+    // In a residence, someone working or at school inside this same property is at that
+    // workplace or school, not here — they are not offered as someone present in the home.
+    return present
+      .filter((e) => !(isResidentialSpace && (e.resolved_presence_status === "at_work" || e.resolved_presence_status === "at_school")))
+      .map((e) => e.id);
+  }, [location?.id, activeUnitId, activeWorkspace?.workplace_id, isResidentialSpace, unitPresentOccupantIds.join(','), privateSpaceOccupantIds, unifiedPresenceEntities, currentUser?.id, characters.length, regularNpcIds]);
 
   // Presence decides who is AVAILABLE and initially selected; the selection itself decides
   // who actually participates. Entering a location or one of its units preselects the
@@ -606,7 +610,12 @@ export default function Scene() {
   const baseSceneParticipants = (() => {
     if (!location) return [];
     const participants = []; const seenIds = new Set();
-    const presentEntities = getPresenceAtLocation(location, unifiedPresenceEntities);
+    const presentEntities = getPresenceAtLocation(location, unifiedPresenceEntities)
+      // Working or at school is never presence in a residence. A resident who is at a
+      // business inside this same property is at that business, not in this home, even
+      // though both share one parent location. Same rule Who's Here uses below, read
+      // from the same authoritative record.
+      .filter((e) => !(isResidentialSpace && (e.resolved_presence_status === "at_work" || e.resolved_presence_status === "at_school")));
     // The user's presence as the world resolves it — the same person as userParticipant.
     const ownUserPresence = presentEntities.find((e) => isUserPresenceEntity(e, currentUser?.id)) || null;
     for (const entity of presentEntities) {
@@ -659,7 +668,12 @@ export default function Scene() {
   const [outfitVersion, setOutfitVersion] = useState(0);
   const [sceneParticipants, setSceneParticipants] = useState(() => baseSceneParticipants.map((p) => ({ ...p, resolvedOutfit: null })));
   const [participantsReady, setParticipantsReady] = useState(false);
-  const participantIdsKey = baseSceneParticipants.map((p) => p.id).sort().join(',');
+  // A person's presence changes without their ID changing — waking, falling asleep,
+  // starting work. The scene's participants are rebuilt from the new record whenever that
+  // happens, so an open scene never keeps the version captured when they were first listed.
+  const participantIdsKey = baseSceneParticipants
+    .map((p) => `${p.id}:${p.resolved_presence_status || ""}:${p.resolved_current_location_id || ""}`)
+    .sort().join(',');
 
   useEffect(() => {
     // Nobody here is a valid, resolved scene — not a pending one. Watching an empty

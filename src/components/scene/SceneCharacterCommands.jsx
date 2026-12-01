@@ -156,13 +156,15 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
       }
       const presence = person.resolved_presence_status;
       const here = person.resolved_current_location_id;
-      // Already working — their workday was started by the employment system or by Start.
-      if (presence === "at_work") {
+      const now = easternNow();
+      const atJob = jobs.find((job) => job.location_id === here) || null;
+      // Genuinely working means BOTH things: the record says working AND the person is
+      // physically at one of their own workplaces. A record that says at_work while they
+      // are still at home is not attendance and is never shown as Working.
+      if (presence === "at_work" && atJob) {
         status[person.id] = { label: "Working", tone: "green" };
         continue;
       }
-      const now = easternNow();
-      const atJob = jobs.find((job) => job.location_id === here) || null;
       const activeJob = jobs.find((job) => isAssignmentActiveNow(job, now)) || null;
       // At a workplace whose own shift is running but not begun — they can start here,
       // without being sent away and made to travel back.
@@ -250,8 +252,14 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
         } else if (type === "work") {
           const workplace = resolveCommandWorkplace(person, locationMap);
           if (!workplace) { lines.push(`${person.name} has no assigned employment.`); continue; }
-          // Already on shift — nothing is restarted and they are not sent anywhere again.
-          if (person.resolved_presence_status === "at_work") { lines.push(`${person.name} is already working.`); continue; }
+          // Already working AT that workplace — nothing is restarted and they are not sent
+          // anywhere again. A record that says working while the person is physically
+          // elsewhere is not attendance, so it never blocks this request.
+          const alreadyThere = person.resolved_current_location_id === workplace.id;
+          if (person.resolved_presence_status === "at_work" && alreadyThere) {
+            lines.push(`${person.name} is already working at ${workplace.name}.`);
+            continue;
+          }
           const res = await base44.functions.invoke("enforceCharacterLocationPresence", {
             character_id: person.id,
             owner_email: currentUser?.email,
@@ -262,7 +270,9 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
           });
           const data = res?.data || {};
           lines.push(ACCEPTED.includes(data.disposition)
-            ? `${person.name} heads to work.`
+            ? (alreadyThere
+              ? `${person.name} starts work at ${workplace.name}${workplace.job_title ? ` as ${workplace.job_title}` : ""}.`
+              : `${person.name} heads to work at ${workplace.name}.`)
             : `${person.name} cannot go to work right now${data.reason ? ` (${String(data.reason).replace(/_/g, " ")})` : ""}.`);
         }
       } catch (err) {

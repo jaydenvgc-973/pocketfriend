@@ -1155,6 +1155,12 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       return requested.requested_authority !== 'enforceCharacterWorkSchedule'
         && requested.requested_authority !== 'autonomousCharacterMovement';
     };
+    // Employment decides WHERE someone works. A named workplace that is not one of this
+    // character's own established assignments is never accepted, so working status can
+    // never be committed at a place the character does not work.
+    if (requestedLocId && _jobLocIds.length > 0 && !_jobLocIds.includes(requestedLocId)) {
+      return { disposition: 'rejected', canonicalFields: {}, reason: 'requested_location_is_not_assigned_workplace' };
+    }
     // The workplace the caller named, or — when none is named — the assignment that is
     // running right now, so a secondary job is never ignored.
     const workLocId = requestedLocId || _jobLocIds.find((id) => _scheduledAt(id)) || character.occupation_location_id;
