@@ -2,7 +2,7 @@
   "name": "Work Schedule Enforcement",
   "description": "Execution-only Workflow. Triggered by authoritative employment configuration changes (work_start_time, work_end_time, work_days, occupation_location_id, additional_occupation_locations, work_details). First cycle: invoke (no expected_occurrence_time) \u2192 receive next_execution_time A \u2192 wait until A \u2192 invoke(expected_occurrence_time=A) \u2192 enforce boundary \u2192 receive next_execution_time B. The backend (enforceCharacterWorkSchedule) remains authoritative for multi-job resolution, shift resolution, rabbit-hole canonical presence, and stale-occurrence validation. Invocations pass event.entity_id so the backend resolves the character via base44.asServiceRole (trusted workflow execution context). If next_execution_time is null/empty or reason is stale_occurrence_superseded, the run ends without committing a stale transition. Indefinite continuation beyond the first cycle requires a mechanism not yet authorized \u2014 see implementation notes.",
   "trigger": {
-    "condition": "${ ((.trigger.changed_fields | index(\"work_start_time\") != null) or (.trigger.changed_fields | index(\"work_end_time\") != null) or (.trigger.changed_fields | index(\"work_days\") != null) or (.trigger.changed_fields | index(\"occupation_location_id\") != null) or (.trigger.changed_fields | index(\"additional_occupation_locations\") != null) or (.trigger.changed_fields | index(\"work_details\") != null) or (.trigger.changed_fields | index(\"presence_stay_lock_set_at\") != null)) }",
+    "condition": "${ ((.trigger.changed_fields | index(\"work_start_time\") != null) or (.trigger.changed_fields | index(\"work_end_time\") != null) or (.trigger.changed_fields | index(\"work_days\") != null) or (.trigger.changed_fields | index(\"occupation_location_id\") != null) or (.trigger.changed_fields | index(\"additional_occupation_locations\") != null) or (.trigger.changed_fields | index(\"work_details\") != null) or (.trigger.changed_fields | index(\"resolved_presence_status\") != null)) }",
     "config": {
       "trigger_type": "entity",
       "events": [
@@ -27,7 +27,8 @@
             "args": {
               "event": {
                 "entity_id": "${ .trigger.entity_id }"
-              }
+              },
+              "system_mode": true
             }
           },
           "then": "check_1",
@@ -87,6 +88,7 @@
               "event": {
                 "entity_id": "${ .trigger.entity_id }"
               },
+              "system_mode": true,
               "expected_occurrence_time": "${ .invoke_1.next_execution_time }"
             }
           },
