@@ -11,6 +11,8 @@
  *   - Hard fail only if required data is truly missing after all checks.
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { ZONE_ALIAS_MAP, ZONE_KEYWORD_MAP } from './zoneMaps.ts';
+import { selectCameraPosition, getTimeLighting } from './cameraLighting.ts';
 import {
   buildAppearanceLockText,
   buildHairstyleFidelityText,
@@ -115,61 +117,7 @@ function buildOutfitText(outfit) {
 // ── ZONE RESOLUTION ──────────────────────────────────────────────────────────
 
 // ── NAMED ZONE ALIAS MAP ──────────────────────────────────────────────────────
-// Authority: aliases only resolve zones INSIDE the current location.
-// Aliases are full multi-word identifiers — never generic single-word tokens.
-// Order: most-specific alias first so "employee lounge" matches before "lounge" alone.
-const ZONE_ALIAS_MAP = [
-  { aliases: ['vip section', 'vip lounge', 'vip area', 'bottle service area', 'private lounge', 'vip room'], zone: 'vip section' },
-  { aliases: ['employee lounge', 'staff lounge', 'break room', 'employee break room', 'staff break room', 'breakroom'], zone: 'employee lounge' },
-  { aliases: ['den', 'family room', 'sitting room', 'tv room', 'media room'], zone: 'den' },
-  // nursery/kids bedroom — zone may be named either way; both aliases and canonical labels cover both names
-  { aliases: ['nursery', 'kids bedroom', 'kid bedroom', 'kids room', 'child room', "children's room", 'baby room', "baby's room", 'toddler room'], zone: 'nursery' },
-  { aliases: ['nursery', 'baby room', "baby's room", 'toddler room', 'child room', "children's room"], zone: 'kids bedroom' },
-  { aliases: ['event hall', 'banquet hall', 'function hall', 'event space', 'ballroom', 'reception hall', 'great hall', 'event room', 'banquet room'], zone: 'event hall' },
-  { aliases: ['man cave', 'game room', 'recreation room', 'rec room', 'game den', 'gaming room', 'hangout room'], zone: 'man cave' },
-  { aliases: ['balcony', 'terrace', 'outdoor balcony', 'private terrace', 'rooftop terrace', 'patio terrace'], zone: 'balcony' },
-  { aliases: ['master bedroom', 'primary bedroom', 'main bedroom', "owner's bedroom", 'master suite'], zone: 'master bedroom' },
-  { aliases: ['guest bedroom', 'guest room', 'spare bedroom', 'spare room', 'visitor room', 'second bedroom'], zone: 'guest bedroom' },
-  { aliases: ['home office', 'office', 'study', 'workspace', 'work room'], zone: 'office' },
-  { aliases: ['living room', 'main room', 'front room'], zone: 'living room' },
-  { aliases: ['dining room', 'dining area', 'eating area', 'dinner room'], zone: 'dining room' },
-  { aliases: ['kitchen', 'cooking area'], zone: 'kitchen' },
-  { aliases: ['backyard', 'back yard', 'patio', 'deck', 'yard', 'garden'], zone: 'backyard' },
-  { aliases: ['rooftop', 'roof deck', 'rooftop bar', 'roof terrace'], zone: 'rooftop' },
-  { aliases: ['dance floor', 'main floor', 'dancefloor', 'floor'], zone: 'dance floor' },
-  { aliases: ['bar area', 'bar counter', 'behind the bar', 'bartending area'], zone: 'bar area' },
-  { aliases: ['laundry room', 'laundry', 'laundry area', 'washer room'], zone: 'laundry' },
-];
-
-// ZONE_KEYWORD_MAP — TIER 4 fallback. Bed/sleep-intent phrases may resolve a bedroom; couch/sofa/TV are NOT zone signals.
-const ZONE_KEYWORD_MAP = [
-  // BEDROOM — sleep intent phrases only. "going to bed" = room intent. "on the bed" = furniture detail.
-  // Named-room matches ("bedroom", "my room") also included — these are room names, not objects.
-  // ⛔ "couch" and "sofa" are NOT in this list and must NEVER be added.
-  {keywords:['bedroom','in bed','going to bed','heading to bed','getting in bed','time for bed','going to sleep','woke up','waking up','nightstand','duvet','my room','her room','his room'],zone:'bedroom'},
-  {keywords:['kitchen','cooking','stove','fridge','oven','microwave','pancake','breakfast','making food','grabbing food'],zone:'kitchen'},
-  {keywords:['bathroom','shower','bathtub','toilet','vanity','brushing teeth','getting ready'],zone:'bathroom'},
-  // LIVING ROOM — only when explicitly named. "couch" alone must NOT resolve living room.
-  // ⛔ Do NOT add couch/sofa/TV/sectional to this entry.
-  {keywords:['living room'],zone:'living room'},
-  {keywords:['backyard','patio','deck','yard','garden','grill','fire pit','outside at home'],zone:'backyard'},
-  {keywords:['dining room','dining table','dinner table'],zone:'dining room'},
-  {keywords:['home office','office','desk','workspace','working from home'],zone:'office'},
-  {keywords:['gym','workout','weights','treadmill','lifting','training','exercise'],zone:'gym'},
-  {keywords:['rooftop','roof deck','rooftop bar','on the roof'],zone:'rooftop'},
-  // hallway: ONLY explicit hallway terms. "hall" alone is BLOCKED — it would match "event hall".
-  {keywords:['hallway','corridor','entryway','front door','foyer'],zone:'hallway'},
-  {keywords:['balcony','on the balcony','balcony view'],zone:'balcony'},
-  {keywords:['laundry room','laundry','washer','dryer'],zone:'laundry'},
-  {keywords:['lake','by the lake','on the lake','shoreline','reflecting off the water','city lights reflecting'],zone:'main area'},
-  {keywords:['trail','hiking','path','forest','woods','trees'],zone:'trail'},
-  {keywords:['picnic','picnic area','picnic table'],zone:'picnic area'},
-  {keywords:['shelter','pavilion','under shelter','covered area'],zone:'shelter / pavilion'},
-  {keywords:['entrance','at the entrance','front entrance','entry'],zone:'entrance'},
-  {keywords:['dance floor','dancefloor','main floor'],zone:'main floor'},
-  {keywords:['bar area','behind the bar','bartending','bar counter'],zone:'bar area'},
-  {keywords:['vip section','vip lounge','vip area'],zone:'vip'},
-];
+// The named-zone tables live in ./zoneMaps.ts — one authority, imported at the top.
 
 function cdnFilterNoGenerated(urls) {
   return cdnFilter(urls).filter(url => !url.includes('generated_image'));
@@ -346,63 +294,7 @@ function resolveZoneFromLocation(location, promptLower, preferredZoneName) {
 }
 
 // ── CAMERA + LIGHTING HELPERS ──────────────────────────────────────────────────────────
-
-function selectCameraPosition(zoneName, seed = '', prompt = '') {
-   const promptLower = (prompt || '').toLowerCase();
-   const isSelfie = /selfie|self-?portrait|phone selfie|smartphone selfie|cell phone|taken.*phone|phone.*photo/.test(promptLower);
-   const isSittingAtTable = /sitting at.*table|at.*table.*eating|seated at.*table|at the table|dining.*table|wooden.*table/.test(promptLower);
-   const isSittingOnCouch = /sitting on.*couch|on the couch|lounging on.*sofa|couch/.test(promptLower);
-   const isStandingAtCounter = /standing at.*counter|at the counter/.test(promptLower);
-
-   if (isSelfie) {
-     if (isSittingAtTable) {
-       return 'selfie perspective — character is SEATED at the EXISTING table in this room, holding the phone at arm\'s length toward the camera. Face and upper chest dominate the frame. The existing table, place settings, and food (if present) are partially visible below. Character is NOT standing. Phone is in the character\'s hand extended toward viewer. CAMERA MUST adjust to frame the existing table from this angle.';
-     }
-     return 'extreme close-up selfie — character holds phone at arm\'s length directly toward camera. Face fills most of the frame. Personal and intimate framing. Character is NOT standing in a wide shot.';
-   }
-
-   if (isSittingAtTable) {
-     const tablePositions = [
-       'tight medium shot, seated eye-level at the EXISTING table, character is the primary subject, table surface and existing objects in frame',
-       'close-up, seated eye-level facing the character at the EXISTING table, existing table surface and place settings in frame',
-       'seated perspective, close frame with character and the EXISTING table as main focus',
-       'medium-tight shot, character seated at the EXISTING table, framed from slightly above eye-level to show table and food'
-     ];
-     return tablePositions[Math.floor(Math.abs(seed.charCodeAt(0)) % tablePositions.length)];
-   }
-
-   if (isSittingOnCouch) {
-     return Math.random() > 0.5
-       ? 'seated eye-level on the EXISTING couch, character is the primary subject, couch details visible'
-       : 'close-up from across the room, focused on character seated on the EXISTING couch';
-   }
-
-   if (isStandingAtCounter) {
-     return 'close-up at counter-level, character standing at the EXISTING counter are the primary subjects, counter surface and existing fixtures in frame';
-   }
-
-   const positions = [
-     'from the doorway looking inward',
-     'from the left corner of the room',
-     'from the right corner of the room',
-     'from across the room looking back',
-     'from a closer standing position',
-     'from a slightly elevated angle',
-     'from a lower angle looking slightly up',
-     'from a diagonal side view'
-   ];
-   const idx = Math.abs(seed.split('').reduce((a, b) => a + b.charCodeAt(0), 0)) % positions.length;
-   return positions[idx];
- }
-
-function getTimeLighting(hour = new Date().getHours()) {
-  if (hour >= 5 && hour < 9) return { period: 'EARLY MORNING', desc: 'soft golden sunrise, warm golden hour light, long soft shadows' };
-  if (hour >= 9 && hour < 12) return { period: 'MORNING', desc: 'bright natural daylight, neutral tones, moderate shadows' };
-  if (hour >= 12 && hour < 15) return { period: 'MIDDAY', desc: 'bright overhead light, neutral, sharp shadows' };
-  if (hour >= 15 && hour < 18) return { period: 'AFTERNOON', desc: 'warm golden light from angled sun, golden-orange tones' };
-  if (hour >= 18 && hour < 21) return { period: 'EVENING', desc: 'deep golden-orange sunset glow, dimming warm light' };
-  return { period: 'NIGHT', desc: 'dark interior, artificial light only, NO daylight, warm or cool lamp glow' };
-}
+// selectCameraPosition + getTimeLighting live in ./cameraLighting.ts (imported at the top).
 
 // buildAppearanceLockText + hairstyle/face identity directives live in ./identityDirectives.ts
 
@@ -1855,23 +1747,50 @@ Deno.serve(async (req) => {
     const charRefStart = ENV_SLOTS + 1;
     const userRefStart = ENV_SLOTS + CHAR_SLOTS + 1;
 
-    // For multi-subject: additional character refs are appended after primary refs
-    const additionalRefsFlat = additionalCharRecords.flatMap(a => a.refs.slice(0, 2));
-
-    // PAYLOAD SIZE GUARD — cap total refs (env/char/user prioritized over additional/uploaded).
+    // ── REFERENCE ORDER IS THE IDENTITY ORDER ────────────────────────────────
+    // Every sealed subject bundle numbers the images its subject may use ("Images 3–4").
+    // That number is only true when the request's images are assembled in exactly the order
+    // the bundles are written in: environment → primary character → each additional
+    // character → the user. The user's photographs used to be inserted BETWEEN the
+    // characters and the extra people while the bundles numbered them as if the extra
+    // people came first — so a character's bundle pointed at the user's photographs, and
+    // that character was drawn with the user's face and clothing (and the user with theirs).
+    // These lists are the ONLY place a subject's images are chosen: the bundles and the
+    // request both read them, so nobody can ever be handed another person's images.
     const MAX_TOTAL_REFERENCE_IMAGES = 10;
-    const priorityRefs = [
-      ...envRefs.slice(0, ENV_SLOTS),
-      ...charRefs.slice(0, CHAR_SLOTS),
-      ...userRefs.slice(0, USER_SLOTS),
+    const ADDITIONAL_SLOTS_PER_CHAR = 2;
+    const envSubjectRefs = envRefs.slice(0, ENV_SLOTS);
+    const primarySubjectRefs = charRefs.slice(0, CHAR_SLOTS);
+    const additionalSubjectRefs = additionalCharRecords.map(a => (a.refs || []).slice(0, ADDITIONAL_SLOTS_PER_CHAR));
+    const userSubjectRefs = effectiveUserSubject ? userRefs.slice(0, USER_SLOTS) : [];
+    const uploadedSubjectRefs = (userUploadedReferenceUrl && cdnFilter([userUploadedReferenceUrl]).length > 0)
+      ? [cdnFilter([userUploadedReferenceUrl])[0]]
+      : [];
+
+    // Each subject keeps only the images that actually fit, in bundle order. A subject whose
+    // images did not fit is told it has none — never silently handed the next person's.
+    let _refRoom = MAX_TOTAL_REFERENCE_IMAGES - envSubjectRefs.length;
+    const _fitSubjectRefs = (refs) => {
+      const kept = (refs || []).slice(0, Math.max(0, _refRoom));
+      _refRoom -= kept.length;
+      return kept;
+    };
+    const primaryRefsFinal = _fitSubjectRefs(primarySubjectRefs);
+    const additionalRefsFinal = additionalSubjectRefs.map(_fitSubjectRefs);
+    const userRefsFinal = _fitSubjectRefs(userSubjectRefs);
+    const uploadedRefsFinal = _fitSubjectRefs(uploadedSubjectRefs);
+
+    const referenceImages = [
+      ...envSubjectRefs,
+      ...primaryRefsFinal,
+      ...additionalRefsFinal.flat(),
+      ...userRefsFinal,
+      ...uploadedRefsFinal,
     ].filter(Boolean);
-    const secondaryRefs = [
-      ...additionalRefsFlat,
-      ...(userUploadedReferenceUrl && cdnFilter([userUploadedReferenceUrl]).length > 0 ? [cdnFilter([userUploadedReferenceUrl])[0]] : []),
-    ].filter(Boolean);
-    const referenceImages = [...priorityRefs, ...secondaryRefs].slice(0, MAX_TOTAL_REFERENCE_IMAGES);
-    if (priorityRefs.length + secondaryRefs.length > MAX_TOTAL_REFERENCE_IMAGES) {
-      console.warn(`[generateImageAsync] ⚠️ Reference count ${priorityRefs.length + secondaryRefs.length} exceeded provider-safe limit ${MAX_TOTAL_REFERENCE_IMAGES} — trimmed (env/char/user prioritized)`);
+    const _requestedRefCount = envSubjectRefs.length + primarySubjectRefs.length
+      + additionalSubjectRefs.flat().length + userSubjectRefs.length + uploadedSubjectRefs.length;
+    if (_requestedRefCount > MAX_TOTAL_REFERENCE_IMAGES) {
+      console.warn(`[generateImageAsync] ⚠️ Reference count ${_requestedRefCount} exceeded provider-safe limit ${MAX_TOTAL_REFERENCE_IMAGES} — trimmed in identity order (env → primary → additional → user)`);
     }
 
     console.log(`[generateImageAsync] FINAL REF URLS:`);
@@ -2114,22 +2033,87 @@ All reference images (if any) are environment/location refs only — do NOT trea
         return lines.join('\n');
       }
 
-      const ENV_COUNT = ENV_SLOTS;
+      // The user is a subject of this picture too and needs the same sealed bundle: their
+      // own name, identity, images and outfit. Without it their photographs sat unclaimed
+      // among the character images, and the picture was free to dress them in a character's
+      // outfit — or dress a character in theirs.
+      function _buildUserSubjectBundle(name, refs, outfitText, refStart, envCount, appearanceText) {
+        const refsRange = _buildRefsRange(envCount + refStart, refs.length);
+        const userId = user?.id || requestingUser;
+        const lines = [];
+        lines.push(`╔══════════════════════════════════════════════════════════╗`);
+        lines.push(`║ SUBJECT BUNDLE — SEALED — DO NOT MIX WITH OTHER SUBJECTS ║`);
+        lines.push(`╚══════════════════════════════════════════════════════════╝`);
+        lines.push(`DISPLAY NAME:  "${name}"`);
+        lines.push(`USER ID:       ${userId}`);
+        lines.push(`IDENTITY NOTE: "${name}" is the person using this app — a specific person with a locked visual identity.`);
+        lines.push(`  ⛔ Do NOT substitute a generic person for "${name}".`);
+        lines.push(`  ⛔ Do NOT dress "${name}" in any character's outfit.`);
+
+        if (refs.length > 0) {
+          lines.push(`REFERENCE IMAGES: ${refsRange}`);
+          lines.push(`  Use ONLY for: face structure, skin tone, hair, body type of "${name}"`);
+          lines.push(`  ⛔ IGNORE background, pose, clothing in these reference photos`);
+          lines.push(`  ⛔ These refs belong EXCLUSIVELY to "${name}" — do NOT apply to any character`);
+        } else {
+          lines.push(`REFERENCE IMAGES: None — generate "${name}" from the appearance below only.`);
+        }
+
+        if (appearanceText) {
+          lines.push(``);
+          lines.push(`APPEARANCE LOCK (for "${name}" ONLY — immutable):`);
+          lines.push(appearanceText);
+        }
+
+        lines.push(``);
+        if (outfitText) {
+          lines.push(`OUTFIT LOCK (for "${name}" ONLY — canonical law):`);
+          outfitText.split(',').map(s => s.trim()).filter(Boolean).forEach(item => lines.push(`  • ${item}`));
+          lines.push(`  ⛔ This outfit belongs EXCLUSIVELY to "${name}". Do NOT apply it to any character.`);
+        } else {
+          lines.push(`CLOTHING — NO OUTFIT ON FILE for "${name}": the clothing in their own reference photos IS what they are wearing.`);
+          lines.push(`  ⛔ NEVER dress "${name}" in a character's outfit, and never dress a character in theirs.`);
+        }
+
+        lines.push(``);
+        lines.push(`CROSS-ASSIGNMENT PROHIBITION (absolute):`);
+        lines.push(`  ⛔ "${name}"'s outfit MUST NOT be rendered on any character.`);
+        lines.push(`  ⛔ "${name}"'s appearance MUST NOT be applied to any character.`);
+        return lines.join('\n');
+      }
+
+      // The environment images are the ones actually sent, not a slot count.
+      const ENV_COUNT = envSubjectRefs.length;
+      // Offsets are read from the SAME lists the request is assembled from, so each bundle's
+      // "Images 3–4" are that person's own images and nobody else's.
       let refCursor = 0;
 
       // Build bundle for primary character
-      const primaryBundle = _buildSubjectBundle(charRecord, charRefs, charDesc.match(/Currently wearing:\s*(.+)/)?.[1]?.trim() || null, refCursor, ENV_COUNT);
-      refCursor += charRefs.length;
+      const primaryBundle = _buildSubjectBundle(charRecord, primaryRefsFinal, charDesc.match(/Currently wearing:\s*(.+)/)?.[1]?.trim() || null, refCursor, ENV_COUNT);
+      refCursor += primaryRefsFinal.length;
 
-      // Build bundles for additional characters
-      const additionalBundles = additionalCharRecords.map(a => {
-        const bundle = _buildSubjectBundle(a.record, a.refs, a.outfitText, refCursor, ENV_COUNT);
-        refCursor += a.refs.length;
+      // Build bundles for additional characters — each with their own images only
+      const additionalBundles = additionalCharRecords.map((a, i) => {
+        const subjectRefs = additionalRefsFinal[i] || [];
+        const bundle = _buildSubjectBundle(a.record, subjectRefs, a.outfitText, refCursor, ENV_COUNT);
+        refCursor += subjectRefs.length;
         return bundle;
       });
 
-      const allBundles = [primaryBundle, ...additionalBundles].join('\n\n');
-      const totalSubjects = 1 + additionalCharRecords.length;
+      const userBundle = effectiveUserSubject
+        ? _buildUserSubjectBundle(
+            _effectiveUserWorldName || userWorldName || 'User / My Persona',
+            userRefsFinal,
+            userOutfitText,
+            refCursor,
+            ENV_COUNT,
+            userAppearanceLockText,
+          )
+        : '';
+      if (effectiveUserSubject) refCursor += userRefsFinal.length;
+
+      const allBundles = [primaryBundle, ...additionalBundles, userBundle].filter(Boolean).join('\n\n');
+      const totalSubjects = 1 + additionalCharRecords.length + (effectiveUserSubject ? 1 : 0);
 
       const fictDecl = `════════════════════════════════════════════════════════════
 ⚠️ CRITICAL: FICTIONAL CHARACTER NOTICE — READ BEFORE ALL OTHER INSTRUCTIONS
@@ -2177,7 +2161,9 @@ This scene contains ${totalSubjects} distinct subjects. Each has a sealed bundle
 ⛔ NEVER swap appearance between subjects.
 ⛔ NEVER apply one subject's reference images to render a different subject.
 ⛔ NEVER replace any named subject with a generic person.
+⛔ The images of one subject belong to that subject ONLY. A person's images are the ones their own bundle names — never the images of whoever stands next to them.
 ✅ Each subject must be rendered using ONLY their own sealed bundle.
+✅ Each subject wears exactly the outfit in their own bundle, and nobody else's — the same outfit in every picture of this scene.
 
 ${MULTI_IDENTITY_TEXT}
 ${_sharedAppearanceBlock ? `\n${_sharedAppearanceBlock}` : ''}

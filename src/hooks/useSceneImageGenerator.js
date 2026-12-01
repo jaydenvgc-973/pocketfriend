@@ -212,7 +212,13 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     const finalParticipants = dedupeSceneCast(selectImageParticipants(actionFocusIds));
 
     // ── USER APPEARANCE BLOCK ──
-    const userAppearanceBlock = userParticipant ? buildAppearanceLockBlock(userParticipant) : '';
+    // Stated as the USER'S OWN, by name. An appearance described without a name, in a prompt
+    // that already names other people, is free to be applied to any of them — which is how
+    // the user's hair and skin could land on a character (and a character's on the user).
+    const _userAppearanceText = userParticipant ? buildAppearanceLockBlock(userParticipant) : '';
+    const userAppearanceBlock = _userAppearanceText
+      ? `\n⛔ The appearance below belongs to "${userParticipant.name}" ONLY — the user in this scene, never a character.\n${_userAppearanceText}`
+      : '';
 
     // ── REFERENCE IMAGE ASSEMBLY ──
     // ── ZONE REFERENCE LOCK ──

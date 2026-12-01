@@ -16,9 +16,13 @@ import { resolveHousingLocationForCharacter } from './resolveHousingLocationForC
 function buildPhotoOutfitBlock(selectedChars, user = null, locationCategory = null, resolvedOutfitLines = null) {
   let appearanceBlocks = '';
   
-  // Build appearance locks for each character
+  // Build appearance locks for each character — each one NAMED.
+  // An appearance described without a name, stacked beside other people's, is free to be
+  // applied to whoever the picture likes: that is how one person's hair, skin and build
+  // ended up on another. Every block now says whose it is, so each face stays its own.
   for (const c of selectedChars) {
-    appearanceBlocks += buildAppearanceLockBlock(c);
+    const block = buildAppearanceLockBlock(c);
+    if (block) appearanceBlocks += `\n⛔ The appearance below belongs to "${c.name}" ONLY — never to any other person in this photo.\n${block}`;
   }
 
   // If pre-resolved outfit lines are provided (from the backend authority), use them

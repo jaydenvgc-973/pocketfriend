@@ -72,10 +72,11 @@ export function buildSceneNameReferenceKey(participants) {
   lines.push(`Do NOT assign any subject's attributes to a different subject.`);
   lines.push(`Do NOT substitute any named subject with a generic person, stock photo, or crowd member.`);
   lines.push(``);
+  const promptNameOf = promptNamesFor(participants);
   for (const p of participants) {
     if (!p || !p.name) continue;
     const displayName = p.name || 'Unknown';
-    const promptName = displayName.split(/\s+/)[0];
+    const promptName = promptNameOf(p);
     if (p.isUser) {
       const userIdValue = p.id || 'authenticated_user';
       lines.push(`"${promptName}" = ${displayName} (User ID: ${userIdValue}) — use their visual identity references`);
@@ -86,6 +87,27 @@ export function buildSceneNameReferenceKey(participants) {
   }
   lines.push(`[END NAME REFERENCE KEY]`);
   return `\n════════════════════════════════════════════════════════════\n${lines.join('\n')}\n════════════════════════════════════════════════════════════\n`;
+}
+
+/**
+ * A prompt name must identify exactly ONE person.
+ *
+ * The key maps the short name the prompt uses ("Ethan") to one identity. When two people in
+ * the same picture share that short name, the same word would map to two identities — and
+ * the picture is then free to give either one's face or clothing to the other. Those people
+ * are named in full instead, so each name still means one person only.
+ */
+function promptNamesFor(participants) {
+  const firstCounts = new Map();
+  for (const p of participants || []) {
+    if (!p || !p.name) continue;
+    const first = p.name.split(/\s+/)[0];
+    firstCounts.set(first, (firstCounts.get(first) || 0) + 1);
+  }
+  return (p) => {
+    const first = p.name.split(/\s+/)[0];
+    return (firstCounts.get(first) || 0) > 1 ? p.name : first;
+  };
 }
 
 /**

@@ -1847,13 +1847,14 @@ Deno.serve(async (req) => {
           // ── BUNDLE-FIRST: use already-resolved data, no second query needed ──
           const sett = null; // intentionally null — we use regenBundle below
           userPersonaDisplayName = regenBundle.worldName || callerUserName || userPersonaDisplayName;
-          // Outfit: prefer stored ctx metadata (historical), then live outfit from resolved bundle
+          // Outfit: the LIVE authority first — exactly as every character is resolved here — so a
+          // legitimate clothing change is honoured on regeneration instead of being overwritten
+          // by this image's history. The stored metadata is only a fallback.
           const storedUserMeta = (ctx.resolved_outfit_metadata || []).find(m => m.subjectType === 'user');
-          if (storedUserMeta?.text) {
-            userOutfitText = storedUserMeta.text;
-          } else if (regenBundle.currentOutfit) {
-            userOutfitText = buildOutfitTextBundle(regenBundle.currentOutfit) || regenBundle.currentOutfit.full_description?.trim() || null;
-          }
+          const liveUserOutfitText = regenBundle.currentOutfit
+            ? (buildOutfitTextBundle(regenBundle.currentOutfit) || regenBundle.currentOutfit.full_description?.trim() || null)
+            : null;
+          userOutfitText = liveUserOutfitText || storedUserMeta?.text || null;
           const ual = regenBundle.appearanceLock || {};
           userAppearanceLock = {
             gender: regenBundle.gender || null,
