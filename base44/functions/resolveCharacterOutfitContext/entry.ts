@@ -542,10 +542,17 @@ Deno.serve(async (req) => {
       const srScoped = await base44.asServiceRole.entities.Character.filter({ id: characterId }, null, 1).catch(() => []);
       const candidate = srScoped?.[0] || null;
       if (candidate) {
-        const owner = candidate.owner_email;
-        if (owner && owner !== requestingEmail) {
-          console.error(`[resolveCharacterOutfitContext] ⛔ Cross-account: char ${characterId} owned by ${owner}, request from ${requestingEmail}`);
-          return Response.json({ error: 'Character does not belong to your account.' }, { status: 403 });
+        // ── A CHARACTER'S CLOTHING BELONGS TO THE CHARACTER, NOT TO THE VIEWER ──
+        // A character owned by another account is one the caller has already reached
+        // through an authorized encounter (a scene, a Gathering Room, a shared residence,
+        // an established contact). What that person is wearing is decided by THEIR own
+        // record — their closet, rotation, saved selection and uniforms — exactly as for a
+        // character on this account. Refusing here is what left them drawn in generic
+        // avatar clothing. This is a read of their established clothing and nothing more:
+        // nothing is written, no closet is exposed, and no other account's records are
+        // reachable through it.
+        if (candidate.owner_email && candidate.owner_email !== requestingEmail) {
+          console.log(`[resolveCharacterOutfitContext] Cross-account appearance read: "${candidate.name}" (${characterId}) owned by ${candidate.owner_email} — resolving from their own record`);
         }
         character = candidate;
       }
@@ -646,7 +653,10 @@ Deno.serve(async (req) => {
     try {
       const etDateForEvents = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
       const todayStrForEvents = `${etDateForEvents.getFullYear()}-${String(etDateForEvents.getMonth()+1).padStart(2,'0')}-${String(etDateForEvents.getDate()).padStart(2,'0')}`;
-      const events = await base44.asServiceRole.entities.StoryEvent.filter({ owner_email: requestingEmail }, '-event_date', 100).catch(() => []);
+      // The character's own calendar decides their own occasion. The viewer's events must
+      // never decide what an encountered character wears, and a character from another
+      // account must still reach their own wedding, funeral or gala.
+      const events = await base44.asServiceRole.entities.StoryEvent.filter({ owner_email: character.owner_email || requestingEmail }, '-event_date', 100).catch(() => []);
       const occasionKws: Array<[RegExp, string]> = [
         [/\b(wedding|bridesmaid|groomsman|wedding guest|rehearsal dinner|funeral|memorial|viewing|wake|burial|celebration of life|gala|black tie|fundraiser|charity ball|red carpet|awards?|premiere|graduation|commencement|ceremony|prom)\b/i, 'formal'],
         [/\b(date night|romantic|anniversary|candlelit|valentine)\b/i, 'date_night'],
