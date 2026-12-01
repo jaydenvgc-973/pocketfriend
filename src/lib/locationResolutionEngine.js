@@ -889,24 +889,27 @@ function isOnShiftNow(shift, currentTime = new Date(), fallbackDays = null) {
   const startMin = startH * 60 + startM;
   const endMin = endH * 60 + endM;
   // DAY AUTHORITY: the shift's own days first, then the character's established work
-  // days. A shift that records no working day — and a character with none — asserts no
-  // shift at all. A day off is never read as "every day".
+  // days. A shift that records no working day records no day restriction — it applies
+  // every day. This is the SAME rule the employment authority (enforceCharacterWorkSchedule)
+  // and workScheduleUtils already use. Reading an empty list as "no shift" hid a real,
+  // active shift from every display, so a character the authority had committed to work
+  // was shown at home while their record said they were working.
   const days = (Array.isArray(shift.days) && shift.days.length > 0)
     ? shift.days
     : (Array.isArray(fallbackDays) && fallbackDays.length > 0 ? fallbackDays : []);
-  if (days.length === 0) return false;
+  const dayMatches = (d) => days.length === 0 || days.includes(d);
 
   // Overnight shift (e.g. 17:00 -> 01:00): shift starts on a work day and ends after midnight.
   // On shift if: today is a work day AND time >= start (e.g. Fri 5 PM -> midnight)
   //           OR yesterday was a work day AND time < end (e.g. Fri 12 AM -> 1 AM, from Thu shift)
   if (endMin < startMin) {
-    const afterStartToday = days.includes(today) && now >= startMin;
-    const beforeEndYesterday = days.includes(yesterday) && now < endMin;
+    const afterStartToday = dayMatches(today) && now >= startMin;
+    const beforeEndYesterday = dayMatches(yesterday) && now < endMin;
     return afterStartToday || beforeEndYesterday;
   }
 
   // Same-day shift
-  if (!days.includes(today)) return false;
+  if (!dayMatches(today)) return false;
   return now >= startMin && now < endMin;
 }
 
@@ -923,7 +926,10 @@ function getWorkScheduleStatus(character, currentTime) {
   const etTime = new Date(currentTime.toLocaleString('en-US', { timeZone: 'America/New_York' }));
   const now = etTime.getTime();
   const dayOfWeek = etTime.getDay();
-  const isWorkDay = character.work_days.includes(dayOfWeek);
+  // A character with stored hours but no stored working days records no day restriction —
+  // every day is a work day. Same rule as the employment authority.
+  const workDays = Array.isArray(character.work_days) ? character.work_days : [];
+  const isWorkDay = workDays.length === 0 || workDays.includes(dayOfWeek);
   
   if (!isWorkDay) {
     return { onSchedule: false, inPrepWindow: false, minutesUntilWork: null };
