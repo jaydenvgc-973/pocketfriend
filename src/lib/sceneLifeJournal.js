@@ -100,7 +100,9 @@ export async function writeSceneLifeEvents({
 
   const shared = writing.every((p) => p.sig === writing[0].sig);
   const blockFor = (lines) => {
-    const events = lines.filter((t) => t.kind === "event").map((t) => t.text);
+    // Every established event carries the moment it actually happened, so the memory that
+    // comes out of it can be dated by that moment instead of by the end of the scene.
+    const events = lines.filter((t) => t.kind === "event").map((t) => `[E${t.index}] ${t.text}`);
     const talk = lines.filter((t) => t.kind === "talk").slice(-20).map((t) => t.text);
     return {
       events: events.length > 0 ? events.join("\n") : "Nothing in particular happened — they were in the same place at the same time.",
@@ -148,8 +150,10 @@ Write ONE memory for EACH person above.
 - Only what this person actually experienced. Never state another person's private feelings as fact.
 - People may remember the same moment differently, but nobody contradicts what happened.
 ${userPresent ? "" : "- The account holder was not there. They take no part in this memory and are not mentioned in it.\n"}
+Every established event above is labelled with its own reference, such as [E14]. Say which one the memory is actually about. If it is about several, name the one that mattered most. Never name an event the person was not there for.
 Return JSON only, nothing before or after it, exactly this shape:
-{"entries":[{"character_id":"the person's id","title":"at most eight words","narrative":"the memory"}]}`;
+{"entries":[{"character_id":"the person's id","title":"at most eight words","narrative":"the memory","moment":14}]}
+"moment" is the number from that event's [E#] label — the moment this memory is about.`;
 
   let entries = [];
   try {
@@ -175,6 +179,9 @@ Return JSON only, nothing before or after it, exactly this shape:
         character_name: item?.character_name || item?.name,
         title: item?.title,
         narrative: item?.narrative || item?.memory || item?.text,
+        // The established event this memory is about, named by the model from the scene's
+        // own labelled timeline. Its time is the experience's time.
+        moment: item?.moment,
       };
     });
   } catch (err) {
@@ -185,7 +192,7 @@ Return JSON only, nothing before or after it, exactly this shape:
   const now = new Date().toISOString();
   const hasTalk = timeline.some((t) => t.kind === "talk");
 
-  const writes = writing.map(({ char, occurredAt }) => {
+  const writes = writing.map(({ char, mine, occurredAt }) => {
     const others = cast.filter((c) => c.id !== char.id).map((c) => c.name);
     const remembered = entries.find((e) =>
       e?.character_id === char.id
@@ -199,6 +206,13 @@ Return JSON only, nothing before or after it, exactly this shape:
       return Promise.resolve(null);
     }
 
+    // The entry is dated by the moment the memory is actually about. The model names the
+    // established event it centres on, and that event's own recorded occurrence time is
+    // used — so a ride at noon stays at noon, and a later meal keeps its own time, no
+    // matter when the user left Scenes.
+    const momentRef = Number(remembered?.moment);
+    const momentEvent = Number.isFinite(momentRef) ? mine.find((t) => t.index === momentRef && t.ts) : null;
+
     return base44.entities.LifeEvent.create({
       character_id: char.id,
       character_name: char.name,
@@ -211,8 +225,8 @@ Return JSON only, nothing before or after it, exactly this shape:
       evidence_source: "conversation_derived",
       context_tags: ["scene", location.name, ...others],
       systems_updated: ["memory"],
-      // Occurrence time, never the scene-exit time.
-      timestamp: occurredAt || now,
+      // The experience's own occurrence time, never the scene-exit time.
+      timestamp: momentEvent?.ts || occurredAt || now,
     }).then((created) => {
       queryClientInstance.invalidateQueries({ queryKey: ["lifeEvents", char.id] });
       return created;
