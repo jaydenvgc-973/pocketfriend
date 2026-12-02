@@ -535,7 +535,17 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
   if (character.resolved_current_location_name) {
     const rawPs = character.resolved_presence_status;
     const ps = rawPs === 'traveling' ? null : rawPs;
-    lines.push(`CURRENT LOCATION: ${character.resolved_current_location_name}${ps ? ` (${ps.replace(/_/g, ' ')})` : ''}. You are physically here and only here right now; anything in earlier messages, narratives, promises or history that places you elsewhere is outdated. A promise, a plan, or a user-confirmed scheduled move is NOT an arrival — only this line establishes where you physically are. You may say you are about to head somewhere, but you have not arrived there and may not narrate arriving.`);
+    // ── THE ESTABLISHMENT IS WHERE THE WORK IS; THE BUILDING IS ONLY ITS ADDRESS ──
+    // A business operating inside a larger property is the place the work actually happens.
+    // A character on shift is AT that business, and the property is the building it sits in —
+    // naming the building as their workplace is wrong. Read from the same employment record
+    // the EMPLOYMENT IDENTITY block reads, so presence and employment never disagree.
+    const _hereId = character.resolved_current_location_id || null;
+    const _hereWorkplace = (ps === 'at_work' && _hereId && employmentWorkplaces?.[_hereId]) ? employmentWorkplaces[_hereId] : null;
+    const _hereName = _hereWorkplace?.workplace_name
+      ? `${_hereWorkplace.workplace_name} — the business inside ${_hereWorkplace.location_name || character.resolved_current_location_name}`
+      : character.resolved_current_location_name;
+    lines.push(`CURRENT LOCATION: ${_hereName}${ps ? ` (${ps.replace(/_/g, ' ')})` : ''}. You are physically here and only here right now; anything in earlier messages, narratives, promises or history that places you elsewhere is outdated. A promise, a plan, or a user-confirmed scheduled move is NOT an arrival — only this line establishes where you physically are. You may say you are about to head somewhere, but you have not arrived there and may not narrate arriving.`);
       const pl = character.current_place || null, nmm = character.resolved_current_location_name, here = character.resolved_current_location_id, resIds = [...(pl?.resident_character_ids || []), ...(pl?.residents || []).map(r => r.character_id)], wrkIds = [...(pl?.worker_character_ids || []), ...(pl?.enrolled_students || []).map(s => s.character_id)];
       const isHomeHere = (here && (here === character.current_home_location_id || here === character.temporary_housing_location_id)) || (!!pl && resIds.includes(character.id)), isWorkHere = (here && (here === character.occupation_location_id || here === character.education_location_id)) || (!!pl && wrkIds.includes(character.id));
       const CAT = { home: 'a residence', hotel: 'a hotel', shelter: 'a shelter', workplace: 'a workplace', gym: 'a gym', social: 'a social venue', outdoor: 'an outdoor place', food_drink: 'a restaurant or bar', medical: 'a medical facility', education: 'a school', school: 'a school', grocery: 'a grocery store', religion: 'a place of worship', government: 'a government building', public: 'a public place', business: 'a business', community: 'a community space', generic: 'an established place in your world', jail_prison: 'a confinement facility', transportation: 'a transit location' };

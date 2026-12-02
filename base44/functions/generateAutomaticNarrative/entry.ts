@@ -240,7 +240,21 @@ Deno.serve(async (req) => {
       }
     }
 
-    console.log(`[generateAutomaticNarrative] Location: ${resolvedLocationName} (${locationId || 'none'})`);
+    // ── THE ESTABLISHMENT IS THE PLACE; THE BUILDING IS ONLY ITS ADDRESS ──
+    // A business operating inside a larger property is where the work actually happens.
+    // The property is only the building it sits in — naming the building as the workplace
+    // is what produced "at work at Gateway House" for someone employed by a business inside
+    // it. Read from the same workplace record the employment block reads. Nothing is
+    // created, moved or reassigned; the stored narrative location name is unchanged.
+    const _workplaceHere = (character.resolved_presence_status === 'at_work' && location)
+      ? (location.workplaces || []).find((w) => (w.worker_character_ids || []).includes(characterId)) || null
+      : null;
+    const _workplaceHereName = (_workplaceHere?.name || '').trim() || null;
+    const workPlaceName = _workplaceHereName
+      ? `${_workplaceHereName} — the business inside ${resolvedLocationName}`
+      : resolvedLocationName;
+
+    console.log(`[generateAutomaticNarrative] Location: ${resolvedLocationName} (${locationId || 'none'})${_workplaceHereName ? ` | establishment: ${_workplaceHereName}` : ''}`);
 
     // ── USER PRESENCE — consume state the app already tracks ────────────────
     // UserSettings holds the user's current location and presence status.
@@ -548,10 +562,16 @@ Deno.serve(async (req) => {
     // ONLY place/presence-assertion lines are touched here. Sleep, passed-out and recovery
     // guidance passes through untouched — those systems are outside this repair's scope.
     if (canonicalLoaded && authoritativeState && character.resolved_current_location_name) {
-      const authName = character.resolved_current_location_name;
+      const authNameRaw = character.resolved_current_location_name;
       const authPresenceRaw = character.resolved_presence_status || '';
       const authPresence = authPresenceRaw.replace(/_/g, ' ');
       const snapshotAtWork = authPresenceRaw === 'at_work';
+      // At work the place asserted here is the business that employs them, with the
+      // building as its address — never the building alone. Otherwise this rewrite
+      // replaced the establishment the canonical block had just resolved.
+      const authName = (snapshotAtWork && _workplaceHereName)
+        ? `${_workplaceHereName} — the business inside ${authNameRaw}`
+        : authNameRaw;
       const snapshotAtSchool = authPresenceRaw === 'at_school';
       const reconciledLines = canonicalSystemPrompt.split('\n').filter((line) => {
         if (!snapshotAtWork && (line.startsWith('AUTHORITATIVE PRESENCE: AT WORK') || line.startsWith('PRESENCE STATUS: at_work'))) return false;
@@ -620,11 +640,11 @@ HOW TO USE THEM:
 - Location: ${resolvedLocationName}${resolvedZoneName ? ` — ${resolvedZoneName}` : ''}${activityLine}`;
     } else if (isAtWork) {
       situationBlock = `SITUATION: ${narrativeName} is AT WORK right now.
-- Location: ${resolvedLocationName}${resolvedZoneName ? ` — ${resolvedZoneName}` : ''}
+- Location: ${workPlaceName}${resolvedZoneName ? ` — ${resolvedZoneName}` : ''}
 - Occupation: ${character.occupation || 'their job'}
 - Narrative must reflect work tasks, work environment, coworkers, or professional mindset.
 - Do NOT depict them at home, relaxing, or away from work.
-- WORK STATUS WORDING: This narrative establishes CURRENT STATE, not a transition. Describe ${narrativeName} as currently AT WORK (e.g., "${narrativeName} is at work at ${resolvedLocationName}." / "${narrativeName} is working at ${resolvedLocationName}."). Do NOT use transition wording ("has gone to work", "gone to work", "went to work", "headed to work", "left for work", "arrived at work") — the notification timing is NOT the moment they left or arrived. The schedule determines the work state; a delayed notification does NOT imply late arrival.
+- WORK STATUS WORDING: This narrative establishes CURRENT STATE, not a transition. Describe ${narrativeName} as currently AT WORK (e.g., "${narrativeName} is at work at ${workPlaceName}." / "${narrativeName} is working at ${workPlaceName}."). Name the business that employs them, never the building alone — the building is only where that business operates. Do NOT use transition wording ("has gone to work", "gone to work", "went to work", "headed to work", "left for work", "arrived at work") — the notification timing is NOT the moment they left or arrived. The schedule determines the work state; a delayed notification does NOT imply late arrival.
 - WORK EXPERIENCE IS CHARACTER-DERIVED: There is no default attitude toward work. Derive their experience from their personality, education, history, and actual circumstances. They may love their work, find it routine, feel neutral, or dislike it. A problem is not automatically stress — a knowledgeable character may find problems engaging. A normal workday does not require a crisis, conflict, or emotional arc. Ordinary competence and routine are valid. Do NOT default to work stress, dread, resentment, or the assumption they would rather not be working.
 - WORK IS UNDERWAY, NOT PAUSED: show a specific task, duty, customer, coworker or piece of the job in progress — not standing around, waiting, doing nothing, or staring off. A genuine lull in a slow shift is fine, but it must read as this job at this workplace, not idleness.${activityLine}`;
     } else if (presenceStatus === 'at_school') {
