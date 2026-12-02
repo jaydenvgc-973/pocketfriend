@@ -34,6 +34,7 @@ export default function PurchaseClosetEntryModal({ purchase, onClose, onSaved })
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
   const [prefill, setPrefill] = useState({});
+  const [closet, setCloset] = useState([]);
 
   const entryId = purchase?.entry?.piece_id || purchase?.entry?.outfit_id || null;
   const isOutfits = purchase
@@ -55,8 +56,11 @@ export default function PurchaseClosetEntryModal({ purchase, onClose, onSaved })
       if (cancelled) return;
       const values = { ...analysis };
       if (isOutfits) {
-        values.rotation_number = nextOutfitRotationNumber(closet, entryId);
+        // Numbered inside its own outfit type — the same numbering the Character Closet
+        // shows and the rotation uses. A third Sleepwear outfit is Sleepwear #3.
+        values.rotation_number = nextOutfitRotationNumber(closet, entryId, purchase?.entry?.category || "daily_casual");
       }
+      setCloset(closet);
       setPrefill(values);
       setReading(false);
     })();
@@ -141,7 +145,9 @@ export default function PurchaseClosetEntryModal({ purchase, onClose, onSaved })
               </div>
             ) : isOutfits ? (
               <AddOutfitForm
-                character={recipient.kind === "character" ? { name: recipient.name } : { name: "you" }}
+                character={recipient.kind === "character"
+                  ? { name: recipient.name, character_closet: closet }
+                  : { name: "you", character_closet: closet }}
                 initialValues={initialValues}
                 initialImageUrl={entry?.image_url || ""}
                 heading="Purchased Outfit"

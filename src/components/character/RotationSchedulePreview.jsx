@@ -53,7 +53,7 @@ function getGroupPreview(groupKey, outfits, rotationEnabled, characterId, dayOfY
   const catValues = GROUP_CATEGORIES[groupKey] || [];
   const pool = outfits.filter(o => catValues.includes(o.category));
 
-  if (pool.length === 0) return null; // group has no outfits at all — skip
+  if (pool.length === 0) return { state: 'no_outfits' };
 
   if (!rotationEnabled) return { state: 'rotation_off' };
 
@@ -96,18 +96,19 @@ export default function RotationSchedulePreview({ character }) {
   // Build today's group previews — consumes the single Today group-selection
   // calculation owned by the rotation engine (the same result Currently Wearing
   // consumes when Rotation is ON and automatic resolution applies).
+  // All seven sections are always shown, in their established order.
   const todayPreviews = GROUPS.map(g => ({
     ...g,
-    preview: resolveGroupTodaySelection(character, g.key),
-  })).filter(g => g.preview !== null);
+    preview: resolveGroupTodaySelection(character, g.key) || { state: 'no_outfits' },
+  }));
 
   // Build tomorrow's group previews — pure rotation only, overrides do not affect tomorrow
   const tomorrowPreviews = GROUPS.map(g => ({
     ...g,
     preview: getGroupPreview(g.key, outfits, rotationEnabled, characterId, tomorrowDayOfYear),
-  })).filter(g => g.preview !== null);
+  }));
 
-  if (todayPreviews.length === 0 && tomorrowPreviews.length === 0) return null;
+  if (outfits.length === 0) return null;
 
   return (
     <div className="bg-secondary/30 border border-border rounded-xl p-3 space-y-3">
@@ -218,6 +219,18 @@ function GroupPreviewRow({ groupName, emoji, preview, variant = "tomorrow" }) {
           <p className="text-[9px] text-amber-400/80">
             {isToday ? '⚠ Duplicate rotation numbers — resolve conflicts' : '⚠ Duplicate rotation numbers — resolve conflicts to see tomorrow\'s outfit'}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (preview.state === 'no_outfits') {
+    return (
+      <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-secondary/40">
+        <span className="text-xs shrink-0 opacity-60">{emoji}</span>
+        <div>
+          <p className="text-[10px] text-muted-foreground font-medium">{groupName}</p>
+          <p className="text-[9px] text-muted-foreground/60">No outfits in this section yet</p>
         </div>
       </div>
     );

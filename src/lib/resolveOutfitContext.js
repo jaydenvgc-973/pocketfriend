@@ -87,6 +87,8 @@ export function buildOutfitContext(character, locationMap = {}) {
     at_work_shift: atWorkShift,
     at_water_venue: isAtWaterVenue,
     at_home_relaxing: atHomeRelaxing,
+    // Home clothing is for being at HOME — not for visiting someone else's residence.
+    at_own_home: presenceStatus === 'home',
     vacation_mode: character.vacation_mode === true,
     // manual_override is no longer stored on current_outfit or closet items.
     // It is resolved by reading today_category_outfit_overrides (rotation ON)
@@ -132,6 +134,9 @@ export function resolveCategoryFromContext(context) {
       business: context.vacation_mode === true ? null : 'work',
     };
     const mapped = locMap[context.current_location_type];
+    // A residential building that is not this character's own home never selects
+    // home clothing — a visit falls through to Daily Casual.
+    if (mapped === 'lounge' && !context.at_own_home) return 'daily_casual';
     if (mapped) return mapped;
   }
 

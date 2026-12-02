@@ -78,15 +78,25 @@ Describe only this item. Never describe a person wearing it, and never add other
  * The entry's place in the rotation: however many outfits the owner already has, plus
  * this one. Never lower than an existing rotation number, so two outfits can't collide.
  */
-export function nextOutfitRotationNumber(closet, entryId) {
+/**
+ * The next rotation number for an outfit.
+ *
+ * Numbering is chronological WITHIN the outfit's own type — a third Sleepwear outfit
+ * is Sleepwear #3 even when the closet holds twenty-five outfits. Pass the outfit's
+ * category; without one, the whole closet is used (legacy behaviour).
+ */
+export function nextOutfitRotationNumber(closet, entryId, category = null) {
   // Items carry type "piece"; anything else in the closet is an outfit entry.
   const outfits = (closet || []).filter((item) => item?.type !== "piece");
   const others = outfits.filter((item) => (item.outfit_id || item.piece_id) !== entryId);
-  const highestSet = others.reduce((max, item) => {
+  const sameType = category
+    ? others.filter((item) => (item.category || "daily_casual") === category)
+    : others;
+  const highestSet = sameType.reduce((max, item) => {
     const n = parseInt(item.rotation_number, 10);
     return Number.isFinite(n) ? Math.max(max, n) : max;
   }, 0);
-  return Math.max(others.length + 1, highestSet + 1);
+  return Math.max(sameType.length + 1, highestSet + 1);
 }
 
 /** The owner's closet as it is right now — not the snapshot taken before the purchase. */

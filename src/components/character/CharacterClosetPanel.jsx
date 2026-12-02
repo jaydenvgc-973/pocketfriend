@@ -413,11 +413,12 @@ export function AddOutfitForm({ character, onSave, onCancel, initialValues = nul
   const [form, setForm] = useState({
     label: initialValues?.label || "",
     category: initialValues?.category || "daily_casual",
-    // A new outfit continues the closet's rotation sequence: three outfits already in
-    // the closet make this the fourth. Editing keeps whatever the outfit already has.
+    // A new outfit continues ITS OWN type's rotation sequence: three Sleepwear outfits
+    // already in the closet make this Sleepwear #4, whatever the closet's total size.
+    // Editing keeps whatever the outfit already has.
     rotation_number: initialValues
       ? (initialValues.rotation_number ?? "")
-      : nextOutfitRotationNumber(character?.character_closet, null),
+      : nextOutfitRotationNumber(character?.character_closet, null, initialValues?.category || "daily_casual"),
     top: initialValues?.top || "",
     bottom: initialValues?.bottom || "",
     shoes: initialValues?.shoes || "",
@@ -602,7 +603,27 @@ Return JSON:
           <Input value={form.label} onChange={e => update("label", e.target.value)} placeholder="Outfit name *" className="h-9 text-sm rounded-xl" />
         </div>
         <div className="col-span-2">
-          <select value={form.category} onChange={e => update("category", e.target.value)} className="w-full h-9 px-3 rounded-xl bg-input border border-border text-foreground text-sm">
+          <select
+            value={form.category}
+            onChange={e => {
+              // A new outfit's number follows the type it is filed under: changing the
+              // type moves the suggestion to that type's next number, unless the number
+              // was typed by hand.
+              const nextCategory = e.target.value;
+              setForm(f => {
+                const previousSuggestion = nextOutfitRotationNumber(character?.character_closet, null, f.category);
+                const untouched = String(f.rotation_number) === String(previousSuggestion);
+                return {
+                  ...f,
+                  category: nextCategory,
+                  rotation_number: (!initialValues && untouched)
+                    ? nextOutfitRotationNumber(character?.character_closet, null, nextCategory)
+                    : f.rotation_number,
+                };
+              });
+            }}
+            className="w-full h-9 px-3 rounded-xl bg-input border border-border text-foreground text-sm"
+          >
             {OUTFIT_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.emoji} {c.label}</option>)}
           </select>
         </div>

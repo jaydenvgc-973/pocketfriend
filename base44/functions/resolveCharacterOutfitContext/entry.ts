@@ -398,15 +398,17 @@ const FALLBACK_CHAINS = {
   swimwear:     ['swimwear', 'gym', 'daily_casual'],
   gym:          ['gym', 'outdoor', 'daily_casual'],
   work:         ['work', 'daily_casual'],
-  formal:       ['formal', 'work', 'daily_casual'],
+  // Formal and Special Occasion are separate sections: nightclub clothing is not
+  // formal wear, and formal wear is not a nightclub outfit. Each falls back to Daily Casual.
+  formal:       ['formal', 'daily_casual'],
   church:       ['church', 'formal', 'daily_casual'],
-  nightlife:    ['nightlife', 'formal', 'date_night', 'daily_casual'],
-  date_night:   ['date_night', 'nightlife', 'formal', 'daily_casual'],
+  nightlife:    ['nightlife', 'date_night', 'special', 'daily_casual'],
+  date_night:   ['date_night', 'nightlife', 'special', 'daily_casual'],
   school:       ['school', 'daily_casual'],
   lounge:       ['lounge', 'daily_casual'],
   outdoor:      ['outdoor', 'daily_casual'],
   travel:       ['travel', 'outdoor', 'daily_casual'],
-  special:      ['special', 'formal', 'daily_casual'],
+  special:      ['special', 'nightlife', 'date_night', 'daily_casual'],
   cold_weather: ['cold_weather', 'outdoor', 'daily_casual'],
   hot_weather:  ['hot_weather', 'outdoor', 'daily_casual'],
   daily_casual: ['daily_casual', 'outdoor', 'lounge'],
@@ -422,6 +424,12 @@ const FALLBACK_CHAINS = {
 function resolveTargetCategory(character, locationCategory) {
   const presence = character?.resolved_presence_status || character?.location_status || '';
   const activity = (character?.current_activity || '').toLowerCase();
+
+  // AUTHORITATIVE WORK PRESENCE COMES FIRST: a character the records place at work is
+  // dressed for work, never in sleepwear or a towel because an activity line still says
+  // "getting ready" or "shower". Required uniforms are resolved before this function,
+  // so a mandatory uniform still outranks any closet selection.
+  if (character?.vacation_mode !== true && presence === 'at_work' && locationCategory !== 'gym') return 'work';
 
   if (/bath|shower|grooming/.test(activity)) return 'bath';
   if (presence === 'sleeping' || presence === 'napping' || presence === 'passed_out') return 'sleepwear';
@@ -489,7 +497,9 @@ function resolveTargetCategory(character, locationCategory) {
   // A character who traveled to a non-home location (park, gym, café, etc.) must NOT
   // wear loungewear even if resolved_presence_status is stale 'home' from before travel.
   // Mirrors resolveUserOutfitContext: requires BOTH home presence AND home location.
-  if (locationCategory === 'home') return 'lounge';
+  // Home loungewear is for being at HOME. Visiting another person's home does not
+  // change anyone into home clothing merely because the building is residential.
+  if (locationCategory === 'home' && (presence === 'home' || !presence)) return 'lounge';
   if (!locationCategory && presence === 'home') return 'lounge';
   if (/\b(relaxing|chilling|lounging|watching tv|at home)\b/.test(activity)) return 'lounge';
 

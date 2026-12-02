@@ -142,7 +142,7 @@ function AddOutfitForm({ displayName, gender, userEmail, closet = [], onSave, on
   const [form, setForm] = useState({
     // A new outfit continues the closet's rotation sequence: three outfits already in
     // the closet make this the fourth.
-    label: "", category: "daily_casual", rotation_number: nextOutfitRotationNumber(closet, null), top: "", bottom: "", shoes: "",
+    label: "", category: "daily_casual", rotation_number: nextOutfitRotationNumber(closet, null, "daily_casual"), top: "", bottom: "", shoes: "",
     outerwear: "", accessories: "", hair_state: "", full_description: "", is_favorite: false,
   });
   const [genPrompt, setGenPrompt] = useState("");
@@ -313,7 +313,23 @@ Return JSON:
           <Input value={form.label} onChange={e => update("label", e.target.value)} placeholder="Outfit name *" className="h-9 text-sm rounded-xl" />
         </div>
         <div className="col-span-2">
-          <select value={form.category} onChange={e => update("category", e.target.value)} className="w-full h-9 px-3 rounded-xl bg-input border border-border text-foreground text-sm">
+          <select
+            value={form.category}
+            onChange={e => {
+              // The number follows the type the outfit is filed under.
+              const nextCategory = e.target.value;
+              setForm(f => {
+                const previousSuggestion = nextOutfitRotationNumber(closet, null, f.category);
+                const untouched = String(f.rotation_number) === String(previousSuggestion);
+                return {
+                  ...f,
+                  category: nextCategory,
+                  rotation_number: untouched ? nextOutfitRotationNumber(closet, null, nextCategory) : f.rotation_number,
+                };
+              });
+            }}
+            className="w-full h-9 px-3 rounded-xl bg-input border border-border text-foreground text-sm"
+          >
             {OUTFIT_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.emoji} {c.label}</option>)}
           </select>
         </div>
