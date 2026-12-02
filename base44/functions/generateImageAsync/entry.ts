@@ -1277,6 +1277,9 @@ Deno.serve(async (req) => {
             locationId: _outfitLocId,
             locationCategory: null,
             ownerEmail: requestingUser,
+            // This conversation's own record of what has been taken off — a coat removed in
+            // this chat stays removed in every picture of it, and never follows them into another.
+            conversationId: msgList?.[0]?.conversation_id || null,
           });
           if (outfitRes?.text) {
             charDesc = charDesc ? `${charDesc}. Currently wearing: ${outfitRes.text}` : `Currently wearing: ${outfitRes.text}`;
@@ -1712,6 +1715,7 @@ Deno.serve(async (req) => {
               locationId: _addlOutfitLocId,
               locationCategory: null,
               ownerEmail: requestingUser,
+              conversationId: msgList?.[0]?.conversation_id || null,
             });
             addlOutfitText = addlOutfitRes?.text || null;
           } catch (addlOutfitErr) {

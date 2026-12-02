@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { buildSealedSubjectBundles } from "@/lib/sceneSubjectBundle";
-import { deriveScenePhysicalState, buildPhysicalContinuityBlock } from "@/lib/scenePhysicalState";
+import { deriveScenePhysicalState, buildPhysicalContinuityBlock, applyEstablishedRemovals } from "@/lib/scenePhysicalState";
 import {
   buildSceneNameReferenceKey,
   buildSceneParticipantReferenceKey,
@@ -268,7 +268,16 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // off, a jacket already removed — is stated AFTER their outfit locks, so a new picture
     // never dresses them again from the avatar, the saved outfit or an earlier image.
     const physicalState = deriveScenePhysicalState(transcriptRef.current, finalParticipants);
-    const sealedBundles = buildSealedSubjectBundles(finalParticipants, refKey, location)
+    // A garment the scene has already taken off is removed from that person's own outfit
+    // pieces before the outfit lock is written, so the picture is never told to draw a coat
+    // or a pair of sneakers the scene has established are off. The saved outfit is untouched,
+    // and the established bathing/showering pictures are left exactly as they are.
+    const picturedParticipants = finalParticipants.map((p) => {
+      if (!p.resolvedOutfit) return p;
+      const adjusted = applyEstablishedRemovals(p.resolvedOutfit, physicalState[p.id]?.removed || []);
+      return adjusted === p.resolvedOutfit ? p : { ...p, resolvedOutfit: adjusted };
+    });
+    const sealedBundles = buildSealedSubjectBundles(picturedParticipants, refKey, location)
       + buildPhysicalContinuityBlock(physicalState, finalParticipants);
 
     // ── NAME REFERENCE KEY — maps each prompt name → Character ID / User ID ──

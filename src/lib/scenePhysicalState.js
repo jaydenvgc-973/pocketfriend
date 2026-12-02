@@ -83,6 +83,10 @@ function resolveSubject(sentence, speaker, people) {
   if (named.length === 1 && named[0].id !== speaker?.id) return named[0];
   if (/\b(i|i'm|im|i’ve|my|me|myself)\b/i.test(sentence) && speaker) return speaker;
   if (named.length === 1) return named[0];
+  // A sentence that names nobody still belongs to somebody when only one person is here.
+  // "He kicks his sneakers off and climbs into bed" is about that one person — treating it
+  // as nobody's is what let the sneakers stay on through every picture of the scene.
+  if (named.length === 0 && people.length === 1) return people[0];
   return speaker || null;
 }
 
@@ -152,6 +156,40 @@ export function deriveScenePhysicalState(messages, people = []) {
 function labelFor(key) {
   const garment = GARMENTS.find((g) => g.key === key);
   return garment ? garment.label : key;
+}
+
+// The words an outfit's own piece list uses for each garment. An outfit is stored as its
+// individual pieces ("white cotton t-shirt, blue jeans, white sneakers"), so a garment the
+// scene has taken off is found by the words that piece is written with.
+const PIECE_NOUNS = {
+  jacket: /\b(jacket|coat|blazer|cardigan|hoodie|parka|trench|windbreaker)\b/i,
+  shirt: /\b(shirt|t-shirt|tee|tank|blouse|sweater|sweatshirt|button-down|polo|top)\b/i,
+  pants: /\b(pants|jeans|trousers|shorts|skirt|leggings)\b/i,
+  shoes: /\b(shoes|boots|sneakers|heels|sandals|slippers|flats|loafers|trainers)\b/i,
+  socks: /\b(socks|stockings)\b/i,
+  hat: /\b(hat|cap|beanie|beret)\b/i,
+};
+
+/**
+ * Take the pieces the scene has established are off out of an outfit's own piece list.
+ *
+ * The saved outfit is never edited and the closet is never touched: this only changes the
+ * text handed to the picture, exactly as weather adaptation does. Everything the person is
+ * still wearing stays word for word.
+ *
+ * @param {string} outfitText  The outfit's pieces, comma-separated
+ * @param {string[]} removedKeys  Garment keys the scene has established are off
+ * @returns {string} The same outfit with those pieces absent
+ */
+export function applyEstablishedRemovals(outfitText, removedKeys = []) {
+  if (!outfitText || !Array.isArray(removedKeys) || removedKeys.length === 0) return outfitText;
+  const patterns = removedKeys.map((k) => PIECE_NOUNS[k]).filter(Boolean);
+  if (patterns.length === 0) return outfitText;
+  const pieces = outfitText.split(',').map((s) => s.trim()).filter(Boolean);
+  const kept = pieces.filter((piece) => !patterns.some((re) => re.test(piece)));
+  // A single unbroken description cannot be split into pieces — leaving it whole is better
+  // than handing the picture no clothing at all.
+  return kept.length > 0 ? kept.join(', ') : outfitText;
 }
 
 /**

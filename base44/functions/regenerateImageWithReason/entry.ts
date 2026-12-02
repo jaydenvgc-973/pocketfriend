@@ -1125,6 +1125,8 @@ Deno.serve(async (req) => {
             locationId: _regenOutfitLocId,
             locationCategory: null,
             ownerEmail: requestingUser,
+            // Regenerating the same conversation's picture must honor what it already took off.
+            conversationId: message?.conversation_id || null,
           });
           if (outfitRes?.text) {
             charDesc = charDesc ? `${charDesc}. Currently wearing: ${outfitRes.text}` : `Currently wearing: ${outfitRes.text}`;
@@ -1762,6 +1764,7 @@ Deno.serve(async (req) => {
                 locationId: _bundleLocId,
                 locationCategory: null,
                 ownerEmail: requestingUser,
+                conversationId: message?.conversation_id || null,
               });
               outfitText = outfitRes?.text || null;
             } catch (bundleOutfitErr) {

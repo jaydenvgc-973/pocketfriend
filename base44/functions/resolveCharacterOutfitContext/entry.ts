@@ -528,13 +528,99 @@ function buildOutfitText(outfit) {
   return null;
 }
 
+// ── ESTABLISHED CLOTHING ADJUSTMENTS ──────────────────────────────────────────
+// An outfit is a person's established wardrobe, not a permanent uniform. A coat they were
+// told to take off, sneakers kicked off before bed: once the conversation has recorded it,
+// the picture must agree. Nothing is stored for this and no field is added — it is a read
+// of the messages that conversation already has, scoped to that conversation alone, so a
+// removal from one chat never follows the character into another.
+const PIECE_NOUNS: Record<string, RegExp> = {
+  jacket: /\b(jacket|coat|blazer|cardigan|hoodie|parka|trench|windbreaker)\b/i,
+  shirt: /\b(shirt|t-shirt|tee|tank|blouse|sweater|sweatshirt|button-down|polo|top)\b/i,
+  pants: /\b(pants|jeans|trousers|shorts|skirt|leggings)\b/i,
+  shoes: /\b(shoes|boots|sneakers|heels|sandals|slippers|flats|loafers|trainers)\b/i,
+  socks: /\b(socks|stockings)\b/i,
+  hat: /\b(hat|cap|beanie|beret)\b/i,
+};
+const GARMENT_KEYS = Object.keys(PIECE_NOUNS);
+// A garment leaving the body — the verb and the "off" usually sit either side of the garment.
+const REMOVAL_SHAPE = /\b(tak(?:e|es|ing)|took|pul(?:l|ls|ling)|pulled|peel(?:s|ed|ing)?|strip(?:s|ped|ping)|slip(?:s|ped|ping)|remov(?:e|es|ed|ing)|kick(?:s|ed|ing))\b[^.!?]{0,40}\boff\b/i;
+// A consideration, a plan or a possibility never changes what is being worn.
+const NON_COMMITTAL = /\b(might|may|could|maybe|perhaps|probably|should|would|if|unless|wonder|wondering|thinking about|considering|planning to|not yet|never mind|joking|kidding)\b/i;
+const BARE_STATES: Array<[string, RegExp]> = [
+  ['shirt', /(shirtless|bare-chested|bare chested|topless|bare torso|chest bare)/i],
+  ['shoes', /(barefoot|bare foot|no shoes)/i],
+];
+
+function isRestoration(lower: string): boolean {
+  if (/\bback on\b/.test(lower)) return true;
+  if (/\b(got|gets|getting) dressed\b/.test(lower)) return true;
+  return /\b(put(?:s|ting)?|slipp(?:ed|ing)?)\b[^.!?]{0,30}\bon\b(?!\s+(?:the|a|an|top of)\b)/i.test(lower);
+}
+
+function isRemoval(lower: string): boolean {
+  if (REMOVAL_SHAPE.test(lower)) return true;
+  return /\b(off|gone)\b/.test(lower);
+}
+
+// Read a conversation and return the garments it has established are off right now.
+function deriveEstablishedRemovals(messages: any[], character: any): string[] {
+  const removed = new Set<string>();
+  const name = String(character?.name || '').toLowerCase();
+  const idsInConvo = [...new Set(messages.map((m: any) => m?.character_id).filter(Boolean))];
+  const soleCharacterId = idsInConvo.length === 1 ? idsInConvo[0] : null;
+
+  for (const m of messages) {
+    const text = String(m?.content || '').trim();
+    if (!text) continue;
+    // The user's own request is not the completed action — only what the character or the
+    // narration recorded as done counts.
+    if (m.sender_type === 'user') continue;
+    if (m.character_id && m.character_id !== character.id) continue;
+    // A line with no character attached belongs to this character only when it names them,
+    // or when they are the only character in this conversation.
+    if (!m.character_id && !(name && text.toLowerCase().includes(name)) && soleCharacterId !== character.id) continue;
+
+    for (const sentence of text.split(/(?<=[.!?…])\s+/)) {
+      if (!sentence) continue;
+      if (/\?\s*$/.test(sentence)) continue;
+      if (NON_COMMITTAL.test(sentence)) continue;
+      const lower = sentence.toLowerCase();
+
+      for (const [key, re] of BARE_STATES) {
+        if (re.test(lower)) removed.add(key);
+      }
+
+      const keys = GARMENT_KEYS.filter((k) => PIECE_NOUNS[k].test(lower));
+      if (keys.length === 0) continue;
+      // The first garment named is the one the sentence is about.
+      const key = keys[0];
+      if (isRestoration(lower)) removed.delete(key);
+      else if (isRemoval(lower)) removed.add(key);
+    }
+  }
+  return [...removed];
+}
+
+// Take those pieces out of the outfit's own piece list. The saved outfit and the closet are
+// never edited — this changes only the text handed to the picture, exactly as weather
+// adaptation does. Everything still worn stays word for word.
+function stripRemovedPieces(outfitText: string, removedKeys: string[]): string {
+  if (!outfitText || removedKeys.length === 0) return outfitText;
+  const patterns = removedKeys.map((k) => PIECE_NOUNS[k]).filter(Boolean);
+  if (patterns.length === 0) return outfitText;
+  const pieces = outfitText.split(',').map((s) => s.trim()).filter(Boolean);
+  const kept = pieces.filter((piece) => !patterns.some((re) => re.test(piece)));
+  return kept.length > 0 ? kept.join(', ') : outfitText;
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me().catch(() => null);
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { characterId, locationCategory, locationId, ownerEmail } = await req.json();
+    const { characterId, locationCategory, locationId, ownerEmail, conversationId } = await req.json();
 
     if (!characterId) {
       return Response.json({ error: 'characterId is required' }, { status: 400 });
@@ -571,6 +657,42 @@ Deno.serve(async (req) => {
     if (!character) {
       console.warn(`[resolveCharacterOutfitContext] Character ${characterId} not found`);
       return Response.json({ text: null, source: 'character_not_found', category: null });
+    }
+
+    // ── WHAT THIS CONVERSATION HAS ESTABLISHED ABOUT THEIR CLOTHING ──────────────
+    // Read from the messages this conversation already has. Nothing is written and no state
+    // is created: the adjustment lives exactly as long as the conversation that made it.
+    let establishedRemovals: string[] = [];
+    if (conversationId) {
+      try {
+        const recent = await base44.asServiceRole.entities.Message.filter(
+          { conversation_id: conversationId }, '-created_date', 40
+        ).catch(() => []) || [];
+        establishedRemovals = deriveEstablishedRemovals([...recent].reverse(), character);
+        if (establishedRemovals.length) {
+          console.log(`[resolveCharacterOutfitContext] Established clothing adjustment for "${character.name}": ${establishedRemovals.join(', ')} off`);
+        }
+      } catch { /* non-blocking — an adjustment is never allowed to break outfit resolution */ }
+    }
+
+    // Every clothing result leaves through here, so an adjustment established by the
+    // conversation is applied to all of them and none can quietly restore a removed piece.
+    const finish = (payload: any) => {
+      const text = payload?.text;
+      if (!text || establishedRemovals.length === 0) return Response.json(payload);
+      const adjusted = stripRemovedPieces(text, establishedRemovals);
+      if (adjusted === text) return Response.json(payload);
+      console.log(`[resolveCharacterOutfitContext] ✅ ADJUSTED for "${character.name}": "${adjusted.substring(0, 90)}"`);
+      return Response.json({ ...payload, text: adjusted, removed_pieces: establishedRemovals });
+    };
+
+    // ── ACTIVE BATHING ──────────────────────────────────────────────────────────
+    // Someone who is actually under the water is not wearing an outfit, a towel or a robe.
+    // The picture is kept discreet by its framing, and the moment they are done the normal
+    // contextual selection dresses them again — nothing is saved for this.
+    if (isActivelyBathing(character)) {
+      console.log(`[resolveCharacterOutfitContext] ✅ BATHING for "${character.name}" (activity="${character.current_activity}")`);
+      return Response.json({ text: BATHING_CLOTHING, source: 'bathing', category: 'bath' });
     }
 
     // ── HOSPITALIZED PATIENT ────────────────────────────────────────────────────
@@ -652,7 +774,7 @@ Deno.serve(async (req) => {
       const co = character.current_outfit;
       const t = co ? buildOutfitText(co) || co.label?.trim() || null : null;
       console.warn(`[resolveCharacterOutfitContext] ⚠️ No closet for "${character.name}" — ${t ? 'using current_outfit stub' : 'no wardrobe constraint'}`);
-      return Response.json({ text: t, source: t ? 'current_outfit_no_closet_fallback' : 'no_closet', category: null });
+      return finish({ text: t, source: t ? 'current_outfit_no_closet_fallback' : 'no_closet', category: null });
     }
 
     // ── PRIORITY 1.5: SPECIAL OCCASION (StoryEvent today) ─────────────────────
@@ -713,7 +835,7 @@ Deno.serve(async (req) => {
               const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
               if (t) {
                 console.log(`[resolveCharacterOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${t.substring(0,80)}"`);
-                return Response.json({ text: t, source: 'today_category_override', category: cat });
+                return finish({ text: t, source: 'today_category_override', category: cat });
               }
             }
           }
@@ -744,7 +866,7 @@ Deno.serve(async (req) => {
         const t = buildOutfitText(picked) || picked.label?.trim() || null;
         if (t) {
           console.log(`[resolveCharacterOutfitContext] ✅ ROTATION_ON cat="${cat}" idx=${stableIndex % candidates.length}/${candidates.length} rot_num=${picked.rotation_number ?? 'none'} → "${t.substring(0,80)}"`);
-          return Response.json({ text: t, source: 'closet_rotation', category: cat });
+          return finish({ text: t, source: 'closet_rotation', category: cat });
         }
       }
 
@@ -763,7 +885,7 @@ Deno.serve(async (req) => {
           const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
           if (t) {
             console.log(`[resolveCharacterOutfitContext] ✅ ROTATION_OFF manual_category cat="${cat}" → "${t.substring(0,80)}"`);
-            return Response.json({ text: t, source: 'rotation_off_manual_category', category: cat });
+            return finish({ text: t, source: 'rotation_off_manual_category', category: cat });
           }
         }
       }
@@ -782,7 +904,7 @@ Deno.serve(async (req) => {
     const t = selectedOutfit ? buildOutfitText(selectedOutfit) || selectedOutfit.label?.trim() || null : null;
     if (t) {
       console.log(`[resolveCharacterOutfitContext] ✅ ROTATION_OFF current_outfit → "${t.substring(0,80)}"`);
-      return Response.json({ text: t, source: 'rotation_off_current_outfit', category: selectedOutfit?.category || targetCategory });
+      return finish({ text: t, source: 'rotation_off_current_outfit', category: selectedOutfit?.category || targetCategory });
     }
 
     // current_outfit ID found but outfit deleted from closet — treat as null
