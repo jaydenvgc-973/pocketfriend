@@ -614,6 +614,24 @@ function stripRemovedPieces(outfitText: string, removedKeys: string[]): string {
   return kept.length > 0 ? kept.join(', ') : outfitText;
 }
 
+// ── ACTUAL BATHING ────────────────────────────────────────────────────────────
+// A person who is actually under the water is not wearing an outfit. A bathrobe or a towel
+// belongs before and after bathing, never during it. This is established behavior and must
+// not be removed: the outfit authority returns no clothing at all while they are washing,
+// and the picture stays discreet through its own framing.
+const BATHING_CLOTHING = 'nothing worn — they are washing right now; no towel, no robe and no outfit while they are under the water';
+const BATHING_ACTIVITY = /\b(shower(?:ing)?|in the shower|taking a (?:shower|bath)|bathing|in the bath|washing (?:himself|herself|themselves))\b/i;
+const NOT_BATHING = /\b(getting ready|about to|after (?:the|a) (?:shower|bath)|drying off|dried off|finished|done|out of the (?:shower|bath)|before (?:the|a) (?:shower|bath))\b/i;
+
+function isActivelyBathing(character: any): boolean {
+  const activity = String(character?.current_activity || '');
+  if (!activity) return false;
+  if (!BATHING_ACTIVITY.test(activity)) return false;
+  if (NOT_BATHING.test(activity)) return false;
+  // On shift they are dressed for work, whatever the activity line says.
+  return character?.resolved_presence_status !== 'at_work';
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);

@@ -51,6 +51,11 @@ async function petOnRecord(ownerEmail, characterId) {
   return pet;
 }
 
+// Someone who is actually under the water is wearing nothing — no towel, no robe, no saved
+// outfit. The picture stays discreet through its framing, and the moment they are done the
+// normal clothing resolution dresses them again. Established behavior: never remove this.
+const BATHING_CLOTHING_STATE = 'nothing worn — they are washing right now; no towel, no robe and no outfit while they are under the water';
+
 function stripNoOtherPeopleClause(prompt) {
   return String(prompt || "")
     .replace(/\s*No other people(?:, no coworkers)?\./gi, "")
@@ -270,11 +275,13 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     const physicalState = deriveScenePhysicalState(transcriptRef.current, finalParticipants);
     // A garment the scene has already taken off is removed from that person's own outfit
     // pieces before the outfit lock is written, so the picture is never told to draw a coat
-    // or a pair of sneakers the scene has established are off. The saved outfit is untouched,
-    // and the established bathing/showering pictures are left exactly as they are.
+    // or a pair of sneakers the scene has established are off. The saved outfit is untouched.
+    // Someone who is actually washing wears nothing at all — no towel, no robe, no outfit —
+    // and the picture stays discreet through its own framing. This is established behavior.
     const picturedParticipants = finalParticipants.map((p) => {
-      if (!p.resolvedOutfit) return p;
-      const adjusted = applyEstablishedRemovals(p.resolvedOutfit, physicalState[p.id]?.removed || []);
+      const base = showerState ? BATHING_CLOTHING_STATE : p.resolvedOutfit;
+      if (!base) return p;
+      const adjusted = applyEstablishedRemovals(base, physicalState[p.id]?.removed || []);
       return adjusted === p.resolvedOutfit ? p : { ...p, resolvedOutfit: adjusted };
     });
     const sealedBundles = buildSealedSubjectBundles(picturedParticipants, refKey, location)
