@@ -1,53 +1,33 @@
 import { Calendar } from "lucide-react";
-import { resolveGroupTodaySelection } from "@/lib/outfitRotationEngine";
+import {
+  resolveGroupTodaySelection,
+  OUTFIT_CATEGORIES,
+  OUTFIT_GROUP_CATEGORIES as GROUP_CATEGORIES,
+  OUTFIT_ROTATION_SECTIONS,
+  categoryOrder,
+} from "@/lib/outfitRotationEngine";
 
 /**
  * RotationSchedulePreview
  *
- * Shows "Tomorrow's scheduled outfit" for each rotation GROUP:
- *   Home | Daily Wear | Special Occasion | Activity
+ * Shows today's and tomorrow's scheduled outfit for each rotation SECTION:
+ *   Home | Daily Wear | Gym / Workout | Swimming | Special Occasion | Employment | Formal
  *
- * One next-outfit preview per group (not per sub-category).
- * All outfits across the group's sub-categories compete in a single pool.
+ * One preview per section (not per outfit type). All outfits across the section's
+ * types compete in a single pool. Section order is display order only — it is not
+ * a clothing selection priority.
  *
  * Rules (permanent):
  *  - Purely based on rotation_number values — no weather, medical, or transitional modifiers
  *  - Manual overrides for today do NOT change tomorrow's sequence
  *  - "Tomorrow" = dayOfYear+1 (Eastern Time date) + characterId hash
- *  - Duplicates within the group pool → conflict warning
+ *  - Numbers are chronological within each outfit type, so a repeated number across
+ *    different types is normal; only a duplicate inside the same type is a conflict
  *  - No numbered outfits → explains clearly
  *  - Rotation off → shows locked message
  */
 
-const OUTFIT_CATEGORIES = [
-  { value: "lounge",       label: "Lounge / Home",       emoji: "🛋️", group: "Home" },
-  { value: "sleepwear",    label: "Sleepwear",            emoji: "😴", group: "Home" },
-  { value: "bath",         label: "Bath / Robe",          emoji: "🛁", group: "Home" },
-  { value: "daily_casual", label: "Daily Casual",         emoji: "👕", group: "Daily Wear" },
-  { value: "work",         label: "Work",                 emoji: "👔", group: "Daily Wear" },
-  { value: "school",       label: "School",               emoji: "🎒", group: "Daily Wear" },
-  { value: "outdoor",      label: "Outdoor / Errands",    emoji: "🌳", group: "Daily Wear" },
-  { value: "nightlife",    label: "Nightlife / Party",    emoji: "🌃", group: "Daily Wear" },
-  { value: "formal",       label: "Formal",               emoji: "🎩", group: "Special Occasion" },
-  { value: "date_night",   label: "Date Night",           emoji: "💘", group: "Special Occasion" },
-  { value: "church",       label: "Church / Religious",   emoji: "🛐", group: "Special Occasion" },
-  { value: "special",      label: "Special / Statement",  emoji: "✨", group: "Special Occasion" },
-  { value: "gym",          label: "Gym / Workout",        emoji: "🏋️", group: "Activity" },
-  { value: "swimwear",     label: "Swimwear",             emoji: "🏊", group: "Activity" },
-];
-
-const GROUPS = [
-  { key: "Home",             emoji: "🏠" },
-  { key: "Daily Wear",       emoji: "👕" },
-  { key: "Special Occasion", emoji: "✨" },
-  { key: "Activity",         emoji: "🏋️" },
-];
-
-const GROUP_CATEGORIES = OUTFIT_CATEGORIES.reduce((acc, c) => {
-  if (!acc[c.group]) acc[c.group] = [];
-  acc[c.group].push(c.value);
-  return acc;
-}, {});
+const GROUPS = OUTFIT_ROTATION_SECTIONS;
 
 /** Eastern Time "tomorrow" day-of-year, deterministic */
 function getTomorrowDayOfYear() {
@@ -77,19 +57,22 @@ function getGroupPreview(groupKey, outfits, rotationEnabled, characterId, dayOfY
 
   if (!rotationEnabled) return { state: 'rotation_off' };
 
+  // Numbers restart at #1 inside each outfit type, so order by type first, then by
+  // that type's own number, and only a repeat inside the SAME type is a conflict.
   const numbered = pool
     .filter(o => o.rotation_number != null && o.rotation_number !== "")
-    .sort((a, b) => Number(a.rotation_number) - Number(b.rotation_number));
+    .sort((a, b) => (categoryOrder(a.category) - categoryOrder(b.category))
+      || (Number(a.rotation_number) - Number(b.rotation_number)));
 
   if (numbered.length === 0) return { state: 'no_numbered', total: pool.length };
 
-  // Check for duplicate rotation numbers within the group pool
+  // Check for duplicate rotation numbers within each outfit type
   const seen = new Set();
   let hasDuplicate = false;
   for (const o of numbered) {
-    const n = Number(o.rotation_number);
-    if (seen.has(n)) { hasDuplicate = true; break; }
-    seen.add(n);
+    const key = `${o.category}#${Number(o.rotation_number)}`;
+    if (seen.has(key)) { hasDuplicate = true; break; }
+    seen.add(key);
   }
   if (hasDuplicate) return { state: 'conflict' };
 

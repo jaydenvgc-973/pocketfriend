@@ -29,19 +29,42 @@ export const OUTFIT_CATEGORIES = [
   { value: "bath",          label: "Bath / Robe",            emoji: "🛁", group: "Home" },
   // Daily Wear
   { value: "daily_casual",  label: "Daily Casual",           emoji: "👕", group: "Daily Wear" },
-  { value: "work",          label: "Work",                   emoji: "👔", group: "Daily Wear" },
-  { value: "school",        label: "School",                 emoji: "🎒", group: "Daily Wear" },
   { value: "outdoor",       label: "Outdoor / Errands",      emoji: "🌳", group: "Daily Wear" },
-  { value: "nightlife",     label: "Nightlife / Party",      emoji: "🌃", group: "Daily Wear" },
+  { value: "school",        label: "School",                 emoji: "🎒", group: "Daily Wear" },
+  // Gym / Workout
+  { value: "gym",           label: "Gym / Workout",          emoji: "🏋️", group: "Gym / Workout" },
+  // Swimming
+  { value: "swimwear",      label: "Swimwear",               emoji: "🏊", group: "Swimming" },
   // Special Occasion
-  { value: "formal",        label: "Formal",                 emoji: "🎩", group: "Special Occasion" },
+  { value: "nightlife",     label: "Nightlife / Party",      emoji: "🌃", group: "Special Occasion" },
   { value: "date_night",    label: "Date Night",             emoji: "💘", group: "Special Occasion" },
-  { value: "church",        label: "Church / Religious",     emoji: "🛐", group: "Special Occasion" },
   { value: "special",       label: "Special / Statement",    emoji: "✨", group: "Special Occasion" },
-  // Activity
-  { value: "gym",           label: "Gym / Workout",          emoji: "🏋️", group: "Activity" },
-  { value: "swimwear",      label: "Swimwear",               emoji: "🏊", group: "Activity" },
+  // Employment
+  { value: "work",          label: "Work",                   emoji: "👔", group: "Employment" },
+  // Formal
+  { value: "formal",        label: "Formal",                 emoji: "🎩", group: "Formal" },
+  { value: "church",        label: "Church / Religious",     emoji: "🛐", group: "Formal" },
 ];
+
+// ── ROTATION SECTIONS ──────────────────────────────────────────────────────────
+// The seven sections of the rotation interface, in their display order.
+// These are rotation sections, not outfit types: every outfit type above stays
+// available in the Character Closet and in purchases exactly as before.
+export const OUTFIT_ROTATION_SECTIONS = [
+  { key: "Home",             emoji: "🏠" },
+  { key: "Daily Wear",       emoji: "👕" },
+  { key: "Gym / Workout",    emoji: "🏋️" },
+  { key: "Swimming",         emoji: "🏊" },
+  { key: "Special Occasion", emoji: "✨" },
+  { key: "Employment",       emoji: "👔" },
+  { key: "Formal",           emoji: "🎩" },
+];
+
+/** Category order — used to order outfits that legitimately share a number across types. */
+export function categoryOrder(category) {
+  const i = OUTFIT_CATEGORIES.findIndex(c => c.value === category);
+  return i === -1 ? OUTFIT_CATEGORIES.length : i;
+}
 
 // ── ACTIVITY / LOCATION → CATEGORY MAPPING ─────────────────────────────────────
 const ACTIVITY_CATEGORY_MAP = [
@@ -173,6 +196,13 @@ export function resolveTargetCategory(character, activityText = '', locationCate
   const currentActivity = (character?.current_activity || '').toLowerCase();
   const combined = `${activityText} ${currentActivity}`.toLowerCase();
 
+  // ── PRIORITY 0: AUTHORITATIVE WORK PRESENCE ─────────────────────────────────
+  // The records that place someone at work outrank a stale activity line ("getting
+  // ready", "shower", "nap"): a character at work is dressed for work, never in
+  // sleepwear or a towel. Uniforms are resolved before this engine runs, so a required
+  // uniform still wins over this and over any closet selection.
+  if (character?.vacation_mode !== true && presenceStatus === 'at_work' && locationCategory !== 'gym') return 'work';
+
   // ── PRIORITY 1: BATH STATE ──────────────────────────────────────────────────
   if (ACTIVITY_CATEGORY_MAP[0].activities.some(a => combined.includes(a))) return 'bath';
 
@@ -229,7 +259,10 @@ export function resolveTargetCategory(character, activityText = '', locationCate
   // Vacation Mode suppresses workplace/business/school location-category mappings.
   if (locationCategory) {
     const mapped = LOCATION_CATEGORY_TO_OUTFIT[locationCategory];
-    if (mapped && !(character?.vacation_mode === true && ['work', 'school'].includes(mapped))) {
+    // A residential building is not this character's living room. Visiting another
+    // person's home does not change anyone into home clothing — only being at home does.
+    const isSomeoneElsesHome = locationCategory === 'home' && presenceStatus !== 'home';
+    if (mapped && !isSomeoneElsesHome && !(character?.vacation_mode === true && ['work', 'school'].includes(mapped))) {
       return mapped;
     }
   }
@@ -367,15 +400,17 @@ function buildFallbackChain(targetCategory) {
     sleepwear:    ['sleepwear', 'lounge', 'daily_casual'],
     swimwear:     ['swimwear', 'gym', 'daily_casual'],
     gym:          ['gym', 'outdoor', 'daily_casual'],
-    work:         ['work', 'formal', 'daily_casual'],
-    formal:       ['formal', 'work', 'daily_casual'],
-    church:       ['church', 'formal', 'work', 'daily_casual'],
+    // Employment falls back to Daily Casual only. A nightclub outfit, formal wear,
+    // sleepwear, a towel or swimwear is never employment clothing.
+    work:         ['work', 'daily_casual'],
+    formal:       ['formal', 'daily_casual'],
+    church:       ['church', 'formal', 'daily_casual'],
     nightlife:    ['nightlife', 'date_night', 'special', 'daily_casual'],
-    date_night:   ['date_night', 'nightlife', 'formal', 'daily_casual'],
-    school:       ['school', 'daily_casual', 'work'],
+    date_night:   ['date_night', 'nightlife', 'special', 'daily_casual'],
+    school:       ['school', 'daily_casual'],
     lounge:       ['lounge', 'daily_casual', 'sleepwear'],
     outdoor:      ['outdoor', 'daily_casual'],
-    special:      ['special', 'formal', 'daily_casual'],
+    special:      ['special', 'nightlife', 'date_night', 'daily_casual'],
     daily_casual: ['daily_casual', 'outdoor', 'lounge'],
     // Legacy values — if an existing outfit has one of these categories saved in DB,
     // fall through to the nearest approved category. Never surface as selection options.
@@ -593,16 +628,20 @@ export function resolveGroupTodaySelection(character, group) {
       }
     }
   }
+  // Numbering is chronological WITHIN each outfit type, so two different types may
+  // legitimately both hold #1. Order by type first, then by the type's own number,
+  // and only a repeated number inside the SAME type is a real conflict.
   const numbered = pool
     .filter(o => o.rotation_number != null && o.rotation_number !== "")
-    .sort((a, b) => Number(a.rotation_number) - Number(b.rotation_number));
+    .sort((a, b) => (categoryOrder(a.category) - categoryOrder(b.category))
+      || (Number(a.rotation_number) - Number(b.rotation_number)));
   if (numbered.length === 0) return { state: 'no_numbered', total: pool.length };
   const seen = new Set();
   let hasDuplicate = false;
   for (const o of numbered) {
-    const n = Number(o.rotation_number);
-    if (seen.has(n)) { hasDuplicate = true; break; }
-    seen.add(n);
+    const key = `${o.category}#${Number(o.rotation_number)}`;
+    if (seen.has(key)) { hasDuplicate = true; break; }
+    seen.add(key);
   }
   if (hasDuplicate) return { state: 'conflict' };
   const etNow = getETNow();
