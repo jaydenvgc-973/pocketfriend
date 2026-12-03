@@ -6,6 +6,7 @@ import { isUnhousedLivingSpace, hasHousedVenueType, isUnhousedResidenceUnit } fr
 import { lockedRecoveryYardZoneNames } from "@/lib/recoveryYardZones";
 import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
 import { sleepZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
+import { readDistrictReference, writeDistrictReference } from "@/lib/spaceDesignations";
 
 /**
  * ResidentialUnitsSections — the living arrangements inside one property.
@@ -181,6 +182,11 @@ export default function ResidentialUnitsSections({
               onChange={setHousedUnits}
               isWorld={isWorld}
               worldCity={worldCity}
+              districtReferenceFor={(spaceId) => readDistrictReference(form.resident_housing_context, spaceId)}
+              onChangeDistrict={(spaceId, zoneName) => setForm(p => ({
+                ...p,
+                resident_housing_context: writeDistrictReference(p.resident_housing_context, spaceId, zoneName),
+              }))}
               sleepZoneFor={sleepZoneFor}
               onChangeSleepZone={changeSleepZone}
               {...labels}
@@ -208,6 +214,13 @@ export default function ResidentialUnitsSections({
           locationName={form.name}
           locationDescription={form.description}
           onChange={setUnhousedUnits}
+          isWorld={isWorld}
+          worldCity={worldCity}
+          districtReferenceFor={(spaceId) => readDistrictReference(form.resident_housing_context, spaceId)}
+          onChangeDistrict={(spaceId, zoneName) => setForm(p => ({
+            ...p,
+            resident_housing_context: writeDistrictReference(p.resident_housing_context, spaceId, zoneName),
+          }))}
           sleepZoneFor={sleepZoneFor}
           onChangeSleepZone={changeSleepZone}
         />

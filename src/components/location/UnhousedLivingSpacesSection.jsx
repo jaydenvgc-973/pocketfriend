@@ -35,6 +35,9 @@ export default function UnhousedLivingSpacesSection({
   // Inside a World each living space is in its own city; a regular property has one City.
   isWorld = false,
   worldCity = "",
+  // The World's own City/District each living space sits in, and the handler that saves it.
+  districtReferenceFor = () => "",
+  onChangeDistrict = null,
   // The same sleeping-zone assignment the residents list uses — one saved value.
   sleepZoneFor = () => "",
   onChangeSleepZone = null,
@@ -98,6 +101,8 @@ export default function UnhousedLivingSpacesSection({
           forcePhysicalSetting="outdoor"
           isWorld={isWorld}
           worldCity={worldCity}
+          districtReferenceFor={districtReferenceFor}
+          onChangeDistrict={onChangeDistrict}
         />
       )}
     </div>

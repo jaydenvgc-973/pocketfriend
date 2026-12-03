@@ -46,6 +46,18 @@ export function renameZoneInForm(form, index, rawName) {
         sameName(zi.zone_name, oldName) ? { ...zi, zone_name: trimmed } : zi
       ),
     })),
+    // A designation that names this zone follows the rename: the Access Point key, and any
+    // saved value that names it (a City/District reference, a person's own room). Every
+    // other entry in the map is kept exactly as it was.
+    resident_housing_context: (() => {
+      const context = form.resident_housing_context || {};
+      const next = {};
+      Object.entries(context).forEach(([key, value]) => {
+        const renamedKey = sameName(key, `access_point:${oldName}`) ? `access_point:${trimmed}` : key;
+        next[renamedKey] = sameName(value, oldName) ? trimmed : value;
+      });
+      return next;
+    })(),
   };
 }
 

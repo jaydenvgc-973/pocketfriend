@@ -66,6 +66,10 @@ export default function ApartmentManager({
   // the whole place, so no per-residence city is offered there.
   isWorld = false,
   worldCity = "",
+  // The World's own City/District this residence sits in, and the handler that saves it.
+  // Kept on the property's existing per-space map, never on another space.
+  districtReferenceFor = () => "",
+  onChangeDistrict = null,
   // Where each occupant of THIS residence usually sleeps, and the handler that saves it.
   // The same saved assignment the residents list shows — never a second copy.
   sleepZoneFor = () => "",
@@ -313,6 +317,24 @@ export default function ApartmentManager({
                       placeholder={worldCity || "City this residence is in"}
                       className="flex-1 h-6 px-1.5 rounded-lg bg-secondary border border-border text-[10px] text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/50"
                     />
+                  </div>
+                )}
+
+                {/* The World's own City/District this residence sits in. Optional; it never
+                    renames the World and never changes any space's City. */}
+                {isWorld && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-muted-foreground flex-shrink-0">District</span>
+                    <select
+                      value={districtReferenceFor?.(unit.unit_id) || ""}
+                      onChange={e => onChangeDistrict?.(unit.unit_id, e.target.value)}
+                      className="flex-1 h-6 px-1.5 rounded-lg bg-secondary border border-border text-[10px] text-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                    >
+                      <option value="">Not designated</option>
+                      {[...new Set((zones || []).map(z => z.zone_name).filter(Boolean))].map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
                   </div>
                 )}
 

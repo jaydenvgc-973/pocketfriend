@@ -29,6 +29,7 @@ import WorldsSection from "@/components/location/WorldsSection";
 import WorldCoverImageField from "@/components/location/WorldCoverImageField";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
 import ZonesSection from "@/components/location/ZonesSection";
+import { readAccessPoint, writeAccessPoint, writeDistrictReference } from "@/lib/spaceDesignations";
 import JailInmatePanel from "@/components/location/JailInmatePanel";
 import UniformsEditor from "@/components/location/UniformsEditor";
 import GroupedCharacterSelector from "@/components/location/GroupedCharacterSelector";
@@ -788,6 +789,19 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     update("zones", updated);
   };
 
+  // The property's point of entry. One zone per place: designating another moves it.
+  // It is a designation only — the zone keeps its name, position and images.
+  const updateZoneAccessPoint = (i, value) => {
+    const zoneName = form.zones[i]?.zone_name || "";
+    update("resident_housing_context", writeAccessPoint(form.resident_housing_context, value ? zoneName : ""));
+  };
+
+  // The City/District a World workspace or living space sits in. Worlds only, and it never
+  // renames the World or changes any space's own City.
+  const setSpaceDistrict = (spaceId, zoneName) => {
+    update("resident_housing_context", writeDistrictReference(form.resident_housing_context, spaceId, zoneName));
+  };
+
   const isGenericHome = form.is_default_generic;
   const canSave = form.name.trim() && (isGenericHome || form.zones.length > 0);
 
@@ -1113,6 +1127,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         onRenameZone={renameZone}
         onMoveZone={moveZone}
         onTogglePrimaryCategory={updateZonePrimaryCategory}
+        accessPointZone={readAccessPoint(form.resident_housing_context, form.zones)}
+        onToggleAccessPoint={updateZoneAccessPoint}
         onRemoveZone={removeZone}
         isZoneReadOnly={(zoneName) => isLockedRecoveryYardZone(editingLocation, zoneName, currentUser?.role === 'admin')}
         isGenericHome={isGenericHome}

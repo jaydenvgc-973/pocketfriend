@@ -66,6 +66,8 @@ const generateWorkplaceId = () => {
   return `workplace_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 };
 
+import { readDistrictReference, writeDistrictReference } from "@/lib/spaceDesignations";
+
 export default function WorkplaceManager({
   workplaces = [],
   onChange,
@@ -289,6 +291,24 @@ export default function WorkplaceManager({
                         placeholder={worldCity || "City this business is in"}
                         className="w-full h-8 px-2.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary/50"
                       />
+                    </div>
+                  )}
+
+                  {/* The World's own City/District this business sits in. Optional, and it
+                      never renames the World or changes this business's own City. */}
+                  {isWorld && (
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-muted-foreground uppercase tracking-wider">City / District Reference</label>
+                      <select
+                        value={readDistrictReference(housingContext, workplace.workplace_id)}
+                        onChange={e => onUpdate?.('resident_housing_context', writeDistrictReference(housingContext, workplace.workplace_id, e.target.value))}
+                        className="w-full h-8 px-2.5 rounded-lg bg-secondary border border-border text-xs text-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                      >
+                        <option value="">Not designated</option>
+                        {[...new Set((zones || []).map(z => z.zone_name).filter(Boolean))].map(name => (
+                          <option key={name} value={name}>{name}</option>
+                        ))}
+                      </select>
                     </div>
                   )}
 

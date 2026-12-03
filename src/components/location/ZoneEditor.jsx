@@ -20,6 +20,8 @@ export default function ZoneEditor({
   onUpdateImages,
   onDelete,
   onTogglePrimaryCategory,
+  isAccessPoint = false,
+  onToggleAccessPoint = null,
   onRename,
   onMoveUp,
   onMoveDown,
@@ -140,6 +142,17 @@ export default function ZoneEditor({
             onCheckedChange={(checked) => onTogglePrimaryCategory?.(checked === true)}
           />
           <span className="text-[11px] text-muted-foreground">Part of Main Category</span>
+        </label>
+      )}
+      {/* The point of entry to this place. Available on every kind of place; designating
+          another zone moves it. A designation only — the zone keeps its name and images. */}
+      {!readOnly && (
+        <label className="flex items-center gap-2 cursor-pointer select-none -mt-1">
+          <Checkbox
+            checked={!!isAccessPoint}
+            onCheckedChange={(checked) => onToggleAccessPoint?.(checked === true)}
+          />
+          <span className="text-[11px] text-muted-foreground">Access Point (point of entry)</span>
         </label>
       )}
       {imgCount > 0 && (

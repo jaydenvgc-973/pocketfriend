@@ -15,6 +15,7 @@ import { getBackgroundPopulationDiversityDirective } from "@/lib/imageDiversityC
 import { getEasternLightingDescriptor, buildZoneLockEnvNote, buildActionEnvNote, buildFacilityEnvNote, buildTimeOfDayLock, resolveExistingObjectCueForZone, buildPhysicalSettingNote } from "@/lib/sceneImagePromptBuilder";
 import { physicalSettingFor } from "@/lib/physicalSetting";
 import { resolveSpaceDescription, buildSpaceDescriptionNote } from "@/lib/spaceDescription";
+import { districtContextNote, accessPointNote } from "@/lib/spaceDesignations";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getUnitById } from "@/lib/residentialUnits";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
@@ -204,11 +205,15 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       zones: locationZones,
       locationDescription: location?.description || "",
     }).text;
+    // The area this space sits in (a World's City/District reference) and the property's
+    // Access Point. Both are context only: they place the moment inside the World and name
+    // the door arrivals use, and never override the room, zone or environment being shown.
+    const spaceAreaNote = `${districtContextNote(location, activeSpace?.workplace_id || activeSpace?.unit_id || "")}${accessPointNote(location)}`;
     const spaceDescriptionNote = buildSpaceDescriptionNote({
       description: spaceDescriptionText,
       label: activeSpace?.unit_name || activeSpace?.name || location?.name || "this place",
       kind: activeSpace?.workplace_id ? "workspace" : activeSpace?.unit_id ? "residence" : "place",
-    });
+    }) + spaceAreaNote;
 
     // ── FINAL PARTICIPANTS — selected by ID from the completed collection ──
     // Exactly one subject per person: the same individual reaching the cast twice (their own
