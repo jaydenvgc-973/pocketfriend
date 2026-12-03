@@ -25,6 +25,14 @@ const GARMENTS = [
   { key: 'shoes', label: 'shoes', nouns: ['shoes', 'boots', 'sneakers', 'heels', 'sandals', 'slippers'] },
   { key: 'socks', label: 'socks', nouns: ['socks'] },
   { key: 'hat', label: 'hat', nouns: ['hat', 'cap', 'beanie'] },
+  // Jewelry is worn on the body rather than put on with an outfit: a scene that records it
+  // being taken off removes it from the picture, while changing clothes, entering water or
+  // washing never removes it on its own.
+  { key: 'ring', label: 'ring', nouns: ['ring', 'rings', 'wedding band', 'wedding bands'] },
+  { key: 'necklace', label: 'necklace', nouns: ['necklace', 'necklaces', 'pendant', 'locket', 'rosary'] },
+  { key: 'bracelet', label: 'bracelet', nouns: ['bracelet', 'bracelets', 'bangle', 'bangles', 'anklet', 'anklets'] },
+  { key: 'earrings', label: 'earrings', nouns: ['earrings', 'earring', 'studs', 'hoops', 'hoop'] },
+  { key: 'watch', label: 'watch', nouns: ['wristwatch', 'wrist watch', 'watch'] },
 ];
 
 // A garment leaving the body. The verb and the "off" are usually separated by the garment
@@ -168,7 +176,24 @@ const PIECE_NOUNS = {
   shoes: /\b(shoes|boots|sneakers|heels|sandals|slippers|flats|loafers|trainers)\b/i,
   socks: /\b(socks|stockings)\b/i,
   hat: /\b(hat|cap|beanie|beret)\b/i,
+  ring: /\b(ring|rings|wedding band|wedding bands)\b/i,
+  necklace: /\b(necklace|necklaces|pendant|pendants|chain|locket|rosary)\b/i,
+  bracelet: /\b(bracelet|bracelets|bangle|bangles|anklet|anklets|cuff links|cufflinks)\b/i,
+  earrings: /\b(earrings?|studs|hoops?)\b/i,
+  watch: /\b(wristwatch|wrist watch|watch)\b/i,
 };
+
+// Jewelry leaves only when the scene records it being taken off — never because the person
+// changed clothes, swam, washed or showered. This reads the jewelry out of an outfit's own
+// piece list so it can be kept through water without keeping a jacket on.
+const JEWELRY_KEYS = ['ring', 'necklace', 'bracelet', 'earrings', 'watch'];
+
+export function jewelryFromOutfitText(outfitText) {
+  const pieces = String(outfitText || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return pieces
+    .filter((piece) => JEWELRY_KEYS.some((key) => PIECE_NOUNS[key].test(piece)))
+    .join(', ');
+}
 
 /**
  * Take the pieces the scene has established are off out of an outfit's own piece list.

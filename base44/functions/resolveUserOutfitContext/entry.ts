@@ -107,14 +107,36 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me().catch(() => null);
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { ownerEmail, locationCategory, locationId } = await req.json();
+    const { ownerEmail, locationCategory, locationId, activity } = await req.json();
     const requestingEmail = ownerEmail || user.email;
 
+    // Water is read the same way the Character Closet reads it: from the person's own activity.
+    const activityText = String(activity || '');
+    const isWaterActivity = /\b(bath|bathing|shower|showering|swim|swimming|pool|ocean|beach|hot tub|jacuzzi|sauna)\b/i.test(activityText);
+
     // ── FETCH USER SETTINGS ─────────────────────────────────────────────────
-    const settingsList = await base44.asServiceRole.entities.UserSettings.filter({ owner_email: requestingEmail }, null, 1).catch(() => []);
-    const settings = settingsList?.[0] || null;
+    // A transient read failure must never be reported as "this account has no settings":
+    // that silently drops the person's entire outfit — and every Always Wear piece with it.
+    const readSettings = async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const rows = await base44.asServiceRole.entities.UserSettings
+          .filter({ owner_email: requestingEmail }, null, 1)
+          .catch((e: any) => {
+            console.warn(`[resolveUserOutfitContext] settings read failed (attempt ${attempt + 1}): ${e?.message}`);
+            return null;
+          });
+        if (Array.isArray(rows)) return rows[0] || null;
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+      return undefined;
+    };
+    const settings = await readSettings();
+    if (settings === undefined) {
+      console.error(`[resolveUserOutfitContext] settings could not be read for ${requestingEmail}`);
+      return Response.json({ text: null, source: 'settings_unavailable', category: null });
+    }
     if (!settings) {
-      console.warn(`[resolveUserOutfitContext] No UserSettings for ${requestingEmail}`);
+      console.warn(`[resolveUserOutfitContext] No UserSettings record for ${requestingEmail}`);
       return Response.json({ text: null, source: 'no_settings', category: null });
     }
 
@@ -125,13 +147,30 @@ Deno.serve(async (req) => {
     // Pieces marked Always Wear accompany whatever outfit is worn — in every rotation
     // category and on every manual selection — without editing a single saved outfit.
     // Never a duplicate: an outfit that already contains the piece gains nothing.
+    //
+    // JEWELRY IS NOT CLOTHING — the same rule the Character Closet follows. A wedding ring,
+    // a sentimental necklace, a religious pendant, a bracelet: worn ON the body, not put on
+    // with an outfit. Changing clothes, entering water or washing does not establish that
+    // they came off, so jewelry is never dropped for a swim, a bath or a shower. Hats, bags
+    // and ordinary clothing accessories keep those contextual exclusions. The existing piece
+    // type and the piece's own name/description decide what is jewelry.
+    const JEWELRY_WORDS = /\b(ring|rings|wedding band|wedding bands|engagement ring|necklace|necklaces|pendant|pendants|chain|locket|rosary|bracelet|bracelets|bangle|bangles|anklet|anklets|earring|earrings|stud|studs|hoop|hoops|brooch|brooches|cufflink|cufflinks|cuff link|cuff links|jewelry|jewellery|piercing|piercings|nose ring|lip ring|belly ring|wristwatch|wrist watch)\b/i;
+    const pieceIsJewelry = (piece: any): boolean =>
+      piece?.piece_type === 'accessories'
+      && JEWELRY_WORDS.test(`${piece.label || ''} ${piece.description || ''}`);
+
     const alwaysWearPieces = (settings.user_closet_pieces || [])
       .filter((p: any) => p && p.is_always_wear === true);
-    const withAlwaysWear = (text: string | null): string | null => {
+
+    // `context` says what the person is dressed for. Jewelry is worn in every one of them;
+    // every other Always Wear piece is left off for water.
+    let wearContext: 'outfit' | 'water' = isWaterActivity ? 'water' : 'outfit';
+    const withAlwaysWear = (text: string | null, context: 'outfit' | 'water' = 'outfit'): string | null => {
       if (!text || alwaysWearPieces.length === 0) return text;
       const worn = String(text).toLowerCase();
       const additions: string[] = [];
       for (const piece of alwaysWearPieces) {
+        if (context !== 'outfit' && !pieceIsJewelry(piece)) continue;
         const label = String(piece.label || '').trim();
         const description = String(piece.description || '').trim();
         const name = (label || description).toLowerCase();
@@ -159,7 +198,7 @@ Deno.serve(async (req) => {
         const t = buildOutfitText(explicitOutfit) || explicitOutfit.label?.trim() || null;
         if (t) {
           console.log(`[resolveUserOutfitContext] ✅ SCENE_EXPLICIT outfit_id="${explicitSceneOutfit.outfit_id}" at location="${locationId}" (category="${explicitOutfit.category || 'none'}")`);
-          return Response.json({ text: withAlwaysWear(t), source: 'scene_explicit_outfit', category: explicitOutfit.category || null, outfit_id: explicitOutfit.outfit_id });
+          return Response.json({ text: withAlwaysWear(t, wearContext), source: 'scene_explicit_outfit', category: explicitOutfit.category || null, outfit_id: explicitOutfit.outfit_id });
         }
       }
     }
@@ -167,7 +206,7 @@ Deno.serve(async (req) => {
     if (!outfits.length) {
       const co = settings.user_current_outfit;
       const t = co ? buildOutfitText(co) || co.label?.trim() || null : null;
-      return Response.json({ text: withAlwaysWear(t), source: t ? 'user_current_outfit_no_closet' : 'no_closet', category: null });
+      return Response.json({ text: withAlwaysWear(t, wearContext), source: t ? 'user_current_outfit_no_closet' : 'no_closet', category: null });
     }
 
     // ── EASTERN TIME TODAY ──────────────────────────────────────────────────
@@ -211,12 +250,15 @@ Deno.serve(async (req) => {
       id: requestingEmail || 'user',
       resolved_presence_status: settings.user_presence_status === 'present' ? 'home' : '',
       resolved_current_location_id: settings.user_current_location_id || null,
-      current_activity: '',
+      current_activity: activityText,
       sleep_start_time: null,
     };
 
     // ── TARGET CATEGORY: special occasion > resolveTargetCategory (same as character) ──
     const targetCategory = specialOccasionCategory || resolveTargetCategory(pseudoChar, resolvedLocCategory);
+
+    // A swim, a bath or a shower leaves jewelry on and takes every other Always Wear piece off.
+    if (targetCategory === 'bath' || targetCategory === 'swimwear') wearContext = 'water';
 
     const chain = FALLBACK_CHAINS[targetCategory] || ['daily_casual', 'lounge'];
     const rotationEnabled = settings.user_outfit_rotation_enabled === true;
@@ -235,7 +277,7 @@ Deno.serve(async (req) => {
             const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
             if (t) {
               console.log(`[resolveUserOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${t.substring(0, 80)}"`);
-              return Response.json({ text: withAlwaysWear(t), source: 'today_category_override', category: cat });
+              return Response.json({ text: withAlwaysWear(t, wearContext), source: 'today_category_override', category: cat });
             }
           }
         }
@@ -260,10 +302,19 @@ Deno.serve(async (req) => {
         const t = buildOutfitText(picked) || picked.label?.trim() || null;
         if (t) {
           console.log(`[resolveUserOutfitContext] ✅ ROTATION_ON cat="${cat}" idx=${stableIndex % candidates.length}/${candidates.length} rot_num=${picked.rotation_number ?? 'none'} → "${t.substring(0, 80)}"`);
-          return Response.json({ text: withAlwaysWear(t), source: 'closet_rotation', category: cat });
+          return Response.json({ text: withAlwaysWear(t, wearContext), source: 'closet_rotation', category: cat });
         }
       }
       console.warn(`[resolveUserOutfitContext] ROTATION_ON chain miss for "${targetCategory}"`);
+      // Someone who is actually washing wears nothing but their jewelry: a bath outfit the
+      // closet does not have must not also strip the ring they never take off.
+      if (targetCategory === 'bath') {
+        return Response.json({
+          text: withAlwaysWear('nothing worn — they are washing right now; no towel, no robe and no outfit while they are under the water', 'water'),
+          source: 'bath_no_outfit',
+          category: 'bath',
+        });
+      }
       return Response.json({ text: null, source: 'closet_chain_miss', category: targetCategory });
     }
 
@@ -278,7 +329,7 @@ Deno.serve(async (req) => {
           const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
           if (t) {
             console.log(`[resolveUserOutfitContext] ✅ ROTATION_OFF manual cat="${cat}" → "${t.substring(0, 80)}"`);
-            return Response.json({ text: withAlwaysWear(t), source: 'rotation_off_manual_category', category: cat });
+            return Response.json({ text: withAlwaysWear(t, wearContext), source: 'rotation_off_manual_category', category: cat });
           }
         }
       }
@@ -294,7 +345,7 @@ Deno.serve(async (req) => {
     const t = buildOutfitText(co) || co.label?.trim() || null;
     if (t) {
       console.log(`[resolveUserOutfitContext] ✅ ROTATION_OFF user_current_outfit → "${t.substring(0, 80)}"`);
-      return Response.json({ text: withAlwaysWear(t), source: 'user_current_outfit', category: co.category || targetCategory });
+      return Response.json({ text: withAlwaysWear(t, wearContext), source: 'user_current_outfit', category: co.category || targetCategory });
     }
     // user_current_outfit exists but has no usable text — treat as null
     console.warn(`[resolveUserOutfitContext] ROTATION_OFF user_current_outfit has no usable text — returning null`);

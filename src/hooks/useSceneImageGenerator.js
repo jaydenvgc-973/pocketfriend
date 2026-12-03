@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { buildSealedSubjectBundles } from "@/lib/sceneSubjectBundle";
-import { deriveScenePhysicalState, buildPhysicalContinuityBlock, applyEstablishedRemovals } from "@/lib/scenePhysicalState";
+import { deriveScenePhysicalState, buildPhysicalContinuityBlock, applyEstablishedRemovals, jewelryFromOutfitText } from "@/lib/scenePhysicalState";
 import {
   buildSceneNameReferenceKey,
   buildSceneParticipantReferenceKey,
@@ -279,7 +279,11 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // Someone who is actually washing wears nothing at all — no towel, no robe, no outfit —
     // and the picture stays discreet through its own framing. This is established behavior.
     const picturedParticipants = finalParticipants.map((p) => {
-      const base = showerState ? BATHING_CLOTHING_STATE : p.resolvedOutfit;
+      // Jewelry is not a garment: water does not take it off. Everything else comes off, and
+      // a piece the scene has already recorded as removed still stays off.
+      const base = showerState
+        ? [BATHING_CLOTHING_STATE, jewelryFromOutfitText(p.resolvedOutfit)].filter(Boolean).join(', ')
+        : p.resolvedOutfit;
       if (!base) return p;
       const adjusted = applyEstablishedRemovals(base, physicalState[p.id]?.removed || []);
       return adjusted === p.resolvedOutfit ? p : { ...p, resolvedOutfit: adjusted };

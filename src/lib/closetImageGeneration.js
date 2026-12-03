@@ -40,9 +40,12 @@ export async function resolveClosetOwnerIdentity({ ownerKind, characterId, userE
  * @param {string} [args.userEmail]            the account holder, when ownerKind is user
  * @param {string} args.ownerName              who must appear in the image
  * @param {string} args.description            the outfit as written in the closet
+ * @param {string[]} [args.garmentReferenceUrls] the selected pieces' own photographs, when
+ *                                             the outfit was built from existing pieces.
+ *                                             These are the visual authority for the clothing.
  * @returns {Promise<string>} the generated image URL
  */
-export async function generateClosetImage({ ownerKind, characterId, userEmail, ownerName, description }) {
+export async function generateClosetImage({ ownerKind, characterId, userEmail, ownerName, description, garmentReferenceUrls = [] }) {
   const name = ownerName || (ownerKind === "character" ? "this character" : "you");
   const outfit = String(description || "").trim();
   if (!outfit) throw new Error("Describe the outfit first — the image is generated from that description.");
@@ -57,17 +60,25 @@ export async function generateClosetImage({ ownerKind, characterId, userEmail, o
     );
   }
 
+  // The pieces the outfit was built from, each supplied as its own reference photograph.
+  const garments = (garmentReferenceUrls || [])
+    .filter((u) => typeof u === "string" && u.trim().length > 0)
+    .slice(0, 4);
+
   const prompt = [
     `Photorealistic head-to-toe fashion photograph of ${name} wearing: ${outfit}.`,
     appearanceText ? `Appearance: ${appearanceText}.` : null,
-    `${name} is the exact person in the reference photograph — same face, facial features, skin tone, hair and body. Their identity must not change.`,
-    `The reference photograph is for ${name}'s face and body ONLY: do not copy its clothing, pose or background. The clothing is exactly what is described above.`,
+    `${name} is the exact person in the first reference photograph — same face, facial features, skin tone, hair and body. Their identity must not change. Do not copy any reference photograph's pose or background.`,
+    garments.length > 0
+      ? `The other reference photographs show the exact pieces being worn. They are the primary visual authority for the clothing: reproduce each piece's actual colours, patterns, materials, textures, designs, silhouettes, distinctive details, branding and embellishments exactly, and never substitute a similar-looking or generic item. The written description above only supplements what those photographs show.`
+      : `The reference photograph is for ${name}'s face and body ONLY: do not copy its clothing. The clothing is exactly what is described above.`,
     `Full body visible from head to toe, standing pose, plain neutral studio backdrop, soft even lighting, editorial fashion photography, sharp focus, no text, no watermark.`,
   ].filter(Boolean).join(" ");
 
+  const imageRefs = [...refs.slice(0, 2), ...garments];
   const result = await base44.integrations.Core.GenerateImage({
     prompt,
-    ...(refs.length > 0 ? { existing_image_urls: refs.slice(0, 2) } : {}),
+    ...(imageRefs.length > 0 ? { existing_image_urls: imageRefs } : {}),
   });
   if (!result?.url) throw new Error("The image could not be generated. Try again.");
   return result.url;

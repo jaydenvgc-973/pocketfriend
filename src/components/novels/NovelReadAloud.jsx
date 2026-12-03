@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Play, Square, Loader2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { buildNovelSpeechSegments } from "@/lib/novelSpeech";
+import { buildNovelSpeechSegments, NARRATION_VOICE } from "@/lib/novelSpeech";
 
 /**
  * NovelReadAloud
@@ -43,15 +43,15 @@ export default function NovelReadAloud({ novel, chapter }) {
         throw new Error('Add your OpenAI API key in Settings to use Read Aloud.');
       }
 
-      const ids = [novel?.character_id, ...(novel?.focus_character_ids || [])].filter(Boolean);
-      const chars = ids.length
-        ? await base44.entities.Character.filter({ id: { $in: ids } }).catch(() => [])
+      // ONE VOICE — the novel's own Character Profile reads the whole novel. The voice is
+      // resolved from that character's record identity (its established character number),
+      // never from a name written in the prose, so renaming the character changes nothing.
+      const ownerChars = novel?.character_id
+        ? await base44.entities.Character.filter({ id: novel.character_id }).catch(() => [])
         : [];
-      const people = (chars || [])
-        .map((c) => ({ name: c.name || c.display_name, voice: c.voice_enabled === false ? null : c.voice_name }))
-        .filter((p) => p.name && p.voice);
+      const novelVoice = ownerChars?.[0]?.voice_name || NARRATION_VOICE;
 
-      const segments = buildNovelSpeechSegments(chapter.content, people);
+      const segments = buildNovelSpeechSegments(chapter.content, novelVoice);
       if (!segments.length) throw new Error('There is nothing to read in this chapter yet.');
 
       let minutes = 0;

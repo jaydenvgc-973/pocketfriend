@@ -10,6 +10,10 @@
  *
  * Each piece's own description carries its appearance, colours, materials and design, so the
  * outfit text is built from those descriptions rather than from invented garments.
+ *
+ * The pieces' own photographs travel with the seed as reference_image_urls. They are the
+ * primary visual authority for the new outfit's image: the written text supplements them and
+ * never substitutes for them.
  */
 
 // Which itemized outfit field a piece's type contributes to. A dress is worn on the torso,
@@ -50,6 +54,10 @@ export function buildOutfitSeedFromPieces(pieces = []) {
   return {
     label: label || 'New outfit',
     category: 'daily_casual',
+    // The selected pieces' own photographs, in the order they were chosen.
+    reference_image_urls: pieces
+      .map((p) => String(p?.image_url || '').trim())
+      .filter(Boolean),
     top: fields.top.join('; '),
     bottom: fields.bottom.join('; '),
     shoes: fields.shoes.join('; '),

@@ -258,11 +258,14 @@ Return JSON:
     setGenError(null);
     try {
       // This closet belongs to the account holder — the image shows them wearing it.
+      // An outfit built from existing pieces carries those pieces' own photographs: they
+      // are the visual authority for the clothing, not the written description alone.
       const url = await generateClosetImage({
         ownerKind: "user",
         userEmail,
         ownerName: displayName,
         description,
+        garmentReferenceUrls: initialValues?.reference_image_urls || [],
       });
       setGeneratedImageUrl(url);
     } catch (e) {
