@@ -123,11 +123,17 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
 
   return {
     locationId: resolved.resolved_current_location_id || null,
-    locationName: resolved.resolved_current_location_name || null,
+    // WHERE THEY ACTUALLY ARE. When the person is working inside a business that operates
+    // in a larger property, that business is the place — the building is only its address.
+    locationName: resolved.resolved_display_location_name || resolved.resolved_current_location_name || null,
+    // The property itself stays the location identity underneath.
+    propertyName: resolved.resolved_current_location_name || null,
     presenceStatus: resolved.resolved_presence_status || null,
     // The space inside the place, when the resolver knows it — used so the scene opens in
     // the character's actual room/zone rather than the property's first one.
     zone: resolved.resolved_zone || null,
+    // The business inside the property, as the existing space identifier a visit carries.
+    unitId: resolved.resolved_space_unit_id || null,
   };
 }
 
@@ -351,6 +357,9 @@ Write a short natural text message responding to receiving their location. React
     }
     if (!watch) await setUserLocation(charLocId, charLocName);
     const params = new URLSearchParams({ locationId: charLocId, characterIds: characterId });
+    // The specific workspace is preserved into the scene, so it opens where the person
+    // actually is rather than at the property's first space.
+    if (resolvedCharLoc?.unitId) params.set('unitId', resolvedCharLoc.unitId);
     if (resolvedCharLoc?.zone) params.set('zoneName', resolvedCharLoc.zone);
     if (watch) params.set('observe', '1');
     onClose?.();

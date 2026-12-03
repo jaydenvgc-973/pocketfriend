@@ -85,6 +85,51 @@ Deno.serve(async (req) => {
     const results = await Promise.all(markPromises);
     const successCount = results.filter(Boolean).length;
 
+    // ── THE CHARACTER'S OTHER THREADS OF THE SAME CHANNEL ─────────────────────
+    // The Home badge is per character: it counts every direct/phone thread that character
+    // has. A message can live in a second, older thread for the same character, so reading
+    // the open thread alone left the badge standing and it reappeared on return to Home.
+    // Opening a character's thread therefore reads that character's other direct/phone
+    // threads too. World Phone threads are never touched here — their green badge belongs
+    // to a different channel and is not what the user just opened.
+    let siblingMarked = 0;
+    if (characterId) {
+      try {
+        const siblings = await base44.entities.Conversation.filter(
+          { owner_email: user.email, character_ids: characterId },
+          '-last_message_date', 30
+        );
+        const others = (siblings || []).filter(c =>
+          c.id !== conversationId &&
+          (c.type === 'direct' || c.type === 'phone') &&
+          c.channel !== 'world_phone'
+        );
+        for (const convo of others) {
+          const pending = await base44.entities.Message.filter({
+            conversation_id: convo.id,
+            sender_type: 'character',
+            is_read: false,
+          });
+          const markable = (pending || []).filter(msg => {
+            if (msg.recovery_signal === true) return false;
+            if (EXCLUDED_TYPES.has((msg.type || '').toLowerCase())) return false;
+            if (!msg.content || msg.content.trim() === '') return false;
+            if (msg.typed_by_user === true || msg.user_operated === true || msg.played_as_character_id) return false;
+            const receiver = msg.receiver_character_id;
+            if (receiver && receiver !== characterId && receiver !== user.id) return false;
+            return true;
+          });
+          if (markable.length === 0) continue;
+          await Promise.all(markable.map(msg =>
+            base44.entities.Message.update(msg.id, { is_read: true }).catch(() => null)
+          ));
+          siblingMarked += markable.length;
+        }
+      } catch (siblingErr) {
+        console.warn(`[markThreadRead] sibling thread marking failed (non-fatal): ${siblingErr.message}`);
+      }
+    }
+
     // Verify
     const verifyUnread = await base44.entities.Message.filter({
       conversation_id: conversationId,
@@ -103,6 +148,7 @@ Deno.serve(async (req) => {
       success: true,
       marked_read: successCount,
       skipped,
+      sibling_marked: siblingMarked,
       final_unread_count: finalUnreadCount,
       conversation_id: conversationId,
       before_count: beforeCount,

@@ -39,7 +39,7 @@ import { hasVerifiedSchoolEnrollment, resolveSchoolSchedule } from '@/lib/school
  *   resolved_zone: string | null
  * }
  */
-export function resolveCharacterLocation(character, locationMap = {}, currentTime = new Date()) {
+function resolveCharacterLocationCore(character, locationMap = {}, currentTime = new Date()) {
   if (!character) {
     return createFailedResolution('No character provided');
   }
@@ -1346,7 +1346,11 @@ export function getCharacterLivePresence(character, locationMap = {}) {
     (character.presence_stay_lock_reason === 'work_shift' ||
      character.presence_stay_lock_authority === 'enforceCharacterWorkSchedule') &&
     _isCharacterCurrentlyOnAnyShift(character, locationMap)) {
-    const _workName = character.resolved_current_location_name ||
+    // The establishment they work in, when the property holds one that employs them —
+    // the building is only its address.
+    const _workplace = resolveWorkplaceIdentity(character, locationMap, character.resolved_current_location_id);
+    const _workName = _workplace?.name ||
+      character.resolved_current_location_name ||
       character.occupation_location_name || 'Work';
     return { status: 'at_work', label: 'At work', sublabel: _workName, isTransit: false, isSleeping: false };
   }
@@ -1405,7 +1409,8 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   const liveLocName = resolved.resolved_current_location_name || liveLoc?.name || locName;
 
   if (liveStatus === 'at_work') {
-    return { status: 'at_work', label: 'At work', sublabel: liveLocName || character.occupation_location_name || 'Work', isTransit: false, isSleeping: false };
+    // Name the business the person actually reported to, never the building alone.
+    return { status: 'at_work', label: 'At work', sublabel: resolved.resolved_workplace_name || liveLocName || character.occupation_location_name || 'Work', isTransit: false, isSleeping: false };
   }
   if (liveStatus === 'at_school') {
     const schoolLoc = locationMap[character.education_location_id];
@@ -1488,7 +1493,9 @@ export function buildLiveLocationContext(character, locationMap = {}, imageMode 
   if (character.presence_stay_lock === true &&
     (character.presence_stay_lock_reason === 'work_shift' ||
      character.presence_stay_lock_authority === 'enforceCharacterWorkSchedule')) {
-    const _workName = locName || character.occupation_location_name || 'their workplace';
+    // The business inside the property is the work environment — never the building alone.
+    const _workName = resolveWorkplaceIdentity(character, locationMap, character.resolved_current_location_id)?.name
+      || locName || character.occupation_location_name || 'their workplace';
     if (imageMode) return `[LOCATION LOCKED: character is at work at ${_workName} — use that work environment as background]`;
     return `\n\nLOCATION TRUTH (SYSTEM-LOCKED at ${timeStr}): You are currently AT WORK at ${_workName}. All location references must match this environment. You are NOT at home.`;
   }
@@ -1628,4 +1635,57 @@ export function autoCorrectScheduleViolation(character, locationMap = {}, curren
 
   correction.resolved_last_updated_at = currentTime.toISOString();
   return correction;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WORKSPACE IDENTITY — THE ESTABLISHMENT INSIDE THE BUILDING
+// ═══════════════════════════════════════════════════════════════════════════
+// A business operating inside a property is where the work actually happens; the property
+// is only the building it sits in. The workplace is read from the property's own
+// workplaces[] assignment (the record Places already maintains) — nothing is created,
+// moved or reassigned, and the resolved location id/name stay exactly what they were.
+//
+// This only attaches while the person is genuinely AT WORK at that place. Living in a
+// property never makes anyone an employee there, and a visit is never a work presence.
+export function resolveWorkplaceIdentity(character, locationMap, locationId) {
+  const loc = locationId ? locationMap?.[locationId] : null;
+  if (!loc || !character?.id) return null;
+  const workplaces = Array.isArray(loc.workplaces) ? loc.workplaces : [];
+  const claiming = workplaces.find(
+    (w) => w?.workplace_id && w?.name && (w.worker_character_ids || []).includes(character.id)
+  );
+  return claiming || null;
+}
+
+function withWorkspaceIdentity(result, character, locationMap) {
+  if (!result) return result;
+  const atWork = result.resolved_presence_status === 'at_work'
+    && (result.resolved_location_type === 'work' || result.resolved_location_type === 'rabbit_hole');
+  const workplace = atWork ? resolveWorkplaceIdentity(character, locationMap, result.resolved_current_location_id) : null;
+  const workplaceName = workplace?.name || null;
+  return {
+    ...result,
+    resolved_workplace_id: workplace?.workplace_id || null,
+    resolved_workplace_name: workplaceName,
+    // The existing space identifier a visit already carries, so a scene can open in the
+    // business itself rather than the property's first room.
+    resolved_space_unit_id: workplace?.workplace_id ? `workspace:${workplace.workplace_id}` : null,
+    // What a reader shows as "where they are" — the establishment when it is known.
+    resolved_display_location_name: workplaceName || result.resolved_current_location_name,
+  };
+}
+
+/**
+ * The resolved location of a character, with the workplace identity attached.
+ *
+ * Every existing field of the resolution is unchanged; three additions are made so a
+ * reader can name the actual space instead of the building: resolved_workplace_id,
+ * resolved_workplace_name, resolved_space_unit_id, and resolved_display_location_name.
+ */
+export function resolveCharacterLocation(character, locationMap = {}, currentTime = new Date()) {
+  return withWorkspaceIdentity(
+    resolveCharacterLocationCore(character, locationMap, currentTime),
+    character,
+    locationMap
+  );
 }

@@ -58,6 +58,13 @@ export function isCountableUnread(msg, viewedCharacterId = null) {
   // 3. Exclude recovery/fallback signals
   if (msg.recovery_signal === true) return false;
 
+  // 3b. Routine narration is never an incoming communication. Automatic location
+  // transitions, activity beats and story-event prose are system-generated records of what
+  // happened — not a message from the character awaiting the user — so they never raise a
+  // red dot. A genuine character message never carries is_narrative or the scene channel.
+  if (msg.is_narrative === true) return false;
+  if ((msg.channel || '') === 'scene') return false;
+
   // 4. Exclude system/date/divider/timestamp rows by type field
   const t = (msg.type || '').toLowerCase();
   if (t === 'date' || t === 'divider' || t === 'system' || t === 'timestamp' || t === 'separator') return false;
