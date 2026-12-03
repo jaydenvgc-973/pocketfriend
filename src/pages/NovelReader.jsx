@@ -8,6 +8,7 @@ import NovelTableOfContents from "@/components/novels/NovelTableOfContents";
 import ContinueNovelPanel from "@/components/novels/ContinueNovelPanel";
 import NovelGeneratingOverlay from "@/components/novels/NovelGeneratingOverlay";
 import NovelChapterActions from "@/components/novels/NovelChapterActions";
+import NovelReadAloud from "@/components/novels/NovelReadAloud";
 import ChapterCopyDialog from "@/components/novels/ChapterCopyDialog";
 import ChapterEditDialog from "@/components/novels/ChapterEditDialog";
 import useLongPress from "@/hooks/useLongPress";
@@ -475,6 +476,12 @@ export default function NovelReader() {
                 </button>
               </div>
             )}
+
+            {/* Reads the saved chapter aloud in the characters' own voices. The prose is
+                only read — it is never regenerated or changed. */}
+            <div className="flex justify-end">
+              <NovelReadAloud novel={novel} chapter={current} />
+            </div>
 
             <NovelChapterText
               chapter={current}

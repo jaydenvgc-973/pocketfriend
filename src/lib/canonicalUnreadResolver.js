@@ -46,6 +46,12 @@ export function isCountableUnread(msg, viewedCharacterId = null) {
   // 1. Must be character sender (system/null sender_type = date divider or system row)
   if (!msg.sender_type || msg.sender_type !== 'character') return false;
 
+  // 1b. A message the account holder wrote themselves is never incoming unread — even
+  // when it carries sender_type 'character' because they were playing as a character or
+  // operating their phone. Counting those is what made a thread the user had just read
+  // keep showing unread.
+  if (msg.typed_by_user === true || msg.user_operated === true || msg.played_as_character_id) return false;
+
   // 2. Must be unread
   if (msg.is_read !== false) return false;
 

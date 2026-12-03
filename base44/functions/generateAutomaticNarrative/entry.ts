@@ -98,7 +98,10 @@ Deno.serve(async (req) => {
     const NOW = new Date();
     const isManual = trigger === 'manual_right_now';
 
-    if (!forceGenerate && !isManual && !isWorkEnd && !isSchoolEnd) {
+    // A completed shift, a school dismissal and a committed location change are real
+    // occurrences and always speak immediately — the interval exists to stop a state being
+    // re-announced, never to delay a transition.
+    if (!forceGenerate && !isManual && !isWorkEnd && !isSchoolEnd && !isLocationChange) {
       const lastNarrativeList = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
         { character_id: characterId },
         '-timestamp',
@@ -388,7 +391,7 @@ Deno.serve(async (req) => {
     // A completed scheduled shift always generates: presence can still read
     // 'at_work' when the shift ends, so the state comparison would otherwise
     // treat the shift end as "unchanged" and drop the narrative.
-    if (!isManual && !isWorkEnd) {
+    if (!isManual && !isWorkEnd && !isSchoolEnd && !isLocationChange) {
       try {
         const lastTwoNarrs = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
           { character_id: characterId },
@@ -399,14 +402,23 @@ Deno.serve(async (req) => {
         if (lastNarr?.timestamp) {
           const lastNarrMs = new Date(lastNarr.timestamp).getTime();
           const elapsedMs = NOW.getTime() - lastNarrMs;
-          const SAME_INSTANCE_DEDUP_MS = 60 * 60 * 1000; // 60 minutes
-
           // Check if state is unchanged from last narrative
           const sameLocation = lastNarr.location_id === locationId;
           const sameSleep    = lastNarr.sleep_state === sleepState;
           const sameWork     = lastNarr.work_state === workState;
           const sameTravel   = lastNarr.travel_state === travelState;
           const stateUnchanged = sameLocation && sameSleep && sameWork && sameTravel;
+
+          // ── UNCHANGED CIRCUMSTANCES ARE NOT A NEW BEAT ────────────────────────
+          // A shift, a night's sleep or an ordinary day at home is ONE circumstance, not
+          // one per poll. While nothing has actually changed, the paper does not print the
+          // same arrival, the same "still working" or the same evening again: an eight-hour
+          // shift leaves room for its arrival, at most one meaningful activity, its
+          // departure and what happens after — never a fresh announcement every hour.
+          // Transitions still speak immediately: work_end, school_end, a committed
+          // location change and a manual Right Now all bypass this gate entirely.
+          const onShiftOrAsleep = workState === 'at_work' || sleepState === 'asleep';
+          const SAME_INSTANCE_DEDUP_MS = (onShiftOrAsleep ? 6 : 4) * 60 * 60 * 1000;
 
           if (elapsedMs < SAME_INSTANCE_DEDUP_MS && stateUnchanged) {
             console.log(

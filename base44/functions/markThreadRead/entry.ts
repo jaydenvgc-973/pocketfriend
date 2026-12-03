@@ -50,6 +50,15 @@ Deno.serve(async (req) => {
       if (msg.recovery_signal === true) return false;
       if (EXCLUDED_TYPES.has((msg.type || '').toLowerCase())) return false;
       if (!msg.content || msg.content.trim() === '') return false;
+      // Written by the account holder (playing as a character, or operating their own
+      // phone) — never an incoming unread message, so it is never "marked read" either.
+      if (msg.typed_by_user === true || msg.user_operated === true || msg.played_as_character_id) return false;
+      // Only what belongs to THIS reader: a message addressed to the thread's character or
+      // to the account holder themselves. A character-to-character message carries the
+      // other character as its receiver and belongs to THEIR badge — clearing it here would
+      // silently wipe someone else's unread count.
+      const receiver = msg.receiver_character_id;
+      if (receiver && receiver !== characterId && receiver !== user.id) return false;
       return true;
     });
 

@@ -15,6 +15,8 @@ import CharacterFeelingsCard from "@/components/character/CharacterFeelingsCard"
 import CharacterFinancialSummary from "@/components/character/CharacterFinancialSummary";
 import { registerForegroundTask, FOREGROUND_TASKS } from "@/lib/foregroundPriority";
 import { lfcRead } from "@/lib/localFirstCache";
+import { Loader2 } from "lucide-react";
+import { buildDuplicatePayload } from "@/lib/duplicateCharacter";
 import { EditableTextField, EditableSelectField, EditableEthnicityField, NonEditableField } from "@/components/character/ProfileFieldEditor";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
@@ -142,6 +144,9 @@ export default function CharacterProfile() {
   // appears beneath that photo alone.
   const [lightboxForAvatar, setLightboxForAvatar] = useState(false);
   const [showOutfitSharer, setShowOutfitSharer] = useState(false);
+  // Duplicating copies the person, never their lived experience: no memories,
+  // conversations, relationship history, presence or finances come across.
+  const [duplicating, setDuplicating] = useState(false);
   const [expandedMemory, setExpandedMemory] = useState(null);
   // Timeout guard: after 12s of spinning, escape to a retry-able error state.
   // This prevents infinite spinner when 429s or network errors block the query.
@@ -1400,6 +1405,36 @@ export default function CharacterProfile() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Duplicate Character — the copy is a new, independently editable character with
+          its own name; the original record is never modified. */}
+      <div className="px-4 pb-6">
+        <button
+          onClick={async () => {
+            if (!character || duplicating) return;
+            setDuplicating(true);
+            try {
+              const me = await base44.auth.me();
+              const roster = await base44.entities.Character.filter({ owner_email: me.email }, null, 200).catch(() => []);
+              const payload = buildDuplicatePayload(character, {
+                ownerEmail: me.email,
+                existingNames: (roster || []).map((c) => c.name),
+              });
+              const created = await base44.entities.Character.create(payload);
+              queryClient.invalidateQueries({ queryKey: ["character"] });
+              navigate(`/profile/${created.id}`);
+            } catch (err) {
+              console.error("Duplicate character failed:", err);
+              setDuplicating(false);
+            }
+          }}
+          disabled={duplicating || !character}
+          className="w-full flex items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-60 transition-colors"
+        >
+          {duplicating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4 text-primary" />}
+          {duplicating ? "Duplicating…" : "Duplicate Character"}
+        </button>
+      </div>
 
       <BottomNav />
 

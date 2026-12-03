@@ -7,6 +7,7 @@ import OutfitEditModal from "@/components/character/OutfitEditModal";
 import ClosetImagePreviewModal from "@/components/character/ClosetImagePreviewModal";
 import { generateClosetImage } from "@/lib/closetImageGeneration";
 import { nextOutfitRotationNumber } from "@/lib/closetImageAutofill";
+import { buildOutfitSeedFromPieces } from "@/lib/outfitFromPieces";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -139,12 +140,22 @@ function OutfitCard({ outfit, isActive, isSlotSelected, onSetActive, onClearActi
   );
 }
 
-function AddOutfitForm({ displayName, gender, userEmail, closet = [], onSave, onCancel }) {
+function AddOutfitForm({ displayName, gender, userEmail, closet = [], onSave, onCancel, initialValues = null }) {
   const [form, setForm] = useState({
     // A new outfit continues the closet's rotation sequence: three outfits already in
-    // the closet make this the fourth.
-    label: "", category: "daily_casual", rotation_number: nextOutfitRotationNumber(closet, null, "daily_casual"), top: "", bottom: "", shoes: "",
-    outerwear: "", accessories: "", hair_state: "", full_description: "", is_favorite: false,
+    // the closet make this the fourth. An outfit built from existing pieces keeps those
+    // pieces' own descriptions as its itemized components.
+    label: initialValues?.label || "",
+    category: initialValues?.category || "daily_casual",
+    rotation_number: nextOutfitRotationNumber(closet, null, initialValues?.category || "daily_casual"),
+    top: initialValues?.top || "",
+    bottom: initialValues?.bottom || "",
+    shoes: initialValues?.shoes || "",
+    outerwear: initialValues?.outerwear || "",
+    accessories: initialValues?.accessories || "",
+    hair_state: initialValues?.hair_state || "",
+    full_description: initialValues?.full_description || "",
+    is_favorite: initialValues?.is_favorite || false,
   });
   const [genPrompt, setGenPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -438,6 +449,10 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
   const [tab, setTab] = useState("outfits"); // "outfits" | "pieces"
   const [showAddPiece, setShowAddPiece] = useState(false);
   const [editingPiece, setEditingPiece] = useState(null);
+  // Pieces chosen to be combined into one new outfit. The pieces are never changed or
+  // consumed — the selection only seeds a new outfit.
+  const [selectedPieceIds, setSelectedPieceIds] = useState([]);
+  const [outfitPrefill, setOutfitPrefill] = useState(null);
 
   // Local optimistic state — mirrors the persisted fields so UI updates immediately
   // without waiting for the parent to re-render with updated settings prop.
@@ -529,6 +544,23 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
   const handleSaveOutfit = async (outfit) => {
     await saveCloset([...closet, outfit]);
     setShowAddForm(false);
+    setOutfitPrefill(null);
+    setSelectedPieceIds([]);
+  };
+
+  const togglePieceSelection = (pieceId) => {
+    setSelectedPieceIds(prev => prev.includes(pieceId) ? prev.filter(id => id !== pieceId) : [...prev, pieceId]);
+  };
+
+  // Open the existing outfit form, seeded with the chosen pieces. Saving it adds one more
+  // ordinary outfit; every piece stays in the Pieces section for reuse.
+  const createOutfitFromSelected = () => {
+    const chosen = pieces.filter(p => selectedPieceIds.includes(p.piece_id));
+    if (!chosen.length) return;
+    setOutfitPrefill(buildOutfitSeedFromPieces(chosen));
+    setShowAddPiece(false);
+    setTab("outfits");
+    setShowAddForm(true);
   };
 
   const handleEditOutfit = async (updatedOutfit) => {
@@ -716,8 +748,9 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
           gender={gender}
           userEmail={settings?.owner_email}
           closet={closet}
+          initialValues={outfitPrefill}
           onSave={handleSaveOutfit}
-          onCancel={() => setShowAddForm(false)}
+          onCancel={() => { setShowAddForm(false); setOutfitPrefill(null); }}
         />
       )}
 
@@ -758,6 +791,29 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
 
       {tab === "pieces" && (
         <div className="space-y-4">
+          {pieces.length > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/30 px-3 py-2">
+              <p className="text-[10px] text-muted-foreground">
+                {selectedPieceIds.length > 0
+                  ? `${selectedPieceIds.length} piece${selectedPieceIds.length !== 1 ? 's' : ''} selected`
+                  : 'Select pieces to build an outfit'}
+              </p>
+              <div className="flex items-center gap-2">
+                {selectedPieceIds.length > 0 && (
+                  <button onClick={() => setSelectedPieceIds([])} className="text-[10px] text-muted-foreground hover:text-foreground transition-colors">
+                    Clear
+                  </button>
+                )}
+                <button
+                  onClick={createOutfitFromSelected}
+                  disabled={selectedPieceIds.length === 0}
+                  className="text-[10px] font-semibold text-primary disabled:text-muted-foreground/50 transition-colors"
+                >
+                  Create outfit
+                </button>
+              </div>
+            </div>
+          )}
           {showAddPiece && (
             <AddPieceForm
               character={null}
@@ -794,6 +850,9 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
                       <PieceCard
                         key={piece.piece_id}
                         piece={piece}
+                        selectable
+                        selected={selectedPieceIds.includes(piece.piece_id)}
+                        onToggleSelect={togglePieceSelection}
                         onDelete={handleDeletePiece}
                         onToggleFavorite={handleToggleFavoritePiece}
                         onToggleAlwaysWear={handleToggleAlwaysWearPiece}

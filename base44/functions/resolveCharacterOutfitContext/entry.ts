@@ -541,6 +541,14 @@ const PIECE_NOUNS: Record<string, RegExp> = {
   shoes: /\b(shoes|boots|sneakers|heels|sandals|slippers|flats|loafers|trainers)\b/i,
   socks: /\b(socks|stockings)\b/i,
   hat: /\b(hat|cap|beanie|beret)\b/i,
+  // JEWELRY — worn on the body, not a layer of clothing. It leaves only when the person
+  // deliberately takes it off, never because they changed clothes, dressed for work,
+  // swam, washed or slept.
+  ring: /\b(ring|rings|wedding band|wedding bands)\b/i,
+  necklace: /\b(necklace|necklaces|pendant|pendants|chain|locket|rosary)\b/i,
+  bracelet: /\b(bracelet|bracelets|bangle|bangles|anklet|anklets|cuff links|cufflinks)\b/i,
+  earrings: /\b(earrings?|studs|hoops?)\b/i,
+  watch: /\b(wristwatch|wrist watch|watch)\b/i,
 };
 const GARMENT_KEYS = Object.keys(PIECE_NOUNS);
 // A garment leaving the body — the verb and the "off" usually sit either side of the garment.
@@ -707,7 +715,42 @@ Deno.serve(async (req) => {
       shoes: 'shoes',
       hat: 'hat',
     };
-    const applyAlwaysWear = (text: string | null, removed: string[]): string | null => {
+
+    // ── JEWELRY IS NOT CLOTHING ──────────────────────────────────────────────
+    // A wedding ring, a sentimental necklace, a religious pendant, a bracelet: worn ON the
+    // body, not put on with an outfit. Changing clothes, putting on a uniform, swimming or
+    // washing does not establish that they came off — only a deliberate removal does. The
+    // existing piece classification decides: a piece of the accessories type whose own name
+    // or description names a piece of jewelry. Hats, bags and ordinary clothing accessories
+    // are not jewelry and keep the contextual exclusions.
+    const JEWELRY_WORDS = /\b(ring|rings|wedding band|wedding bands|engagement ring|necklace|necklaces|pendant|pendants|chain|locket|rosary|bracelet|bracelets|bangle|bangles|anklet|anklets|earring|earrings|stud|studs|hoop|hoops|brooch|brooches|cufflink|cufflinks|cuff link|cuff links|jewelry|jewellery|piercing|piercings|nose ring|lip ring|belly ring|wristwatch|wrist watch)\b/i;
+    const JEWELRY_REMOVAL_KEY: Array<[string, RegExp]> = [
+      ['ring', /\b(ring|rings|wedding band|wedding bands)\b/i],
+      ['necklace', /\b(necklace|necklaces|pendant|pendants|chain|locket|rosary)\b/i],
+      ['bracelet', /\b(bracelet|bracelets|bangle|bangles|anklet|anklets|cuff links|cufflinks)\b/i],
+      ['earrings', /\b(earrings?|studs|hoops?)\b/i],
+      ['watch', /\b(wristwatch|wrist watch|watch)\b/i],
+    ];
+
+    const pieceIsJewelry = (piece: any): boolean => {
+      if (!piece || piece.piece_type !== 'accessories') return false;
+      return JEWELRY_WORDS.test(`${piece.label || ''} ${piece.description || ''}`);
+    };
+
+    // Which removal record would cover this piece if the person deliberately took it off.
+    const alwaysWearRemovalKeyFor = (piece: any): string | null => {
+      if (pieceIsJewelry(piece)) {
+        const text = `${piece.label || ''} ${piece.description || ''}`;
+        const match = JEWELRY_REMOVAL_KEY.find(([, re]) => re.test(text));
+        return match ? match[0] : null;
+      }
+      return ALWAYS_WEAR_REMOVAL_KEY[piece.piece_type] || null;
+    };
+
+    // `context` says what the picture is dressing them for. Jewelry is worn in every one of
+    // them; every other Always Wear piece keeps the established contextual exclusions.
+    type WearContext = 'outfit' | 'uniform' | 'bathing';
+    const applyAlwaysWear = (text: string | null, removed: string[], context: WearContext = 'outfit'): string | null => {
       if (!text) return text;
       const worn = String(text).toLowerCase();
       const additions: string[] = [];
@@ -717,8 +760,11 @@ Deno.serve(async (req) => {
         const description = String(piece.description || '').trim();
         const name = (label || description).toLowerCase();
         if (!name) continue;
+        const jewelry = pieceIsJewelry(piece);
+        // A uniform, a swim or water takes ordinary pieces off. Jewelry stays on the body.
+        if (!jewelry && context !== 'outfit') continue;
         if (worn.includes(name)) continue;
-        const removalKey = ALWAYS_WEAR_REMOVAL_KEY[piece.piece_type];
+        const removalKey = alwaysWearRemovalKeyFor(piece);
         if (removalKey && removed.includes(removalKey)) continue;
         additions.push(description || label);
       }
@@ -729,11 +775,11 @@ Deno.serve(async (req) => {
     // Every clothing result leaves through here, so an adjustment established by the
     // conversation — and every Always Wear piece — is applied to all of them, and none can
     // quietly restore a removed piece.
-    const finish = (payload: any) => {
+    const finish = (payload: any, context: WearContext = 'outfit') => {
       let text = payload?.text;
       if (!text) return Response.json(payload);
       if (establishedRemovals.length > 0) text = stripRemovedPieces(text, establishedRemovals);
-      const withAlwaysWear = applyAlwaysWear(text, establishedRemovals);
+      const withAlwaysWear = applyAlwaysWear(text, establishedRemovals, context);
       if (withAlwaysWear === payload.text) return Response.json(payload);
       console.log(`[resolveCharacterOutfitContext] ✅ ADJUSTED for "${character.name}": "${String(withAlwaysWear).substring(0, 90)}"`);
       return Response.json({
@@ -749,7 +795,10 @@ Deno.serve(async (req) => {
     // contextual selection dresses them again — nothing is saved for this.
     if (isActivelyBathing(character)) {
       console.log(`[resolveCharacterOutfitContext] ✅ BATHING for "${character.name}" (activity="${character.current_activity}")`);
-      return Response.json({ text: BATHING_CLOTHING, source: 'bathing', category: 'bath' });
+      // Established bathing behavior is unchanged: no outfit, no towel, no robe. Jewelry is
+      // not a garment and is not taken off by water, so an Always Wear ring or necklace stays
+      // on the body here — added to the same no-clothing statement, never restoring clothing.
+      return finish({ text: BATHING_CLOTHING, source: 'bathing', category: 'bath' }, 'bathing');
     }
 
     // ── HOSPITALIZED PATIENT ────────────────────────────────────────────────────
@@ -819,7 +868,9 @@ Deno.serve(async (req) => {
         const uniformText = resolveUniformText(character, locRecord);
         if (uniformText) {
           console.log(`[resolveCharacterOutfitContext] ✅ UNIFORM for "${character.name}" at "${locRecord.name}": "${uniformText.substring(0,80)}"`);
-          return Response.json({ text: uniformText, source: 'uniform', category: 'uniform' });
+          // A uniform replaces the outfit, never the jewelry: a ring worn every day is still
+          // on their hand on shift. Ordinary Always Wear pieces stay off with the uniform.
+          return finish({ text: uniformText, source: 'uniform', category: 'uniform' }, 'uniform');
         }
       }
     }
