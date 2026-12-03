@@ -75,6 +75,7 @@ import { isSelectableParticipantAtZone, isIncarceratedCharacter, isJailOrPrison 
 import { buildSceneCircumstances } from "@/lib/sceneCircumstances";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
+import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
 import { activityBehaviorFor, activityFeedLine } from "@/lib/sceneActivityBehavior";
 import { isCaregiverOnDuty, supervisedChildren } from "@/lib/childCaregiver";
 import { buildPossibleNpcs } from "@/lib/scenePossibleNpcs";
@@ -1126,6 +1127,17 @@ export default function Scene() {
     // and never to the absent observer.
     // An interface-only title never becomes character vocabulary: where the strip's name
     // would otherwise reach the narrative, the moment itself is described instead.
+    // A completed Moonwink encounter between two adult characters is the one place a
+    // pregnancy may begin. Evaluated here, once per encounter, through the existing
+    // pregnancy record — never through a new system.
+    if (action.id === "moonwink" && actor?.id && target?.id) {
+      maybeConceiveFromMoonwink({
+        actionId: action.id,
+        encounterId: action.encounterId,
+        participants: [actor, target],
+        pool: [...(characters || []), ...(observeCast || []), ...(sceneCharacters || [])],
+      }).catch(() => {});
+    }
     const inWorld = IN_WORLD_ACTIVITY_TEXT[action.id] || null;
     const pairNames = actorName ? `${actorName} with ${target.name}` : target.name;
     const label = inWorld
@@ -1807,7 +1819,7 @@ export default function Scene() {
     // assumed, and the two are never the same person.
     if (pending.action.id === "pickpocket") { setCrimeTargetAction({ action: pending.action, actor: person }); return; }
     if (CRIME_ACTIVITY_IDS.includes(pending.action.id)) { handleCrimeAction(pending.action, [person]); return; }
-    if (pending.mode === "directed") setDirectedAction({ ...pending.action, actorId: person.id, actorName: person.name });
+    if (pending.mode === "directed") setDirectedAction({ ...pending.action, actorId: person.id, actorName: person.name, encounterId: pending.action.encounterId || `enc_${pending.action.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}` });
     else if (observeMode) performObserveAction(pending.action, person);
     // The user is present: the chosen person performs it through the normal activity path.
     else handleAction(pending.action, [person]);
@@ -1844,7 +1856,10 @@ export default function Scene() {
 
   const handleDirectedSelect = (directed) => {
     if (actionCooldown) return;
-    if (!observeMode) { setDirectedAction(directed); return; }
+    // The encounter's own id is minted when it starts, so it can be evaluated once and
+    // only once however many times the handler runs afterwards.
+    const started = { ...directed, encounterId: `enc_${directed.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}` };
+    if (!observeMode) { setDirectedAction(started); return; }
     // Only someone here can start it, and only toward someone else who is here.
     const actors = directedActorsFor(directed);
     if (actors.length === 0) {
@@ -1853,7 +1868,7 @@ export default function Scene() {
         : "No one else is here to try that with yet — pick someone from Who's Here.", timestamp: new Date().toISOString() }]);
       return;
     }
-    if (actors.length === 1) { setDirectedAction({ ...directed, actorId: actors[0].id, actorName: actors[0].name }); return; }
+    if (actors.length === 1) { setDirectedAction({ ...started, actorId: actors[0].id, actorName: actors[0].name }); return; }
     setActorAction({ action: directed, mode: "directed" });
   };
 

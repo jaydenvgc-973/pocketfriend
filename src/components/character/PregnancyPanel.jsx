@@ -56,8 +56,15 @@ export default function PregnancyPanel({ character, onUpdated }) {
     return () => { cancelled = true; };
   }, [character?.id]);
 
-  if (!character) return null;
   const profile = pregnancyProfile(character);
+
+  // The recorded biological father is the default other parent, so a pregnancy that began
+  // through an encounter already knows both parents at birth.
+  useEffect(() => {
+    if (profile?.fatherCharacterId) setOtherParentId(profile.fatherCharacterId);
+  }, [profile?.fatherCharacterId, character?.id]);
+
+  if (!character) return null;
 
   const recordPregnancy = async () => {
     if (saving) return;

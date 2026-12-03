@@ -39,11 +39,18 @@ export function addDaysToDateString(dateStr, days) {
   return easternDateString(base);
 }
 
-/** The stored life-event text for a pregnancy that began on `beganDateStr`. */
-export function buildPregnancyLifeEvent(beganDateStr, dueDateStr) {
+/**
+ * The stored life-event text for a pregnancy that began on `beganDateStr`.
+ * The biological father's existing Character ID rides inside the same record, so the
+ * established birth flow already knows both parents.
+ */
+export function buildPregnancyLifeEvent(beganDateStr, dueDateStr, fatherCharacterId = null) {
   const began = beganDateStr || easternDateString();
   const due = dueDateStr || addDaysToDateString(began, 280);
-  return `Pregnant — began ${began}; due ${due}`;
+  const father = typeof fatherCharacterId === 'string' && fatherCharacterId.trim()
+    ? `; father ${fatherCharacterId.trim()}`
+    : '';
+  return `Pregnant — began ${began}; due ${due}${father}`;
 }
 
 /** The stored life-event text once the baby is born — no longer parses as active. */
@@ -66,11 +73,15 @@ export function parsePregnancy(lifeEvent) {
 
   const beganMatch = lifeEvent.match(/began\s+(\d{4}-\d{2}-\d{2})/i);
   const dueMatch = lifeEvent.match(/due\s+(\d{4}-\d{2}-\d{2})/i);
+  // The recorded biological father, when one was identified. Absent on pregnancies
+  // recorded before a father was known — that is not an error.
+  const fatherMatch = lifeEvent.match(/father\s+([A-Za-z0-9_-]{6,})/i);
   const beganAt = beganMatch ? new Date(`${beganMatch[1]}T12:00:00`) : null;
   return {
     beganDateStr: beganMatch ? beganMatch[1] : null,
     beganAt: beganAt && !isNaN(beganAt.getTime()) ? beganAt : null,
     dueDate: dueMatch ? dueMatch[1] : null,
+    fatherCharacterId: fatherMatch ? fatherMatch[1] : null,
   };
 }
 
@@ -108,6 +119,7 @@ export function pregnancyProfile(character, now = new Date()) {
   return {
     beganDateStr: state.beganDateStr,
     dueDate: state.dueDate,
+    fatherCharacterId: state.fatherCharacterId || null,
     weeks,
     months,
     trimester,
