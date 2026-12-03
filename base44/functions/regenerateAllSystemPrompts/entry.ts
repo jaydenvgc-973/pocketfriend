@@ -1,6 +1,11 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 
 // Inline buildSystemPrompt logic (no local imports allowed)
+/** The father's Character ID is internal — never part of what a character perceives. */
+function characterFacingLifeEvent(value: unknown): string {
+  return String(value ?? '').replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '').trim();
+}
+
 function buildRelationshipsContext(character) {
   const ongoing = (character.fictional_relationships || []);
   const transient = (character.transient_encounters || []);
@@ -9,7 +14,7 @@ function buildRelationshipsContext(character) {
   let section = "\nYOUR ONGOING LIFE — REAL PEOPLE, REAL SITUATIONS (these are real to you, not fictional):\n";
 
   if (character.current_life_event) {
-    section += `\nRIGHT NOW IN YOUR LIFE: ${character.current_life_event}\n`;
+    section += `\nRIGHT NOW IN YOUR LIFE: ${characterFacingLifeEvent(character.current_life_event)}\n`;
   }
 
   if (ongoing.length > 0) {
@@ -146,7 +151,7 @@ THINGS THAT CUT DEEP (DEEP — quiet first, then cold):
   - ${deepTriggers || "Betrayal after trust was established"}
 
 YOUR CURRENT EMOTIONAL STATE: ${character.emotional_state || 'calm'}
-${character.current_life_event ? `\nWHAT'S ON YOUR MIND RIGHT NOW: ${character.current_life_event}` : ""}
+${character.current_life_event ? `\nWHAT'S ON YOUR MIND RIGHT NOW: ${characterFacingLifeEvent(character.current_life_event)}` : ""}
 ${(character.city || character.state) ? `\nWHERE YOU LIVE: ${[character.city, character.state].filter(Boolean).join(", ")}. You are aware of the weather in your area. Mention it naturally when relevant.` : ""}
 ${buildRelationshipsContext(character)}
 

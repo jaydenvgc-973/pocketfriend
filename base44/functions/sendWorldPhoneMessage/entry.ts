@@ -627,7 +627,7 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
       }
       if (char.criminal_record && char.criminal_record.length > 3 && char.criminal_record.toLowerCase() !== 'none') threads.push(`LEGAL HISTORY THREAD: ${char.criminal_record.substring(0, 100)}.`);
       if (char.current_situation && char.current_situation.length > 10) threads.push(`CURRENT SITUATION: ${char.current_situation.substring(0, 200)}`);
-      if (char.current_life_event && char.current_life_event.length > 5) threads.push(`ACTIVE LIFE EVENT: ${char.current_life_event.substring(0, 200)}`);
+      if (char.current_life_event && char.current_life_event.length > 5) threads.push(`ACTIVE LIFE EVENT: ${String(char.current_life_event).replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '').substring(0, 200)}`);
       const businesses = char.businesses || [];
       if (businesses.length > 0) threads.push(`BUSINESS THREAD: Owns/runs "${businesses[0].name || 'a business'}".`);
 

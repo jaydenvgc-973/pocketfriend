@@ -274,7 +274,7 @@ This is a real group conversation. You can — and should — speak to the other
 
 Your current emotional state: ${character.emotional_state || 'calm'}.
 Your current life situation: ${character.current_situation || ''}.
-${character.current_life_event ? `What is on your mind right now: ${character.current_life_event}` : ''}
+${character.current_life_event ? `What is on your mind right now: ${String(character.current_life_event).replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '')}` : ''}
 
 Group conversation so far:
 ${historyLines}

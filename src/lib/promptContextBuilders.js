@@ -10,6 +10,7 @@ import { callLLMWithRetry } from "@/lib/llmUtils";
 import { isGloballyRateLimited } from "@/lib/simulationGate";
 import { extractUrlsFromText, analyzeSharedLinkForCharacter, messageContainsLink } from "@/lib/analyzeLinkForCharacterContext";
 import { sanitizeGenerationPromptForPerception } from "@/lib/descriptionResolver";
+import { characterFacingLifeEvent } from "@/lib/pregnancyState";
 
 // ── SLEEP / ENERGY / AUTONOMY CONTEXT BUILDER ────────────────────────────────
 
@@ -520,7 +521,7 @@ export function buildSoapOperaLifeContext(character, recentMemories = []) {
   }
 
   if (character.current_life_event && character.current_life_event.length > 5) {
-    threads.push(`ACTIVE LIFE EVENT: ${character.current_life_event.substring(0, 200)}`);
+    threads.push(`ACTIVE LIFE EVENT: ${characterFacingLifeEvent(character.current_life_event).substring(0, 200)}`);
   }
 
   // Business ownership thread

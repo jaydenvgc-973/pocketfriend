@@ -76,6 +76,8 @@ import { buildSceneCircumstances } from "@/lib/sceneCircumstances";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
 import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
+import PregnancyNotificationModal from "@/components/scene/PregnancyNotificationModal";
+import RecordPregnancyModal from "@/components/scene/RecordPregnancyModal";
 import { activityBehaviorFor, activityFeedLine } from "@/lib/sceneActivityBehavior";
 import { isCaregiverOnDuty, supervisedChildren } from "@/lib/childCaregiver";
 import { buildPossibleNpcs } from "@/lib/scenePossibleNpcs";
@@ -190,6 +192,8 @@ export default function Scene() {
   const [watchContext, setWatchContext] = useState(null);
   const [showChangeClothesModal, setShowChangeClothesModal] = useState(false);
   const [directedAction, setDirectedAction] = useState(null);
+  const [pregnancyNotice, setPregnancyNotice] = useState(null);
+  const [recordPregnancyFor, setRecordPregnancyFor] = useState(null);
   // A recipient action (shakedown, search, warning, escort) involves ONE chosen person.
   const [recipientAction, setRecipientAction] = useState(null);
   // Courtroom activities: who acts, and who the action is directed at.
@@ -1136,7 +1140,15 @@ export default function Scene() {
         encounterId: action.encounterId,
         participants: [actor, target],
         pool: [...(characters || []), ...(observeCast || []), ...(sceneCharacters || [])],
-      }).catch(() => {});
+      })
+        .then((result) => {
+          // Only a completed encounter with a successful outcome notifies. The record
+          // already exists, so confirming opens the existing interface right here.
+          if (result?.conceived) {
+            setPregnancyNotice({ motherId: result.motherId, fatherId: result.fatherId });
+          }
+        })
+        .catch(() => {});
     }
     const inWorld = IN_WORLD_ACTIVITY_TEXT[action.id] || null;
     const pairNames = actorName ? `${actorName} with ${target.name}` : target.name;
@@ -2453,6 +2465,19 @@ export default function Scene() {
         nextSceneParticipants={nextSceneParticipants}
         userPresent={!observeMode}
         onNextSceneConfirm={handleNextSceneConfirm}
+      />
+      <PregnancyNotificationModal
+        open={!!pregnancyNotice}
+        motherId={pregnancyNotice?.motherId}
+        fatherId={pregnancyNotice?.fatherId}
+        onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }}
+        onLater={() => setPregnancyNotice(null)}
+      />
+      <RecordPregnancyModal
+        open={!!recordPregnancyFor}
+        characterId={recordPregnancyFor?.id}
+        onClose={() => setRecordPregnancyFor(null)}
+        onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })}
       />
       {pendingInvitations && <InviteOutModal invitations={pendingInvitations} onAccept={handleAcceptInvite} onDecline={(selectedInv) => { base44.functions.invoke('recordCharacterInviteDeclined', { characterId: selectedInv.characterId, locationId: selectedInv.locationId }).catch(() => {}); const remaining = pendingInvitations.filter((i) => i.characterId !== selectedInv.characterId); setPendingInvitations(remaining.length > 0 ? remaining : null); }} onClose={() => { if (settings.id) base44.entities.UserSettings.update(settings.id, { pending_character_invites: [] }).catch(() => {}); setPendingInvitations(null); }} />}
     </div>

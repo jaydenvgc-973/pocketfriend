@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import { MapPin } from "lucide-react";
+import { characterFacingLifeEvent } from "@/lib/pregnancyState";
 
 export default function ActiveArcCard({ character }) {
   const friendshipLevel = character.friendship_level ?? 75;
@@ -33,7 +34,7 @@ export default function ActiveArcCard({ character }) {
     frustrated: "Frustrated with their situation",
   };
 
-  const arcLabel = character.current_life_event
+  const arcLabel = characterFacingLifeEvent(character.current_life_event)
     || stateLabels[character.emotional_state]
     || "Living their life";
 

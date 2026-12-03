@@ -9,6 +9,7 @@ import { buildArcContextBlock } from "@/lib/arcEngine";
 import { buildOutfitPromptText, resolveOutfitForDate } from "@/lib/outfitRotationEngine";
 import { resolveCharacterLocation } from "@/lib/locationResolutionEngine";
 import { reconcileAuthoritativePlace } from "@/lib/authoritativePlaceReconciliation";
+import { characterFacingLifeEvent } from "@/lib/pregnancyState";
 
 export const DEFAULT_CHARACTER_DATA = {
   is_default: true,
@@ -119,7 +120,7 @@ function buildRelationshipsContext(character) {
   let section = "\nYOUR ONGOING LIFE — REAL PEOPLE, REAL SITUATIONS (these are real to you, not fictional):\n";
 
   if (character.current_life_event) {
-    section += `\nRIGHT NOW IN YOUR LIFE: ${character.current_life_event}\n`;
+    section += `\nRIGHT NOW IN YOUR LIFE: ${characterFacingLifeEvent(character.current_life_event)}\n`;
   }
 
   if (ongoing.length > 0) {
@@ -762,7 +763,7 @@ ${buildBehaviourContextBlock(character, {
   chosen_family_level: character.chosen_family_level ?? 0,
 })}
 YOUR CURRENT EMOTIONAL STATE: ${character.emotional_state || 'calm'}
-${character.current_life_event ? `\nWHAT'S ON YOUR MIND RIGHT NOW: ${character.current_life_event}` : ""}
+${character.current_life_event ? `\nWHAT'S ON YOUR MIND RIGHT NOW: ${characterFacingLifeEvent(character.current_life_event)}` : ""}
 ${character.daily_micro_narration ? `\nWHAT YOU'RE DOING RIGHT NOW: ${character.daily_micro_narration}` : ""}
 ${(character.city || character.state) ? `\nWHERE YOU LIVE: ${[character.city, character.state].filter(Boolean).join(", ")}.` : ""}
 ${buildRelationshipsContext(character)}

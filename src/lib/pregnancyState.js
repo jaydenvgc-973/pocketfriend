@@ -62,6 +62,15 @@ export function buildPostBirthLifeEvent(childName, birthDateStr) {
 }
 
 /**
+ * The same record as a person may perceive it: the father's Character ID is internal
+ * bookkeeping, so it is removed before the text reaches anything character-facing.
+ */
+export function characterFacingLifeEvent(lifeEvent) {
+  if (typeof lifeEvent !== 'string') return lifeEvent;
+  return lifeEvent.replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '').trim();
+}
+
+/**
  * Read pregnancy state out of a stored life-event string.
  * Returns null when the character is not pregnant (never was, or has given birth).
  */

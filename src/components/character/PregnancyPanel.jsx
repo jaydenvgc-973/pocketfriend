@@ -3,6 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assignNewbornToBirthParentHousehold } from "@/lib/newbornResidency";
+import PregnancyParentRow from "@/components/character/PregnancyParentRow";
 import {
   pregnancyProfile,
   buildPregnancyLifeEvent,
@@ -41,6 +42,8 @@ export default function PregnancyPanel({ character, onUpdated }) {
   const [childName, setChildName] = useState("");
   const [childGender, setChildGender] = useState("female");
   const [otherParentId, setOtherParentId] = useState("");
+  const [fatherId, setFatherId] = useState("");
+  const [recordedFather, setRecordedFather] = useState(null);
   const [partners, setPartners] = useState([]);
   const [error, setError] = useState("");
 
@@ -61,10 +64,32 @@ export default function PregnancyPanel({ character, onUpdated }) {
   // The recorded biological father is the default other parent, so a pregnancy that began
   // through an encounter already knows both parents at birth.
   useEffect(() => {
-    if (profile?.fatherCharacterId) setOtherParentId(profile.fatherCharacterId);
+    if (profile?.fatherCharacterId) {
+      setOtherParentId(profile.fatherCharacterId);
+      setFatherId(profile.fatherCharacterId);
+    }
   }, [profile?.fatherCharacterId, character?.id]);
 
+  // The father's own record, so the interface shows his established name and profile image
+  // instead of the identifier stored on the pregnancy.
+  useEffect(() => {
+    const id = profile?.fatherCharacterId;
+    if (!id) { setRecordedFather(null); return; }
+    const known = partners.find(p => p.id === id);
+    if (known) { setRecordedFather(known); return; }
+    let cancelled = false;
+    base44.entities.Character.filter({ id }, null, 1)
+      .then(rows => { if (!cancelled) setRecordedFather(rows?.[0] || null); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [profile?.fatherCharacterId, partners]);
+
   if (!character) return null;
+
+  const avatarOf = (c) => c?.avatar_url || c?.image_avatar_url || (c?.reference_image_urls || [])[0] || null;
+  const selectedFather = partners.find(p => p.id === fatherId) || null;
+  const otherParentRecord = partners.find(p => p.id === otherParentId)
+    || (recordedFather?.id === otherParentId ? recordedFather : null);
 
   const recordPregnancy = async () => {
     if (saving) return;
@@ -72,11 +97,38 @@ export default function PregnancyPanel({ character, onUpdated }) {
     setError("");
     try {
       await base44.entities.Character.update(character.id, {
-        current_life_event: buildPregnancyLifeEvent(beganDate, dueDate || addDaysToDateString(beganDate, 280)),
+        current_life_event: buildPregnancyLifeEvent(
+          beganDate,
+          dueDate || addDaysToDateString(beganDate, 280),
+          fatherId || null
+        ),
       });
       onUpdated?.();
     } catch (e) {
       setError(e?.message || "Could not save the pregnancy state.");
+    }
+    setSaving(false);
+  };
+
+  // A pregnancy recorded before a father was known can have him added later. The began and
+  // due dates are re-read from the record and kept exactly, so the pregnancy itself is
+  // unchanged. A father already on the record is never replaced.
+  const attachFather = async (id) => {
+    if (!profile?.beganDateStr || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await base44.entities.Character.update(character.id, {
+        current_life_event: buildPregnancyLifeEvent(
+          profile.beganDateStr,
+          profile.dueDate || addDaysToDateString(profile.beganDateStr, 280),
+          id || null
+        ),
+      });
+      setFatherId(id);
+      onUpdated?.();
+    } catch (e) {
+      setError(e?.message || "Could not save the father.");
     }
     setSaving(false);
   };
@@ -196,6 +248,24 @@ export default function PregnancyPanel({ character, onUpdated }) {
           Not pregnant. Recording a pregnancy makes every generated image show the current stage
           until the birth is recorded.
         </p>
+        <PregnancyParentRow label="Mother" name={character.name} imageUrl={avatarOf(character)} />
+        <PregnancyParentRow
+          label="Biological father (optional)"
+          name={selectedFather?.name || "Not recorded"}
+          imageUrl={avatarOf(selectedFather)}
+          action={
+            <select
+              value={fatherId}
+              onChange={e => setFatherId(e.target.value)}
+              className="h-8 max-w-[45%] rounded-lg bg-background border border-border text-xs px-2 text-foreground"
+            >
+              <option value="">Select…</option>
+              {partners.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          }
+        />
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground">Began</label>
@@ -231,6 +301,44 @@ export default function PregnancyPanel({ character, onUpdated }) {
         </p>
       </div>
 
+      <PregnancyParentRow label="Mother" name={character.name} imageUrl={avatarOf(character)} />
+      {profile.fatherCharacterId ? (
+        <PregnancyParentRow
+          label="Biological father"
+          name={recordedFather?.name || "Recorded on this pregnancy"}
+          imageUrl={avatarOf(recordedFather)}
+        />
+      ) : profile.beganDateStr ? (
+        <PregnancyParentRow
+          label="Biological father"
+          name={selectedFather?.name || "Not recorded"}
+          imageUrl={avatarOf(selectedFather)}
+          action={
+            <select
+              value={fatherId}
+              onChange={e => attachFather(e.target.value)}
+              disabled={saving}
+              className="h-8 max-w-[45%] rounded-lg bg-background border border-border text-xs px-2 text-foreground"
+            >
+              <option value="">Add…</option>
+              {partners.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          }
+        />
+      ) : null}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Began</p>
+          <p className="text-xs text-foreground">{profile.beganDateStr || "Not recorded"}</p>
+        </div>
+        <div className="space-y-1">
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Due</p>
+          <p className="text-xs text-foreground">{profile.dueDate || "—"}</p>
+        </div>
+      </div>
+
       {!naming ? (
         <Button size="sm" variant="outline" className="w-full h-9 rounded-lg" onClick={() => setNaming(true)}>
           Record birth
@@ -253,16 +361,24 @@ export default function PregnancyPanel({ character, onUpdated }) {
               <option value="female">Girl</option>
               <option value="male">Boy</option>
             </select>
-            <select
-              value={otherParentId}
-              onChange={e => setOtherParentId(e.target.value)}
-              className="h-9 rounded-lg bg-background border border-border text-xs px-2 text-foreground"
-            >
-              <option value="">Other parent (optional)</option>
-              {partners.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
+            <div className="flex items-center gap-1.5 min-w-0">
+              {avatarOf(otherParentRecord) && (
+                <img src={avatarOf(otherParentRecord)} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />
+              )}
+              <select
+                value={otherParentId}
+                onChange={e => setOtherParentId(e.target.value)}
+                className="h-9 flex-1 min-w-0 rounded-lg bg-background border border-border text-xs px-2 text-foreground"
+              >
+                <option value="">Other parent (optional)</option>
+                {recordedFather && !partners.some(p => p.id === recordedFather.id) && (
+                  <option value={recordedFather.id}>{recordedFather.name}</option>
+                )}
+                {partners.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
           <p className="text-[10px] text-muted-foreground">
             The baby is added as a family character with today's birthday, so they appear as an
