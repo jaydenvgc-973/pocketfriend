@@ -172,7 +172,7 @@ export const FALLBACK_THEMES: Record<string, string[]> = {
  * How a place is matched to a premise group. The place's OWN established description
  * decides — never its name, and never a fixed list.
  */
-export const FALLBACK_THEME_GUIDE = `Choose premises that fit each place's OWN established description:
+export const FALLBACK_THEME_GUIDE = `Each place in SETTINGS lists the premise groups that suit it ("premise_groups"). Draw a place's stories from its own groups, and never force a story onto a place it does not fit. The groups:
 - An economically distressed former industrial city, its neglected districts and its hardest-hit neighborhoods → distressed_industrial.
 - A dense urban neighborhood with blight, dangerous housing, street violence and people holding it together → dense_urban_neighborhood.
 - Financial, corporate, professional, technological or media districts → financial_corporate.
@@ -193,4 +193,105 @@ export function buildFallbackPremisesBlock(): string {
   return Object.entries(FALLBACK_THEMES)
     .map(([theme, premises]) => `${theme}:\n${premises.map((p) => `  - ${p}`).join('\n')}`)
     .join('\n\n');
+}
+
+/**
+ * THE SETTINGS OF A FALLBACK EDITION — the places its stories are set in.
+ *
+ * These are the world's own places, listed exactly as they are named in it. Each one
+ * carries the premise groups its own established character supports, so a story is
+ * always suited to the place it is set in rather than forced onto it.
+ *
+ * A listed place may be a whole place in its own right (a city, a jail, a transit
+ * terminal) or a district inside one (Crown District and Palisade Heights are districts
+ * of Meridian City). The pool resolves each name against the records that exist, so the
+ * article always uses that place's real name, its own description and the positions it
+ * already fills — and nothing here is ever created or changed.
+ */
+export const FALLBACK_PLACES: Array<{ name: string; premise_groups: string[]; part_of?: string }> = [
+  { name: 'Briarwick City', premise_groups: ['distressed_industrial', 'general'] },
+  // The Hollows is the blighted neighborhood inside Briarwick City, established in
+  // Briarwick's own description rather than as a place of its own.
+  { name: 'The Hollows', premise_groups: ['dense_urban_neighborhood', 'general'], part_of: 'Briarwick City' },
+  { name: 'Meridian City', premise_groups: ['financial_corporate', 'general'] },
+  { name: 'Crown District', premise_groups: ['financial_corporate', 'general'] },
+  { name: 'Riverside District', premise_groups: ['historic_commercial', 'general'] },
+  { name: 'The Galleria District', premise_groups: ['fashion_luxury', 'general'] },
+  { name: 'Palisade Heights', premise_groups: ['affluent_residential', 'general'] },
+  { name: 'CGV Jail', premise_groups: ['correctional', 'general'] },
+  { name: 'VGC Central Transit Terminal', premise_groups: ['transit_hub', 'general'] },
+  { name: 'Ashmont Heights', premise_groups: ['dense_urban_neighborhood', 'general'] },
+];
+
+const normalizePlaceName = (value: unknown) => String(value || '')
+  .toLowerCase()
+  .replace(/^the\s+/, '')
+  .replace(/[^a-z0-9]/g, '');
+
+/**
+ * Resolve the settings list against the world's existing records.
+ *
+ * - A name that is its own place uses that record.
+ * - A name that is a district inside a place uses the district's own zone description and
+ *   keeps the place it belongs to.
+ * - A name with no record of its own still keeps its place in the list; any sentence the
+ *   world's records already write about it is supplied as established reference.
+ *
+ * Pure read: nothing is created, changed or stored.
+ */
+export function buildFallbackPlacePool(locations: any[]): any[] {
+  const list = (Array.isArray(locations) ? locations : []).filter((l) => l && l.name);
+  const describedSentences = (name: string) => {
+    const wanted = normalizePlaceName(name);
+    if (!wanted) return [];
+    const found: string[] = [];
+    for (const l of list) {
+      const text = String(l.description || '');
+      if (!text) continue;
+      for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+        if (!normalizePlaceName(sentence).includes(wanted)) continue;
+        const clean = sentence.replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+        if (clean) found.push(clean.slice(0, 240));
+      }
+    }
+    return [...new Set(found)].slice(0, 2);
+  };
+
+  return FALLBACK_PLACES.map((entry) => {
+    const wanted = normalizePlaceName(entry.name);
+    const direct = list.find((l) => normalizePlaceName(l.name) === wanted) || null;
+    const zoneParent = direct ? null : (list.find((l) => (l.zones || []).some((z: any) => normalizePlaceName(z?.zone_name) === wanted)) || null);
+    const zone = zoneParent ? ((zoneParent.zones || []).find((z: any) => normalizePlaceName(z?.zone_name) === wanted) || null) : null;
+    const record = direct || zoneParent || null;
+
+    const positions: string[] = [];
+    if (record) {
+      if (record.owner_character_name) positions.push(`${record.owner_role || 'Owner'} — ${record.owner_character_name}`);
+      else if (record.owner_npc_name) positions.push(`${record.owner_role || 'Owner'} — ${record.owner_npc_name}`);
+      for (const a of (record.leadership_assignments || [])) {
+        const who = a?.character_name || a?.npc_name;
+        if (a?.role && who) positions.push(`${a.role} — ${who}`);
+      }
+    }
+
+    const businesses = direct
+      ? (direct.workplaces || []).map((w: any) => w?.name).filter(Boolean).slice(0, 4)
+      : [];
+
+    const ownDescription = String((zone?.zone_description || direct?.description) || '').replace(/\s+/g, ' ').slice(0, 300);
+
+    return {
+      name: entry.name,
+      part_of: zoneParent ? String(zoneParent.name).trim() : (entry.part_of || null),
+      part_of_description: zoneParent ? String(zoneParent.description || '').replace(/\s+/g, ' ').slice(0, 200) || null : null,
+      kind: zone ? 'district' : (direct?.category || null),
+      setting: direct?.physical_setting || null,
+      description: ownDescription || null,
+      established_references: ownDescription ? undefined : (describedSentences(entry.name).length ? describedSentences(entry.name) : undefined),
+      zones: direct ? (direct.zones || []).map((z: any) => z?.zone_name).filter(Boolean).slice(0, 10) : undefined,
+      established_positions: positions.length ? positions : undefined,
+      businesses: businesses.length ? businesses : undefined,
+      premise_groups: entry.premise_groups,
+    };
+  });
 }

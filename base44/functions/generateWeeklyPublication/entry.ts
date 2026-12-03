@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { buildFallbackPremisesBlock, FALLBACK_THEME_GUIDE } from './fallbackPremises.ts';
+import { buildFallbackPremisesBlock, buildFallbackPlacePool, FALLBACK_THEME_GUIDE } from './fallbackPremises.ts';
 
 /**
  * generateWeeklyPublication
@@ -395,29 +395,11 @@ Deno.serve(async (req) => {
     // experience involving them.
     let fallbackContext = null;
     if (useFallback) {
+      // The edition's settings are the world's own listed places, resolved against the
+      // records that exist: their real names, their own descriptions, the districts they
+      // contain and the positions they already fill. Nothing is created or changed.
       const places = await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || [];
-      const placeContext = places
-        .filter((l) => l && l.name)
-        .map((l) => {
-          const positions = [];
-          if (l.owner_character_name) positions.push(`${l.owner_role || 'Owner'} — ${l.owner_character_name}`);
-          else if (l.owner_npc_name) positions.push(`${l.owner_role || 'Owner'} — ${l.owner_npc_name}`);
-          for (const a of (l.leadership_assignments || [])) {
-            const who = a?.character_name || a?.npc_name;
-            if (a?.role && who) positions.push(`${a.role} — ${who}`);
-          }
-          const businesses = (l.workplaces || []).map((w) => w?.name).filter(Boolean).slice(0, 4);
-          return {
-            name: l.name,
-            category: l.category || null,
-            city: l.city || null,
-            setting: l.physical_setting || null,
-            description: String(l.description || '').replace(/\s+/g, ' ').slice(0, 300) || null,
-            established_positions: positions.length ? positions : undefined,
-            businesses: businesses.length ? businesses : undefined,
-          };
-        })
-        .slice(0, 60);
+      const placeContext = buildFallbackPlacePool(places);
 
       const roster = await base44.asServiceRole.entities.Character.list(null, 400).catch(() => []) || [];
       const establishedNames = [...new Set(
@@ -544,10 +526,11 @@ EDITORIAL RULES — VIOLATING THESE IS A SYSTEM FAILURE:
 3. LENGTH: headliner 2-3 short paragraphs (3-5 sentences each); sections 1-2 short paragraphs; around_town items one sentence each.
 4. CHOOSE PREMISES FROM THE COLLECTION BELOW and develop each into a complete story of your own. A premise is a starting point, never an article to reproduce.
 ${FALLBACK_THEME_GUIDE}
-5. SET EACH STORY IN A PLACE THAT ALREADY EXISTS, taken from PLACES below. Use its real name and the kind of place its own description establishes. Never rename a place, never invent a replacement city, district, institution or transport facility, and never contradict what its description says.
+5. THE SETTINGS ARE FIXED. Every story in this edition is set in one of the places listed under SETTINGS below, and nowhere else. Use each place's exact name. A place that carries "part_of" is a district of that place — name the district, and the place it belongs to when it reads naturally. A place with its own description keeps exactly that character: never rename it, never contradict it, and never invent another city, district, neighborhood, region, transport facility or major landmark. A place with no stored description may still be used: keep its physical detail ordinary and minimal — an unnamed block, storefront, platform or hallway is fine — and never assert a landmark, institution, statistic or history the world has not established. Each place lists the premise groups that suit it ("premise_groups"); draw that place's stories from those groups.
+5b. A minor local business or office may exist only inside an article (a shop, a clinic, a contractor, a delivery company). It is never presented as an existing record, and it must never collide with a business already listed for that place.
 6. VARIETY IS MANDATORY. The edition must not be all crime, corruption, violence or tragedy. Include at least one genuinely positive story — an achievement, an act of kindness, a recovery, a celebration — and let subjects range across the premise groups. A believable paper carries ordinary community affairs alongside difficult ones.
 7. NO ESTABLISHED CHARACTER TAKES PART. The people in these articles exist only inside the article: they are not any character in this world, and no established character may be given an invented action, statement, allegation, achievement, relationship or experience. ESTABLISHED NAMES are supplied only so you never reuse one.
-8. NEVER REASSIGN AN ESTABLISHED POSITION. Where PLACES lists an established position (a mayor, a warden, an owner, a director), that office is already filled and must not be given to anyone else. A story about that institution uses a compatible role that is NOT listed as filled — a deputy, a spokesperson, a contractor, an inspector, an employee, a volunteer, a resident, a family member. If no compatible role exists, choose another premise or another place.
+8. NEVER REASSIGN AN ESTABLISHED POSITION. Where SETTINGS lists an established position (a mayor, a warden, an owner, a director), that office is already filled and must not be given to anyone else. A story about that institution uses a compatible role that is NOT listed as filled — a deputy, a spokesperson, a contractor, an inspector, an employee, a volunteer, a resident, a family member. If no compatible role exists, choose another premise or another place.
 9. GIVE THE PEOPLE IN EACH ARTICLE BELIEVABLE, VARIED NAMES with occupations, titles and statements that fit the story. Vary the names between articles and never reuse one. Do not use any name from ESTABLISHED NAMES.
 10. NEVER USE INTERNAL OR META LANGUAGE in an article. No "fictional", "generated", "noncanonical", "article-only", "temporary", "simulated", "no events available" or "fallback". The paper is an in-world publication; write it as one.
 11. ORIGINALITY: PREVIOUSLY PUBLISHED ARTICLES below are what this paper has already printed. Do not tell any of those stories again. A new headline, new names, a new date or a slightly different place is NOT a new story — the premise, the people, the conflict, the developments and the outcome must all be genuinely different. A broad subject may return later, but only as a clearly different incident or experience.
@@ -557,7 +540,7 @@ ${FALLBACK_THEME_GUIDE}
 15. Write a subtitle for the headliner, and a pull_quote when the article naturally contains a quotable line; otherwise null.
 16. Return story_event_ids and character_ids as empty arrays for every article. Nothing in this edition comes from a record, and nothing here creates one.
 
-PLACES — the established world. Use their real names and descriptions; add no new geography:
+SETTINGS — the only places this edition's stories may be set in. Use their real names; add no new geography:
 ${JSON.stringify(fallbackContext?.places || [], null, 2)}
 
 ESTABLISHED NAMES — never use any of these for a person in an article:
