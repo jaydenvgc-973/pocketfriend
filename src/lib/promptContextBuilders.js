@@ -9,6 +9,7 @@
 import { callLLMWithRetry } from "@/lib/llmUtils";
 import { isGloballyRateLimited } from "@/lib/simulationGate";
 import { extractUrlsFromText, analyzeSharedLinkForCharacter, messageContainsLink } from "@/lib/analyzeLinkForCharacterContext";
+import { sanitizeGenerationPromptForPerception } from "@/lib/descriptionResolver";
 
 // ── SLEEP / ENERGY / AUTONOMY CONTEXT BUILDER ────────────────────────────────
 
@@ -1595,13 +1596,16 @@ export function buildConversationLog(recentMsgs, characterName, userWorldName, h
       
       // Best available description — same priority chain as buildReceivedImageContext
       // inferred_image_description is from post-send visual analysis of promptless gallery images
+      // A generation prompt may stand in for a missing description ONLY after its
+      // technical identity-lock content has been removed — identifiers and generation
+      // instructions are never part of what a character perceives about a photograph.
       const desc = rawImageDesc
         || m.inferred_image_description
         || m.visual_analysis_description
-        || gc.original_raw_prompt
-        || gc.scene_prompt
-        || gc.resolved_description
-        || gc.prompt
+        || sanitizeGenerationPromptForPerception(gc.scene_prompt)
+        || sanitizeGenerationPromptForPerception(gc.original_raw_prompt)
+        || sanitizeGenerationPromptForPerception(gc.resolved_description)
+        || sanitizeGenerationPromptForPerception(gc.prompt)
         || null;
       const subjectNames = (gc.subjects || []).map(s => s.subject_name).filter(Boolean).join(', ');
       const locationStr = gc.location_name || gc.locationName || null;

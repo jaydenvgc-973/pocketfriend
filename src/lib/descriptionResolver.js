@@ -45,12 +45,18 @@ export function resolveBestImageDescription(message) {
     }
   }
 
-  // Priority 5: Original prompt (if it's valid as a description, not raw generation syntax)
+  // Priority 5: the generation prompt's natural scene description — and ONLY after every
+  // technical identity-lock block has been removed. User IDs, Character IDs, reference
+  // image numbering, subject bundles and generation directives are internal implementation
+  // details. They keep the image accurate, but they are never something a character
+  // perceives, describes or remembers about a photograph.
+  // The natural scene text is preferred over the raw prompt, because the raw prompt is
+  // where the technical instructions live.
   const gc = message.generation_context || {};
-  const originalPrompt = gc.original_raw_prompt || gc.scene_prompt || null;
-  if (originalPrompt && originalPrompt.trim().length > 10 && isValidPromptAsDescription(originalPrompt)) {
-    if (!isTransportMetadata(originalPrompt)) {
-      return originalPrompt.trim();
+  for (const candidate of [gc.scene_prompt, gc.resolved_description, gc.original_raw_prompt, gc.prompt]) {
+    const natural = sanitizeGenerationPromptForPerception(candidate);
+    if (natural && isValidPromptAsDescription(natural) && !isTransportMetadata(natural)) {
+      return natural;
     }
   }
 
@@ -109,6 +115,71 @@ function isValidPromptAsDescription(prompt) {
   // Accept if it reads like natural description text (has subjects, objects, verbs)
   return prompt.split(' ').length > 5 && /[a-z]+ (is|are|wearing|sitting|standing|holding)/.test(lower);
 }
+
+/**
+ * A generation prompt is not a description. It carries identity locks, unique identifiers,
+ * reference-image numbering, subject bundles and generation directives alongside the scene
+ * text. This removes all of that and returns only the natural description of what the
+ * photograph shows — the part a character may legitimately perceive.
+ *
+ * @param {string|null} prompt - A stored generation prompt or scene description
+ * @returns {string|null} - Natural description, or null when nothing natural remains
+ */
+export function sanitizeGenerationPromptForPerception(prompt) {
+  if (typeof prompt !== 'string' || prompt.trim().length < 10) return null;
+  const kept = prompt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (line.length < 3) return false;
+      if (TECHNICAL_PROMPT_PATTERNS.some((pattern) => pattern.test(line))) return false;
+      // An all-caps heading is a prompt section label, not a description of the scene.
+      const letters = line.replace(/[^A-Za-z]/g, '');
+      if (letters.length > 3 && letters === letters.toUpperCase()) return false;
+      return true;
+    })
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (kept.length < 30) return null;
+  // A safety net: if any technical marker survived, the prompt is not usable as perception.
+  if (TECHNICAL_PROMPT_PATTERNS.some((pattern) => pattern.test(kept))) return null;
+  return kept;
+}
+
+/**
+ * Every marker that belongs to image generation and never to a character's perception:
+ * identifiers, reference numbering, bundles, appearance locks and directive language.
+ */
+const TECHNICAL_PROMPT_PATTERNS = [
+  /\buser id\b/i,
+  /\bcharacter id\b/i,
+  /\bsubject \d+\b/i,
+  /\bidentity binding\b/i,
+  /\breference (?:image|images|photograph|photographs|photo|photos)\b/i,
+  /\bimages? \d+(?:[–-]\d+)?\b/i,
+  /\bsealed\b/i,
+  /\bbundle\b/i,
+  /\bappearance lock\b/i,
+  /\boutfit enforcement\b/i,
+  /\bclothing authority\b/i,
+  /\bfictional character notice\b/i,
+  /\bidentity default prohibition\b/i,
+  /\bcanonical >/i,
+  /\bgeneration\b/i,
+  /\bprompt\b/i,
+  /\bidentity\b/i,
+  /\bsubject\b/i,
+  /\benforcement\b/i,
+  /\bdirective\b/i,
+  /\bdo not\b/i,
+  /\bmust\b/i,
+  /\bnever\b/i,
+  /\breject\b/i,
+  /\bmandatory\b/i,
+  /[⛔✅⚠️]/u,
+  /═{3,}/,
+];
 
 /**
  * Get the source/reason for the resolved description (for audit/diagnostics).

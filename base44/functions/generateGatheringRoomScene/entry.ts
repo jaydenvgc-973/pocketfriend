@@ -79,6 +79,9 @@ Deno.serve(async (req) => {
       .map(p => p.participant_id);
 
     const userAvatarMap = {};
+    // Each participating user's OWN established world name, resolved from their own settings
+    // record. Never the initiating account holder's name, and never a collective "the user".
+    const userWorldNameMap = {};
     for (const uid of userParticipantIds) {
       try {
         const users = await base44.asServiceRole.entities.User.filter({ id: uid }, null, 1);
@@ -86,6 +89,13 @@ Deno.serve(async (req) => {
         if (u) {
           const avatar = u.generated_avatar_urls?.[0] || u.reference_image_urls?.[0] || null;
           if (avatar) userAvatarMap[uid] = avatar;
+          if (u.email) {
+            const settings = await base44.asServiceRole.entities.UserSettings
+              .filter({ owner_email: u.email }, null, 1)
+              .catch(() => []);
+            const worldName = settings?.[0]?.fictional_world_name?.trim();
+            if (worldName) userWorldNameMap[uid] = worldName;
+          }
         }
       } catch (_) {}
     }
@@ -94,11 +104,16 @@ Deno.serve(async (req) => {
     // Each cast member is just: name + reference image. No type, no ownership.
     const cast = validParticipants.map(p => {
       let avatarUrl = p.avatar_url;
-      if (p.participant_type === 'user' && userAvatarMap[p.participant_id]) {
-        avatarUrl = userAvatarMap[p.participant_id];
+      let displayName = p.participant_name;
+      if (p.participant_type === 'user') {
+        if (userAvatarMap[p.participant_id]) avatarUrl = userAvatarMap[p.participant_id];
+        // The user's own world name identifies them; the participant name is only a fallback.
+        if (userWorldNameMap[p.participant_id]) displayName = userWorldNameMap[p.participant_id];
       }
       return {
-        name: p.participant_name,
+        name: displayName,
+        participant_id: p.participant_id,
+        participant_type: p.participant_type,
         reference_image: avatarUrl,
       };
     }).filter(c => c.reference_image); // only include members with a usable reference image
@@ -125,11 +140,23 @@ Deno.serve(async (req) => {
     if (occupantCount > 0) {
       prompt += `The space has ${occupantCount} ${occupantCount === 1 ? 'person' : 'people'} present, `;
       prompt += `naturally gathered and engaged in casual social interaction. `;
-      prompt += `Depict each person faithfully matching their provided reference photo — `;
-      prompt += `same face, same build, same hair, same skin tone, same general appearance. `;
+      // ── INDIVIDUAL IDENTITY BINDING ──
+      // Every depicted person — each user and each character — is bound to their OWN
+      // established name and unique identifier, and to their OWN reference photograph.
+      // Two people who share a first name, a skin tone or similar features are never
+      // interchangeable: the identifier decides whose face, build and clothing these are,
+      // not the name alone and not the order of the cast.
+      prompt += `IDENTITY BINDING — each subject below is a different person, in this exact reference order:\n`;
+      cast.forEach((c, i) => {
+        prompt += `Subject ${i + 1} — "${c.name}" (ID: ${c.participant_id}): Image ${i + 1} is this person's own reference photograph. `;
+        prompt += `ID ${c.participant_id} is the only authority for this subject's face, hair, skin tone, build and clothing. `;
+        prompt += `Do not give this subject another subject's face, body, hair, skin tone or clothing. `;
+        prompt += `Do not swap, blend or average identities between subjects.\n`;
+      });
+      prompt += `Every person present is one of the subjects above, matching their own reference photograph. `;
       prompt += `Do not substitute or invent different people. `;
-      prompt += `The people shown must be the actual individuals from the reference images, `;
-      prompt += `relaxed and socializing together in this shared space. `;
+      prompt += `A shared name, similar skin tone or similar features never makes two subjects interchangeable. `;
+      prompt += `The people shown are relaxed and socializing together in this shared space. `;
     } else {
       prompt += `The space is currently empty, with seating and social areas ready for guests. `;
     }

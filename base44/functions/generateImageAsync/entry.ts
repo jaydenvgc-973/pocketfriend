@@ -2214,7 +2214,9 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
         serverTime: serverTime.toLocaleTimeString('en-US'),
         subjectType,
         characterId: charRecord?.id || characterId,
-        userWorldName,
+        // The resolved world name — the same one the name reference key uses — never the raw
+        // request value, so a depicted user is identified by their own world name and not "the user".
+        userWorldName: _resolvedUserBundle?.worldName || userWorldName,
         userOutfitText: userOutfitText || null,
         userAppearanceLockText: userAppearanceLockText || null,
         existingObjectCue: resolvedExistingObjectCue || null,
