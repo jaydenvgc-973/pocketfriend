@@ -608,6 +608,11 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     if (unavailable.length > 0) { setUnavailablePopup(unavailable); return; }
     setIsTraveling(true);
     const params = new URLSearchParams({ locationId: selectedLocation.id, characterIds: selectedCharacterIds.join(","), observe: "1" });
+    // Each traveler's own location before the trip travels with them, exactly as it does
+    // when the account holder goes along — so returning them later sends each person back
+    // where they actually came from, not all of them to one place.
+    const origins = originParamFor(selectedCharacterIds);
+    if (origins) params.set("originLocations", origins);
     // A patient room or cell identifies WHICH space inside the facility: Scenes opens on
     // that facility's own Patient Room / Cell zone. Every other visit keeps its
     // environment's zone exactly as before.

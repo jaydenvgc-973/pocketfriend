@@ -69,15 +69,23 @@ export function useSceneExitActions({
     // A government proceeding or ceremony ends with the scene: the participants are
     // released to their own schedules instead of staying anchored to the venue.
     releaseGovernmentAttendance?.();
-    if (isSharedResidence) setUserAway().catch(() => {});
+    // Watching a scene the account holder was never physically here, so there is no
+    // presence of theirs to clear: their own location stays exactly as it is.
+    if (isSharedResidence && !observeMode) setUserAway().catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["characters", ownerEmail] });
     navigate(exitDestinationRef.current || "/travel");
   };
 
+  // Leave Them There. When the characters were sent without the account holder, the exit
+  // is only the page closing: nobody is "left behind" by them, so no stay lock is written.
+  // Each traveled character's committed location, unit, zone and presence status stay
+  // exactly as the presence authority recorded them, and their schedules, needs, operating
+  // hours and return-home behaviour keep applying as normal. The place is not made their
+  // residence and no overnight stay is authorized.
   const handleLeaveCharactersBehind = async () => {
     setShowLeaveModal(false);
     await Promise.all([
-      ...broughtCharacters.map((char) =>
+      ...(observeMode ? [] : broughtCharacters.map((char) =>
         base44.functions.invoke("enforceCharacterLocationPresence", {
           character_id: char.id, owner_email: ownerEmail,
           requested_presence_status: residencePresenceStatus(char),
@@ -87,12 +95,12 @@ export function useSceneExitActions({
           presence_stay_lock_authority: "SceneExit", presence_stay_lock_release_condition: "scene_end",
           presence_stay_lock_created_by: "user",
         }).catch(() => {})
-      ),
+      )),
       writeSceneExitMemories(exitMemoryArgs("stayed_behind")).catch(() => {}),
       writeJournal("stayed_behind"),
     ]);
     releaseGovernmentAttendance?.();
-    if (isSharedResidence) setUserAway().catch(() => {});
+    if (isSharedResidence && !observeMode) setUserAway().catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["characters", ownerEmail] });
     navigate(exitDestinationRef.current || "/travel");
   };
@@ -110,14 +118,15 @@ export function useSceneExitActions({
     navigate(exitDestinationRef.current || "/travel");
   };
 
-  // The phone's Media Gallery is a Scenes exit like any other: the same physical exit
-  // choices, the same journal and memories — only the page that opens afterwards is the
-  // Gallery. Watching a scene has nobody to ask about a physical exit, so the scene is
-  // completed and the Gallery opens.
+  // The phone's Media Gallery is a Scenes exit like any other: the same exit choices, the
+  // same journal and memories — only the page that opens afterwards is the Gallery. The
+  // question is asked whenever there are people who traveled here, whether or not the
+  // account holder came with them; a scene opened only to watch who is already there has
+  // nobody to ask about, so it is completed and the Gallery opens.
   const openMediaGalleryFromPhone = async () => {
     setShowPhone(false);
     exitDestinationRef.current = "/media-gallery";
-    if (!observeMode) { setShowLeaveModal(true); return; }
+    if (!observeMode || broughtCharacters.length > 0) { setShowLeaveModal(true); return; }
     await Promise.all([
       // The scene is completed before the page changes. A failed write is a failure of the
       // write, never of the exit: the Gallery still opens.
