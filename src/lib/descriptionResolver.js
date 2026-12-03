@@ -53,12 +53,14 @@ export function resolveBestImageDescription(message) {
   // The natural scene text is preferred over the raw prompt, because the raw prompt is
   // where the technical instructions live.
   const gc = message.generation_context || {};
-  for (const candidate of [gc.scene_prompt, gc.resolved_description, gc.original_raw_prompt, gc.prompt]) {
-    const natural = sanitizeGenerationPromptForPerception(candidate);
-    if (natural && isValidPromptAsDescription(natural) && !isTransportMetadata(natural)) {
-      return natural;
-    }
-  }
+  // The stored scene text is authored description, not a prompt: once its technical content
+  // is removed it can be read as what the photograph shows.
+  const sceneText = sanitizeGenerationPromptForPerception(gc.scene_prompt);
+  if (sceneText && !isTransportMetadata(sceneText)) return sceneText;
+  // The raw generation prompt is never used as perception: it is instruction text, not a
+  // description of the photograph. Only stored descriptive fields can stand in for analysis.
+  const resolvedDescription = sanitizeGenerationPromptForPerception(gc.resolved_description);
+  if (resolvedDescription && !isTransportMetadata(resolvedDescription)) return resolvedDescription;
 
   // No valid description found
   return null;
@@ -127,6 +129,11 @@ function isValidPromptAsDescription(prompt) {
  */
 export function sanitizeGenerationPromptForPerception(prompt) {
   if (typeof prompt !== 'string' || prompt.trim().length < 10) return null;
+  // A string carrying prompt structure IS a generation prompt. Its natural-looking
+  // fragments are still instruction text, so it yields nothing for perception.
+  if (/[⛔✅⚠️]|═{3,}|\bSubject \d+ ID\b|\bIdentity Binding\b|\bAPPEARANCE LOCK\b|\bOUTFIT ENFORCEMENT\b/i.test(prompt)) {
+    return null;
+  }
   const kept = prompt
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -155,7 +162,23 @@ const TECHNICAL_PROMPT_PATTERNS = [
   /\buser id\b/i,
   /\bcharacter id\b/i,
   /\bsubject \d+\b/i,
+  /\bsubjects?\b/i,
   /\bidentity binding\b/i,
+  /\bfictional\b/i,
+  /\breal people\b/i,
+  /\bcelebrit/i,
+  /\bpublic figure/i,
+  /\bcontent polic/i,
+  /\blikeness\b/i,
+  /\bstorytelling app\b/i,
+  /\bcreative work\b/i,
+  /\binvented\b/i,
+  /\bapplies to\b/i,
+  /\bbackground figures?\b/i,
+  /\brender(?:ed|ing|s)?\b/i,
+  /\bfundamental rule\b/i,
+  /\bextract\b/i,
+  /\bbone structure\b/i,
   /\breference (?:image|images|photograph|photographs|photo|photos)\b/i,
   /\bimages? \d+(?:[–-]\d+)?\b/i,
   /\bsealed\b/i,

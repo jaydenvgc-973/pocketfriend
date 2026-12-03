@@ -1603,9 +1603,7 @@ export function buildConversationLog(recentMsgs, characterName, userWorldName, h
         || m.inferred_image_description
         || m.visual_analysis_description
         || sanitizeGenerationPromptForPerception(gc.scene_prompt)
-        || sanitizeGenerationPromptForPerception(gc.original_raw_prompt)
         || sanitizeGenerationPromptForPerception(gc.resolved_description)
-        || sanitizeGenerationPromptForPerception(gc.prompt)
         || null;
       const subjectNames = (gc.subjects || []).map(s => s.subject_name).filter(Boolean).join(', ');
       const locationStr = gc.location_name || gc.locationName || null;
