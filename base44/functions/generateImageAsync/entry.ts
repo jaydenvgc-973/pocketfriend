@@ -32,10 +32,20 @@ function buildParticipantNameReferenceKeyBlock(participants) {
   lines.push(`Every name in the scene prompt maps to exactly one visual identity bundle below.`);
   lines.push(`Do NOT infer any appearance, gender, outfit, or body from a name alone.`);
   lines.push(`Do NOT assign any subject's attributes to a different subject.`);
+  lines.push(`The unique ID below — never the name — determines whose face, appearance, clothing and accessories belong to this participant.`);
   lines.push(``);
+  // A prompt name must identify exactly ONE person. When two participants share the same
+  // first name, that single word would map to two identities — and the picture would then be
+  // free to give either one's face or clothing to the other. Those people are named in full.
+  const _firstCounts = new Map();
+  for (const p of participants) {
+    const first = (p.display_name || '').split(/\s+/)[0];
+    _firstCounts.set(first, (_firstCounts.get(first) || 0) + 1);
+  }
   for (const p of participants) {
     const displayName = p.display_name || 'Unknown';
-    const promptName = p.matched_prompt_name || displayName.split(/\s+/)[0];
+    const first = displayName.split(/\s+/)[0];
+    const promptName = (_firstCounts.get(first) || 0) > 1 ? displayName : (p.matched_prompt_name || first);
     if (p.participant_type === 'user') {
       const userIdValue = p.user_id || 'authenticated_user';
       lines.push(`"${promptName}" = ${displayName} (User ID: ${userIdValue}) — use their visual identity references`);
@@ -303,7 +313,7 @@ function resolveZoneFromLocation(location, promptLower, preferredZoneName) {
 // can read structured fields directly (ethnicity, appearance_lock, etc.)
 // charDesc is the assembled text description (for reference blocks and fallback text only).
 
-function buildPrompt({ prompt, charName, charDesc, charRecord, locationName, zoneName, locCategory, envRefCount, charRefCount, userRefCount, userRefStart, charRefStart, envRefStart, serverHour, serverTime, subjectType, characterId, userWorldName, userOutfitText, userAppearanceLockText, existingObjectCue, userGender }) {
+function buildPrompt({ prompt, charName, charDesc, charRecord, locationName, zoneName, locCategory, envRefCount, charRefCount, userRefCount, userRefStart, charRefStart, envRefStart, serverHour, serverTime, subjectType, characterId, userId, userWorldName, userOutfitText, userAppearanceLockText, existingObjectCue, userGender, isThirdPartyPhoto }) {
   const hasEnv  = envRefCount > 0;
   const hasChar = charRefCount > 0;
   const hasUser = userRefCount > 0;
@@ -661,7 +671,8 @@ The scene description comes AFTER these identity definitions — read both ident
 SUBJECT 1 — CHARACTER: "${charName}"
 ────────────────────────────────────────────────────────────
 Subject 1 Type: character
-Subject 1 ID: ${characterId || 'resolved from prompt'}
+Subject 1 ID: ${charRecord?.id || characterId || 'UNRESOLVED — no character ID supplied'}
+Subject 1 Identity Binding: Character ID ${charRecord?.id || characterId || '(unresolved)'} is the authority for "${charName}". Only this ID's own avatar, appearance lock, outfit and accessories may be applied to "${charName}".
 ${charRefCount > 0
   ? `Subject 1 Reference Images: Images ${charRefStart}–${charEnd} (${charRefCount} photo${charRefCount > 1 ? 's' : ''})
 These are face/identity reference photographs of "${charName}".
@@ -679,7 +690,9 @@ ${buildAppearanceLockText(charRecord, charName)}
 SUBJECT 2 — USER: "${userWorldName || 'the user'}"
 ────────────────────────────────────────────────────────────
 Subject 2 Type: user
-Subject 2 ID: current app user
+Subject 2 ID: ${userId || 'UNRESOLVED — no user ID supplied'}
+Subject 2 World Name: "${userWorldName || 'the user'}"
+Subject 2 Identity Binding: User ID ${userId || '(unresolved)'} is the authority for "${userWorldName || 'the user'}". Only this user's own avatar, appearance lock, User Closet outfit and accessories may be applied to them. ⛔ Do NOT give them any character's face, clothing or accessories.
 ${userRefCount > 0
   ? `Subject 2 Reference Images: Images ${userRefStart}–${userEnd} (${userRefCount} photo${userRefCount > 1 ? 's' : ''})
 These are face/identity reference photographs of the user.
@@ -717,7 +730,7 @@ CAMERA HIERARCHY FOR THIS JOINT SCENE:
   } else if (hasChar && !isSelfieMode) {
     identityLock += `
 
-  CHARACTER IDENTITY — "${charName}":
+  CHARACTER IDENTITY — "${charName}" (Character ID: ${charRecord?.id || characterId || 'UNRESOLVED'}):
   ${charRefCount > 0
   ? `Images ${charRefStart}–${charEnd} are face/identity reference photographs for "${charName}".${charDesc ? ` Demographics: ${charDesc}.` : ''}
   Extract ONLY: face structure, eyes, nose, mouth, skin tone, hair color/length/style, body type.
@@ -756,7 +769,7 @@ CAMERA HIERARCHY FOR THIS JOINT SCENE:
   } else if (hasChar && isSelfieMode) {
     identityLock += `
 
-  CHARACTER IDENTITY — "${charName}":
+  CHARACTER IDENTITY — "${charName}" (Character ID: ${charRecord?.id || characterId || 'UNRESOLVED'}):
   ${charRefCount > 0
   ? `Images ${charRefStart}–${charEnd} are face reference photos for "${charName}".${charDesc ? ` Demographics: ${charDesc}.` : ''}
   Extract ONLY: face structure, skin tone, eyes, hair color/length/style, facial hair, body type.
@@ -769,7 +782,7 @@ CAMERA HIERARCHY FOR THIS JOINT SCENE:
   }
 
   if (hasUser && subjectType !== 'joint') {
-    identityLock += `\n\nUSER IDENTITY — "${userWorldName || 'the user'}":\n${hasUser
+    identityLock += `\n\nUSER IDENTITY — "${userWorldName || 'the user'}" (User ID: ${userId || 'UNRESOLVED'}):\n${hasUser
       ? `Images ${userRefStart}–${userEnd} are FACE/IDENTITY REFERENCE PHOTOGRAPHS of this specific person.
 Extract ONLY: face bone structure, skin tone, eye shape, nose, mouth, hair color/length/style, body type.
 ⛔ DISCARD: pose, background, clothing, lighting from these photos — face and body identity ONLY.
@@ -1963,9 +1976,14 @@ All reference images (if any) are environment/location refs only — do NOT trea
       console.log(`[generateImageAsync] MULTI-SUBJECT path: primary="${charRecord.name}" + ${additionalCharRecords.length} additional`);
 
       // Inlined helpers (Deno cannot import local lib files)
+      // Reference images are numbered from 1 in the request, so the bundle ranges are too.
+      // refStart is a 0-based cursor: without the +1 every bundle pointed one image early —
+      // at the last environment photo instead of the person's own face.
       function _buildRefsRange(start, count) {
         if (count === 0) return null;
-        return count === 1 ? `Image ${start}` : `Images ${start}–${start + count - 1}`;
+        // start is a 0-based cursor; the request numbers its images from 1.
+        const first = start + 1;
+        return count === 1 ? `Image ${first}` : `Images ${first}–${first + count - 1}`;
       }
 
       function _buildSubjectBundle(rec, refs, outfitText, refStart, envCount) {
@@ -2201,6 +2219,8 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
         userAppearanceLockText: userAppearanceLockText || null,
         existingObjectCue: resolvedExistingObjectCue || null,
         userGender: _resolvedUserBundle?.gender || null,
+        userId: user?.id || null,
+        isThirdPartyPhoto,
       });
     }
 
@@ -2256,7 +2276,9 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
     if (effectiveUserSubject) {
       structuredSubjects.push({
         subject_type: 'user',
-        subject_id: requestingUser,
+        // The User ID is the identity authority — never the email address.
+        subject_id: user?.id || null,
+        subject_email_scope: requestingUser,
         subject_name: _resolvedUserBundle?.worldName || userWorldName || 'user',
         role: 'primary',
         reference_image_count: USER_SLOTS,
@@ -2431,7 +2453,9 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
 
     const successfulAttempts = [
       ...failedAttempts,
-      { attempt_index: attemptCount, prompt: finalPrompt.slice(0, 500), generated_image_url: genRes.url, camera: cameraVars, status: 'accepted', created_at: nowETIso() },
+      // The complete prompt is retained so the identity bindings that produced this image
+      // can be audited afterwards — a truncated excerpt cannot show whose ID carried which images.
+      { attempt_index: attemptCount, prompt: finalPrompt, generated_image_url: genRes.url, camera: cameraVars, status: 'accepted', created_at: nowETIso() },
     ];
 
     await base44.asServiceRole.entities.Message.update(messageId, {

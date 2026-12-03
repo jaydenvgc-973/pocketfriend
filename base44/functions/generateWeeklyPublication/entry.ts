@@ -817,7 +817,8 @@ If no story is strong enough to be a headliner, set headliner to null.`;
             imgIdx = end + 1;
           }
           const lines = [];
-          lines.push(`SUBJECT: "${charName}"`);
+          // The unique ID — never the name — decides whose face, appearance and clothing these are.
+          lines.push(`SUBJECT: "${charName}" — Character ID: ${entry.id}`);
           if (refRange) {
             lines.push(`${refRange} are FACE/IDENTITY reference photographs for "${charName}".`);
             lines.push('Extract ONLY: face bone structure, skin tone, eye shape, nose, mouth, hair color/length/style, facial hair, body type.');

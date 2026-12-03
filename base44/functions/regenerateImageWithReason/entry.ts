@@ -197,6 +197,8 @@ function buildRegenSubjectBundle(p, envCount) {
   lines.push(`SUBJECT KEY:   ${p.subjectKey}`);
   lines.push(`SUBJECT ROLE:  ${isUser ? 'USER / WORLD PERSONA (the authenticated user of this app)' : `CHARACTER (stable ID: ${p.id})`}`);
   lines.push(`DISPLAY NAME:  "${nameDisplay}"`);
+  // The unique ID — never the name — decides whose face, appearance and clothing these are.
+  lines.push(isUser ? `USER ID:       ${p.runtimeUserId || 'UNRESOLVED'}` : `CHARACTER ID:  ${p.id}`);
 
   if (isUser) {
     lines.push(`IDENTITY NOTE: "${firstName}" is the current authenticated user / world persona.`);

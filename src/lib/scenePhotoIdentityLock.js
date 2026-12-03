@@ -59,11 +59,13 @@ function buildPhotoOutfitBlock(selectedChars, user = null, locationCategory = nu
   return appearanceBlocks + outfitBlock;
 }
 
-export function buildPhotoIdentityLockPrompt(selectedChars, displayName) {
+export function buildPhotoIdentityLockPrompt(selectedChars, displayName, user = null) {
+  // The unique ID — never the name — decides whose face, appearance and clothing these are.
   const charList = selectedChars.map((c, idx) => {
     const ageInfo = c.age ? ` (age ${c.age})` : '';
-    return `${idx + 1}. ${c.name}${ageInfo}`;
+    return `${idx + 1}. ${c.name}${ageInfo} — Character ID: ${c.id}`;
   }).join('\n');
+  const userIdLine = displayName ? `${displayName} (the photographer/user) — User ID: ${user?.id || 'UNRESOLVED'}` : '';
 
   return `════════════════════════════════════════════════════════════════
 IDENTITY LOCK — REFERENCE IMAGE ENFORCEMENT (100% STRICT)
@@ -72,9 +74,10 @@ IDENTITY LOCK — REFERENCE IMAGE ENFORCEMENT (100% STRICT)
 People who MUST appear in this photo (use reference images exactly):
 
 ${charList}
-${displayName} (the photographer/user)
+${userIdLine}
 
 CRITICAL RULES FOR EACH PERSON:
+Each person above is bound to the unique ID printed with their name. Every avatar, appearance detail, outfit and accessory belongs to that ID alone — identical or similar names and similar faces never make two people interchangeable.
 
 For each provided avatar reference image:
 - Reproduce THE SAME PERSON — do not create a new identity
@@ -108,7 +111,7 @@ export function buildPhotoGenerationPrompt(basePrompt, selectedChars, location, 
     ? null
     : (location?.category || null);
 
-  const identityLock = buildPhotoIdentityLockPrompt(selectedChars, displayName);
+  const identityLock = buildPhotoIdentityLockPrompt(selectedChars, displayName, user);
   const outfitBlock = buildPhotoOutfitBlock(selectedChars, user, locationCategoryToUse, resolvedOutfitLines);
   
   const charSummary = selectedChars.length > 0

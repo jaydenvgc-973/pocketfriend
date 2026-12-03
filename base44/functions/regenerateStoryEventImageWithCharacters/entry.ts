@@ -100,7 +100,8 @@ function buildCharacterIdentityLockBlock(entries) {
   ];
   for (const e of entries) {
     lines.push(``);
-    lines.push(`${e.name}${e.first_name ? ` ("${e.first_name}")` : ''}${e.character_id ? ` — Character ID: ${e.character_id}` : ''}`);
+    const _idLine = e.character_id ? ` — Character ID: ${e.character_id}` : (e.user_id ? ` — User ID: ${e.user_id}` : '');
+    lines.push(`${e.name}${e.first_name ? ` ("${e.first_name}")` : ''}${_idLine}`);
     lines.push(e.appearance
       ? `  Documented appearance: ${e.appearance}`
       : `  Documented appearance: (none recorded — the attached reference image is the sole authority for this person)`);
@@ -460,6 +461,7 @@ Deno.serve(async (req) => {
           name: c?.name || c?.display_name || cid,
           first_name: null,
           character_id: cid.startsWith('user_') ? null : cid,
+          user_id: cid.startsWith('user_') ? cid.replace('user_', '') : null,
           appearance: c
             ? [c.appearance_notes, c.avatar_description_text,
                c.appearance_lock?.skin_tone ? `skin: ${c.appearance_lock.skin_tone}` : null,

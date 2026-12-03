@@ -114,7 +114,8 @@ function buildSealedSubjectBundle(person, refRange, outfitText, role) {
   lines.push(`║ SUBJECT BUNDLE — SEALED — DO NOT MIX WITH OTHER SUBJECTS ║`);
   lines.push(`╚══════════════════════════════════════════════════════════╝`);
   lines.push(`DISPLAY NAME:  "${name}"`);
-  lines.push(`SUBJECT ID:    ${subjectId}`);
+  // The unique ID — never the name — decides whose face, appearance and clothing these are.
+  lines.push(person.isUser ? `USER ID:       ${subjectId}` : `CHARACTER ID:  ${subjectId}`);
   lines.push(`IDENTITY NOTE: "${name}" is a specific person with a locked visual identity.`);
   lines.push(`  ⛔ Do NOT substitute a generic person for "${name}".`);
   lines.push(`  ⛔ Do NOT render "${name}" more than once.`);

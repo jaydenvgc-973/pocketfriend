@@ -421,6 +421,7 @@ Deno.serve(async (req) => {
           subjectRole: 'user',
           role: 'user',
           id: 'user',
+          userId: user?.id || null,
           displayName: userPersonaName,
           firstName: userPersonaName.split(/\s+/)[0],
           refStart: refIndex,
@@ -449,6 +450,8 @@ Deno.serve(async (req) => {
         lines.push(`SUBJECT KEY:   ${p.subjectKey}`);
         lines.push(`SUBJECT ROLE:  ${isUser ? 'USER / WORLD PERSONA (the authenticated user of this app)' : `CHARACTER (stable ID: ${p.id})`}`);
         lines.push(`DISPLAY NAME:  "${nameDisplay}"`);
+        // The unique ID — never the name — decides whose face, appearance and clothing these are.
+        lines.push(isUser ? `USER ID:       ${p.userId || 'UNRESOLVED'}` : `CHARACTER ID:  ${p.id}`);
 
         if (isUser) {
           lines.push(`IDENTITY NOTE: "${firstName}" is the current authenticated user / world persona.`);
