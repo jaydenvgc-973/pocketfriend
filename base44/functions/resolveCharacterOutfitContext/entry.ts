@@ -693,15 +693,54 @@ Deno.serve(async (req) => {
       } catch { /* non-blocking — an adjustment is never allowed to break outfit resolution */ }
     }
 
+    // ── ALWAYS WEAR ──────────────────────────────────────────────────────────
+    // A piece marked Always Wear accompanies whatever outfit is worn — in every rotation
+    // category and on every manual selection — without editing a single saved outfit. It is
+    // a wearing preference, not a physical lock: an outfit that already contains the piece
+    // never gains a duplicate, and a garment this conversation has removed (or a bathing
+    // state) is never re-added here.
+    const ALWAYS_WEAR_REMOVAL_KEY: Record<string, string> = {
+      outerwear: 'jacket',
+      top: 'shirt',
+      dress: 'shirt',
+      bottom: 'pants',
+      shoes: 'shoes',
+      hat: 'hat',
+    };
+    const applyAlwaysWear = (text: string | null, removed: string[]): string | null => {
+      if (!text) return text;
+      const worn = String(text).toLowerCase();
+      const additions: string[] = [];
+      for (const piece of (character.character_closet || [])) {
+        if (!piece || piece.type !== 'piece' || piece.is_always_wear !== true) continue;
+        const label = String(piece.label || '').trim();
+        const description = String(piece.description || '').trim();
+        const name = (label || description).toLowerCase();
+        if (!name) continue;
+        if (worn.includes(name)) continue;
+        const removalKey = ALWAYS_WEAR_REMOVAL_KEY[piece.piece_type];
+        if (removalKey && removed.includes(removalKey)) continue;
+        additions.push(description || label);
+      }
+      if (!additions.length) return text;
+      return `${text}, ${additions.join(', ')}`;
+    };
+
     // Every clothing result leaves through here, so an adjustment established by the
-    // conversation is applied to all of them and none can quietly restore a removed piece.
+    // conversation — and every Always Wear piece — is applied to all of them, and none can
+    // quietly restore a removed piece.
     const finish = (payload: any) => {
-      const text = payload?.text;
-      if (!text || establishedRemovals.length === 0) return Response.json(payload);
-      const adjusted = stripRemovedPieces(text, establishedRemovals);
-      if (adjusted === text) return Response.json(payload);
-      console.log(`[resolveCharacterOutfitContext] ✅ ADJUSTED for "${character.name}": "${adjusted.substring(0, 90)}"`);
-      return Response.json({ ...payload, text: adjusted, removed_pieces: establishedRemovals });
+      let text = payload?.text;
+      if (!text) return Response.json(payload);
+      if (establishedRemovals.length > 0) text = stripRemovedPieces(text, establishedRemovals);
+      const withAlwaysWear = applyAlwaysWear(text, establishedRemovals);
+      if (withAlwaysWear === payload.text) return Response.json(payload);
+      console.log(`[resolveCharacterOutfitContext] ✅ ADJUSTED for "${character.name}": "${String(withAlwaysWear).substring(0, 90)}"`);
+      return Response.json({
+        ...payload,
+        text: withAlwaysWear,
+        ...(establishedRemovals.length > 0 ? { removed_pieces: establishedRemovals } : {}),
+      });
     };
 
     // ── ACTIVE BATHING ──────────────────────────────────────────────────────────
@@ -748,7 +787,8 @@ Deno.serve(async (req) => {
       } else {
         const explicitOutfit = (character.character_closet || []).find((o: any) => o.outfit_id === explicitSceneOutfit.outfit_id);
         if (explicitOutfit) {
-          const t = buildOutfitText(explicitOutfit) || explicitOutfit.label?.trim() || null;
+          // A manually selected outfit carries the Always Wear pieces too.
+          const t = applyAlwaysWear(buildOutfitText(explicitOutfit) || explicitOutfit.label?.trim() || null, establishedRemovals);
           if (t) {
             console.log(`[resolveCharacterOutfitContext] ✅ SCENE_EXPLICIT outfit_id="${explicitSceneOutfit.outfit_id}" at location="${locationId}" (category="${explicitOutfit.category || 'none'}")`);
             return Response.json({ text: t, source: 'scene_explicit_outfit', category: explicitOutfit.category || null, outfit_id: explicitOutfit.outfit_id });

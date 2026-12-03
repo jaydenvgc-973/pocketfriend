@@ -13,6 +13,7 @@ import ProfileAnalytics from "@/components/profile/ProfileAnalytics";
 import { Button } from "@/components/ui/button";
 import UserAppearanceLockEditor from "@/components/user/UserAppearanceLockEditor";
 import UserClosetPanel from "@/components/user/UserClosetPanel";
+import RotationSchedulePreview from "@/components/character/RotationSchedulePreview";
 import UserCharacterRelationshipSelector from "@/components/user/UserCharacterRelationshipSelector";
 import UserWorldPhonePanel from "@/components/user/UserWorldPhonePanel";
 import UserTransactionHistory from "@/components/finance/UserTransactionHistory";
@@ -451,6 +452,17 @@ export default function MyProfile() {
               >
                 {showClosetEditor ? "Hide" : "Manage"} Closet
               </button>
+
+              {/* Rotation information — the same seven sections the Character Profile shows,
+                  resolved from the user's own outfits. */}
+              <RotationSchedulePreview
+                character={{
+                  id: settings?.owner_email || "user",
+                  character_closet: settings?.user_closet || [],
+                  outfit_rotation_enabled: settings?.user_outfit_rotation_enabled === true,
+                  today_category_outfit_overrides: settings?.user_today_category_outfit_overrides,
+                }}
+              />
             </div>
           </div>
         </section>

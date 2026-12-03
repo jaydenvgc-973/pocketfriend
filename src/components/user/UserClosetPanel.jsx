@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { Shirt, Plus, X, Star, Loader2, Wand2, Camera, ChevronDown, ChevronUp, Pencil, ZoomIn, Hash, AlertTriangle, RefreshCw, Lock } from "lucide-react";
+import { Shirt, Plus, X, Star, Loader2, Wand2, Camera, ChevronDown, ChevronUp, Pencil, ZoomIn, Hash, AlertTriangle, RefreshCw, Lock, Package } from "lucide-react";
 import { useUserActiveOutfit, applyUserManualCategoryOverride, clearUserCategoryOverride, getTodayUserOverrides } from "@/lib/activeOutfitResolver";
+import { AddPieceForm, PieceCard, PIECE_TYPES } from "@/components/character/CharacterClosetPanel";
 import OutfitEditModal from "@/components/character/OutfitEditModal";
 import ClosetImagePreviewModal from "@/components/character/ClosetImagePreviewModal";
 import { generateClosetImage } from "@/lib/closetImageGeneration";
@@ -434,6 +435,9 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingOutfit, setEditingOutfit] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState("outfits"); // "outfits" | "pieces"
+  const [showAddPiece, setShowAddPiece] = useState(false);
+  const [editingPiece, setEditingPiece] = useState(null);
 
   // Local optimistic state — mirrors the persisted fields so UI updates immediately
   // without waiting for the parent to re-render with updated settings prop.
@@ -441,6 +445,33 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
   const [localTodayOverrides, setLocalTodayOverrides] = useState(undefined); // undefined = use settings
 
   const closet = settings?.user_closet || [];
+
+  // ── PIECES — the same Items concept the Character Closet has, on the user's own
+  // settings record. Grouped by individual clothing/accessory type, never by outfit
+  // category, and never consumed when an outfit is built from them.
+  const pieces = settings?.user_closet_pieces || [];
+  const groupedPieces = PIECE_TYPES.reduce((acc, type) => {
+    const items = pieces.filter(p => p.piece_type === type.value);
+    if (items.length > 0) acc[type.value] = items;
+    return acc;
+  }, {});
+
+  const savePieces = async (newPieces) => {
+    setSaving(true);
+    try { await onUpdate({ user_closet_pieces: newPieces }); } finally { setSaving(false); }
+  };
+  const handleSavePiece = async (piece) => { await savePieces([...pieces, piece]); setShowAddPiece(false); };
+  const handleUpdatePiece = async (piece) => {
+    await savePieces(pieces.map(p => (p.piece_id === piece.piece_id ? { ...piece, pending_details: false } : p)));
+    setEditingPiece(null);
+  };
+  const handleDeletePiece = async (piece_id) => { await savePieces(pieces.filter(p => p.piece_id !== piece_id)); };
+  const handleToggleFavoritePiece = async (piece_id) => {
+    await savePieces(pieces.map(p => (p.piece_id === piece_id ? { ...p, is_favorite: !p.is_favorite } : p)));
+  };
+  const handleToggleAlwaysWearPiece = async (piece_id) => {
+    await savePieces(pieces.map(p => (p.piece_id === piece_id ? { ...p, is_always_wear: !p.is_always_wear } : p)));
+  };
   // Use local state when set (after a mutation), fall back to settings prop
   const currentOutfit = localCurrentOutfit !== undefined ? localCurrentOutfit : (settings?.user_current_outfit || null);
   const rotationEnabled = settings?.user_outfit_rotation_enabled === true;
@@ -600,12 +631,28 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
         <div className="flex items-center gap-2">
           {saving && <Loader2 className="w-3.5 h-3.5 text-muted-foreground animate-spin" />}
           <button
-            onClick={() => setShowAddForm(v => !v)}
+            onClick={() => (tab === "outfits" ? setShowAddForm(v => !v) : setShowAddPiece(v => !v))}
             className="flex items-center gap-1 text-xs text-primary font-medium hover:opacity-80 transition-opacity"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Outfit
+            <Plus className="w-3.5 h-3.5" /> {tab === "outfits" ? "Add Outfit" : "Add Piece"}
           </button>
         </div>
+      </div>
+
+      {/* Outfits / Pieces — the same two sections the Character Closet has */}
+      <div className="flex gap-1 bg-secondary/40 p-1 rounded-xl">
+        <button
+          onClick={() => setTab("outfits")}
+          className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1 ${tab === "outfits" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+        >
+          <Shirt className="w-3 h-3" /> Outfits ({closet.length})
+        </button>
+        <button
+          onClick={() => setTab("pieces")}
+          className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1 ${tab === "pieces" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+        >
+          <Package className="w-3 h-3" /> Pieces ({pieces.length})
+        </button>
       </div>
 
       {/* Rotation toggle — mirrors Character Closet behavior */}
@@ -674,7 +721,7 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
         />
       )}
 
-      {closet.length === 0 && !showAddForm ? (
+      {tab === "outfits" && (closet.length === 0 && !showAddForm ? (
         <p className="text-sm text-muted-foreground italic">No outfits saved yet. Add outfits to use them in image generation.</p>
       ) : (
         Object.entries(groupedOutfits).map(([cat, items]) => {
@@ -707,6 +754,58 @@ export default function UserClosetPanel({ settings, onUpdate, displayName, gende
             </div>
           );
         })
+      ))}
+
+      {tab === "pieces" && (
+        <div className="space-y-4">
+          {showAddPiece && (
+            <AddPieceForm
+              character={null}
+              onSave={handleSavePiece}
+              onCancel={() => setShowAddPiece(false)}
+            />
+          )}
+          {editingPiece && (
+            <AddPieceForm
+              character={null}
+              initialValues={editingPiece}
+              initialImageUrl={editingPiece.image_url || ""}
+              heading="Edit Item"
+              submitLabel="Save Item"
+              onSave={handleUpdatePiece}
+              onCancel={() => setEditingPiece(null)}
+            />
+          )}
+          {pieces.length === 0 && !showAddPiece ? (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground italic">No clothing pieces saved yet.</p>
+              <p className="text-xs text-muted-foreground/70">Upload or describe individual items — shirts, sneakers, jackets, jewelry — to build your own wardrobe inventory. Pieces stay here and can be reused in any outfit.</p>
+            </div>
+          ) : (
+            Object.entries(groupedPieces).map(([type, items]) => {
+              const typeDef = PIECE_TYPES.find(t => t.value === type);
+              return (
+                <div key={type}>
+                  <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider mb-2">
+                    {typeDef?.emoji} {typeDef?.label}
+                  </p>
+                  <div className="grid gap-2">
+                    {items.map(piece => (
+                      <PieceCard
+                        key={piece.piece_id}
+                        piece={piece}
+                        onDelete={handleDeletePiece}
+                        onToggleFavorite={handleToggleFavoritePiece}
+                        onToggleAlwaysWear={handleToggleAlwaysWearPiece}
+                        onEdit={setEditingPiece}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       )}
 
       {editingOutfit && (

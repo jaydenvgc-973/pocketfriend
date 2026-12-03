@@ -121,6 +121,26 @@ Deno.serve(async (req) => {
     const closet = settings.user_closet || [];
     const outfits = closet.filter((o: any) => o.outfit_id);
 
+    // ── ALWAYS WEAR ──────────────────────────────────────────────────────────
+    // Pieces marked Always Wear accompany whatever outfit is worn — in every rotation
+    // category and on every manual selection — without editing a single saved outfit.
+    // Never a duplicate: an outfit that already contains the piece gains nothing.
+    const alwaysWearPieces = (settings.user_closet_pieces || [])
+      .filter((p: any) => p && p.is_always_wear === true);
+    const withAlwaysWear = (text: string | null): string | null => {
+      if (!text || alwaysWearPieces.length === 0) return text;
+      const worn = String(text).toLowerCase();
+      const additions: string[] = [];
+      for (const piece of alwaysWearPieces) {
+        const label = String(piece.label || '').trim();
+        const description = String(piece.description || '').trim();
+        const name = (label || description).toLowerCase();
+        if (!name || worn.includes(name)) continue;
+        additions.push(description || label);
+      }
+      return additions.length ? `${text}, ${additions.join(', ')}` : text;
+    };
+
     // ── PRIORITY 0: EXPLICIT SCENE OUTFIT (manual Change Clothes selection) ──
     // Honored ABOVE all automatic logic (special occasion, rotation, category
     // fallback) for the exact location where the user manually chose it via
@@ -139,7 +159,7 @@ Deno.serve(async (req) => {
         const t = buildOutfitText(explicitOutfit) || explicitOutfit.label?.trim() || null;
         if (t) {
           console.log(`[resolveUserOutfitContext] ✅ SCENE_EXPLICIT outfit_id="${explicitSceneOutfit.outfit_id}" at location="${locationId}" (category="${explicitOutfit.category || 'none'}")`);
-          return Response.json({ text: t, source: 'scene_explicit_outfit', category: explicitOutfit.category || null, outfit_id: explicitOutfit.outfit_id });
+          return Response.json({ text: withAlwaysWear(t), source: 'scene_explicit_outfit', category: explicitOutfit.category || null, outfit_id: explicitOutfit.outfit_id });
         }
       }
     }
@@ -147,7 +167,7 @@ Deno.serve(async (req) => {
     if (!outfits.length) {
       const co = settings.user_current_outfit;
       const t = co ? buildOutfitText(co) || co.label?.trim() || null : null;
-      return Response.json({ text: t, source: t ? 'user_current_outfit_no_closet' : 'no_closet', category: null });
+      return Response.json({ text: withAlwaysWear(t), source: t ? 'user_current_outfit_no_closet' : 'no_closet', category: null });
     }
 
     // ── EASTERN TIME TODAY ──────────────────────────────────────────────────
@@ -215,7 +235,7 @@ Deno.serve(async (req) => {
             const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
             if (t) {
               console.log(`[resolveUserOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${t.substring(0, 80)}"`);
-              return Response.json({ text: t, source: 'today_category_override', category: cat });
+              return Response.json({ text: withAlwaysWear(t), source: 'today_category_override', category: cat });
             }
           }
         }
@@ -240,7 +260,7 @@ Deno.serve(async (req) => {
         const t = buildOutfitText(picked) || picked.label?.trim() || null;
         if (t) {
           console.log(`[resolveUserOutfitContext] ✅ ROTATION_ON cat="${cat}" idx=${stableIndex % candidates.length}/${candidates.length} rot_num=${picked.rotation_number ?? 'none'} → "${t.substring(0, 80)}"`);
-          return Response.json({ text: t, source: 'closet_rotation', category: cat });
+          return Response.json({ text: withAlwaysWear(t), source: 'closet_rotation', category: cat });
         }
       }
       console.warn(`[resolveUserOutfitContext] ROTATION_ON chain miss for "${targetCategory}"`);
@@ -258,7 +278,7 @@ Deno.serve(async (req) => {
           const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
           if (t) {
             console.log(`[resolveUserOutfitContext] ✅ ROTATION_OFF manual cat="${cat}" → "${t.substring(0, 80)}"`);
-            return Response.json({ text: t, source: 'rotation_off_manual_category', category: cat });
+            return Response.json({ text: withAlwaysWear(t), source: 'rotation_off_manual_category', category: cat });
           }
         }
       }
@@ -274,7 +294,7 @@ Deno.serve(async (req) => {
     const t = buildOutfitText(co) || co.label?.trim() || null;
     if (t) {
       console.log(`[resolveUserOutfitContext] ✅ ROTATION_OFF user_current_outfit → "${t.substring(0, 80)}"`);
-      return Response.json({ text: t, source: 'user_current_outfit', category: co.category || targetCategory });
+      return Response.json({ text: withAlwaysWear(t), source: 'user_current_outfit', category: co.category || targetCategory });
     }
     // user_current_outfit exists but has no usable text — treat as null
     console.warn(`[resolveUserOutfitContext] ROTATION_OFF user_current_outfit has no usable text — returning null`);

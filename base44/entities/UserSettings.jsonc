@@ -269,6 +269,68 @@
       },
       "default": []
     },
+    "user_closet_pieces": {
+      "type": "array",
+      "description": "The user's individual clothing pieces and accessories \u2014 the same Items concept the Character Closet already has, kept on the user's own settings record so it belongs to this account only. Pieces are grouped by individual clothing/accessory type (piece_type), never by outfit rotation category, and are never consumed when an outfit is created from them.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "piece_id": {
+            "type": "string"
+          },
+          "outfit_id": {
+            "type": "string",
+            "description": "Kept for compatibility with the shared piece record shape. A piece is identified by piece_id."
+          },
+          "type": {
+            "type": "string",
+            "default": "piece",
+            "description": "Always 'piece' \u2014 distinguishes an individual piece from an outfit."
+          },
+          "label": {
+            "type": "string"
+          },
+          "piece_type": {
+            "type": "string",
+            "enum": [
+              "top",
+              "bottom",
+              "shoes",
+              "outerwear",
+              "dress",
+              "accessories",
+              "hat",
+              "bag"
+            ],
+            "default": "top"
+          },
+          "description": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": "string"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "default": false
+          },
+          "is_always_wear": {
+            "type": "boolean",
+            "default": false,
+            "description": "Always Wear: this piece accompanies whatever outfit the person wears, across every rotation category and manual selection, unless the outfit already contains it or the person has deliberately removed it."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "piece_id",
+          "label"
+        ]
+      },
+      "default": []
+    },
     "user_current_outfit": {
       "type": "object",
       "description": "The user's currently active outfit for image generation (authority ONLY when user_outfit_rotation_enabled is false).",

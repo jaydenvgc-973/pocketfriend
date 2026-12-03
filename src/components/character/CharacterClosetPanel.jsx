@@ -3,7 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Shirt, Plus, X, Star, Loader2, Wand2, Upload, Package,
-  Camera, ChevronDown, ChevronUp, Check, Pencil, ZoomIn, RefreshCw, Lock
+  Camera, ChevronDown, ChevronUp, Check, Pencil, ZoomIn, RefreshCw, Lock, Pin
 } from "lucide-react";
 import OutfitEditModal from "@/components/character/OutfitEditModal";
 import ClosetImagePreviewModal from "@/components/character/ClosetImagePreviewModal";
@@ -42,7 +42,7 @@ const OUTFIT_CATEGORIES = [
   { value: "swimwear",      label: "Swimwear",            emoji: "🏊", group: "Activity" },
 ];
 
-const PIECE_TYPES = [
+export const PIECE_TYPES = [
   { value: "top", label: "Top", emoji: "👕" },
   { value: "bottom", label: "Bottom", emoji: "👖" },
   { value: "shoes", label: "Shoes / Sneakers", emoji: "👟" },
@@ -58,7 +58,7 @@ function generateId(prefix) {
 }
 
 // ── Clothing Piece Card ──────────────────────────────────────────────────────
-function PieceCard({ piece, onDelete, onToggleFavorite, onEdit }) {
+export function PieceCard({ piece, onDelete, onToggleFavorite, onToggleAlwaysWear, onEdit }) {
   const typeDef = PIECE_TYPES.find(t => t.value === piece.piece_type) || PIECE_TYPES[0];
   return (
     <div className="relative rounded-xl border border-border bg-card p-3 space-y-2">
@@ -71,6 +71,15 @@ function PieceCard({ piece, onDelete, onToggleFavorite, onEdit }) {
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
+          {onToggleAlwaysWear && (
+            <button
+              onClick={() => onToggleAlwaysWear(piece.piece_id)}
+              title={piece.is_always_wear ? "Always Wear is on — worn with every outfit" : "Always Wear — wear this with every outfit"}
+              className={`p-1 rounded transition-colors ${piece.is_always_wear ? 'text-primary' : 'text-muted-foreground hover:text-primary'}`}
+            >
+              <Pin className="w-3.5 h-3.5" fill={piece.is_always_wear ? "currentColor" : "none"} />
+            </button>
+          )}
           <button
             onClick={() => onToggleFavorite(piece.piece_id)}
             className={`p-1 rounded transition-colors ${piece.is_favorite ? 'text-amber-400' : 'text-muted-foreground hover:text-amber-400'}`}
@@ -255,6 +264,7 @@ export function AddPieceForm({ character, onSave, onCancel, initialValues = null
     piece_type: initialValues?.piece_type || "top",
     description: initialValues?.description || "",
     is_favorite: initialValues?.is_favorite || false,
+    is_always_wear: initialValues?.is_always_wear || false,
   });
   const [imageUrl, setImageUrl] = useState(initialImageUrl || "");
   const [uploading, setUploading] = useState(false);
@@ -394,6 +404,23 @@ export function AddPieceForm({ character, onSave, onCancel, initialValues = null
           </div>
         )}
       </div>
+
+      {/* Always Wear — this piece accompanies whatever outfit is worn */}
+      <button
+        onClick={() => update("is_always_wear", !form.is_always_wear)}
+        className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors ${form.is_always_wear ? 'border-primary/40 bg-primary/10' : 'border-border bg-secondary/30'}`}
+      >
+        <span className="flex items-center gap-2 text-left">
+          <Pin className={`w-3.5 h-3.5 ${form.is_always_wear ? 'text-primary' : 'text-muted-foreground'}`} />
+          <span>
+            <span className="block text-xs font-medium text-foreground">Always Wear</span>
+            <span className="block text-[10px] text-muted-foreground">Worn with every outfit, in every category</span>
+          </span>
+        </span>
+        <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${form.is_always_wear ? 'bg-primary' : 'bg-muted'}`}>
+          <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${form.is_always_wear ? 'translate-x-4' : 'translate-x-1'}`} />
+        </span>
+      </button>
 
       <div className="flex gap-2">
         <Button variant="outline" size="sm" onClick={onCancel} className="flex-1 rounded-xl">Cancel</Button>
@@ -896,6 +923,12 @@ export default function CharacterClosetPanel({ character }) {
     await saveCloset(pieces.map(p => p.piece_id === piece_id ? { ...p, is_favorite: !p.is_favorite } : p).concat(outfits));
   };
 
+  // Always Wear is a wearing preference on the piece itself — it never edits saved
+  // outfits and never consumes the piece. Turning it off simply stops applying it.
+  const handleToggleAlwaysWearPiece = async (piece_id) => {
+    await saveCloset(pieces.map(p => p.piece_id === piece_id ? { ...p, is_always_wear: !p.is_always_wear } : p).concat(outfits));
+  };
+
   // Fill outfit text fields from its image using AI vision analysis.
   // This allows outfits that were created with an image but no text to become
   // fully usable for image generation without losing the existing image.
@@ -1177,6 +1210,7 @@ export default function CharacterClosetPanel({ character }) {
                         piece={piece}
                         onDelete={handleDeletePiece}
                         onToggleFavorite={handleToggleFavoritePiece}
+                        onToggleAlwaysWear={handleToggleAlwaysWearPiece}
                         onEdit={setEditingPiece}
                       />
                     ))}

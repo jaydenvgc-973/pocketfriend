@@ -183,11 +183,16 @@ function GroupPreviewRow({ groupName, emoji, preview, variant = "tomorrow" }) {
               </span>
             ) : null}
           </div>
-          {(o?.top || o?.full_description) && (
-            <p className="text-[9px] text-muted-foreground/70 truncate mt-0.5">
-              {o.top || o.full_description}
-            </p>
-          )}
+          {(() => {
+            const components = [o?.top, o?.bottom, o?.shoes, o?.outerwear, o?.accessories]
+              .filter(Boolean)
+              .map(p => String(p).trim())
+              .filter(p => p && !/^(n\/?a|none|-)$/i.test(p));
+            const summary = components.length ? components.join(' · ') : (o?.full_description || '');
+            return summary ? (
+              <p className="text-[9px] text-muted-foreground/70 line-clamp-2 mt-0.5">{summary}</p>
+            ) : null;
+          })()}
           {catDef && (
             <p className="text-[9px] text-muted-foreground/50 mt-0.5">{catDef.label}</p>
           )}
