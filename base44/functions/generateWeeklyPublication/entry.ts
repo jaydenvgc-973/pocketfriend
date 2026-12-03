@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { buildFallbackPremisesBlock, FALLBACK_THEME_GUIDE } from './fallbackPremises.ts';
 
 /**
  * generateWeeklyPublication
@@ -166,6 +167,17 @@ Deno.serve(async (req) => {
     // ── LOAD SOURCE MATERIAL ──────────────────────────────────────────────
     // 1. Completed StoryEvents in the date window
     const allStoryEvents = await base44.asServiceRole.entities.StoryEvent.list('-created_date', 200);
+
+    // ── PRIVATE STORY EVENTS ARE EXCLUDED AT THE SOURCE, NOT AT THE PROMPT ──
+    // The existing Public/Private setting is the only authority. A Private event is
+    // removed here, before any material is assembled, so its title, plot, notes,
+    // participants, venue, narrative or outcome is never handed to the writer and can
+    // never be summarised, paraphrased or anonymised into an article. An event whose
+    // setting is absent is Public, as the setting itself defines.
+    const privateStoryEventIds = new Set(
+      allStoryEvents.filter(e => e.is_public === false).map(e => e.id)
+    );
+
     const qualifyingStoryEvents = allStoryEvents.filter(e => {
       if (e.status !== 'complete') return false;
       // Private Story Events are never reported in the newsletter.
@@ -191,6 +203,14 @@ Deno.serve(async (req) => {
     try {
       const allParticipations = await base44.asServiceRole.entities.EventParticipation.list('-participation_date', 200);
       qualifyingParticipations = allParticipations.filter(p => {
+        // ── A PARTICIPATION ROW IS A RECORD OF ITS EVENT ──
+        // A Story Event writes one row per participant, carrying that event's id, the
+        // event's name and a note describing what happened there. Those rows are a second
+        // copy of the event, so a Private event reached the newsletter through them even
+        // while its own record was correctly excluded — its name, its people and its
+        // content all arrived here. The event's own setting now governs its participation
+        // rows too, before any of it is assembled as material.
+        if (p.event_id && privateStoryEventIds.has(p.event_id)) return false;
         if (!p.participation_date) return false;
         const partMs = new Date(p.participation_date).getTime();
         return partMs >= weekStartMs && partMs <= weekEndMs;
@@ -202,6 +222,12 @@ Deno.serve(async (req) => {
     const qualifyingPublicRecords = [];
     for (const profile of allProfiles) {
       for (const entry of profile.public_record || []) {
+        // ── A PUBLIC RECORD CANNOT OUTLIVE ITS EVENT'S PRIVACY ──
+        // A public-record entry carries the id of the Story Event it came from. If that
+        // event is now Private — the setting can be changed after the event ran — the
+        // entry is stale publicity and must not reach the newsletter. This is the route
+        // a Private event used to take into print without its own record being read.
+        if (entry.story_event_id && privateStoryEventIds.has(entry.story_event_id)) continue;
         const entryDate = entry.designated_at || entry.event_date;
         if (!entryDate) continue;
         const entryMs = new Date(entryDate).getTime();
@@ -334,46 +360,93 @@ Deno.serve(async (req) => {
       editionNumber = (latestOfficial?.edition_number || 0) + 1;
     }
 
-    // ── NO MATERIAL — PUBLISH QUIET WEEK ──────────────────────────────────
-    if (allMaterial.length === 0) {
-      if (mode === 'manual_refresh') {
-        // A refresh that finds nothing must never publish an empty edition: an empty
-        // record carries a newer published_at than the real edition and would replace
-        // it on screen with nothing. It also must not hand back an empty record that
-        // already exists for this week. The reader keeps the newest edition that
-        // actually has stories, and no record is written.
-        const hasContent = (edition) => !!edition
-          && (!!edition.headliner || (edition.sections || []).length > 0 || (edition.around_town || []).length > 0);
-        const existing = await base44.asServiceRole.entities.WeeklyPublication.filter(
-          { week_start: weekStartStr }, null, 1
-        );
-        const current = (hasContent(existing[0]) ? existing[0] : null)
-          || allEditions.find(hasContent)
-          || null;
-        if (current) {
-          return Response.json({ success: true, message: 'No new material — existing edition remains current', edition: current, created: false, up_to_date: true });
+    // ── NOTHING ELIGIBLE TO REPORT — THE PAPER STILL PRINTS ───────────────
+    // A period with no eligible Public Story Event (none created at all, or only Private
+    // ones) no longer produces an empty edition. The existing newsletter generation
+    // process develops original articles from the fallback premise collection instead.
+    // This is CONDITIONAL, never supplemental: if even one eligible Public Story Event
+    // exists, allMaterial is non-empty and the story-event path below runs unchanged.
+    const useFallback = allMaterial.length === 0;
+
+    if (useFallback && mode === 'manual_refresh') {
+      // A refresh that finds nothing must never publish an empty edition: an empty
+      // record carries a newer published_at than the real edition and would replace it
+      // on screen with nothing. The reader keeps the newest edition that actually has
+      // stories, and no record is written.
+      const hasContent = (edition) => !!edition
+        && (!!edition.headliner || (edition.sections || []).length > 0 || (edition.around_town || []).length > 0);
+      const existing = await base44.asServiceRole.entities.WeeklyPublication.filter(
+        { week_start: weekStartStr }, null, 1
+      );
+      const current = (hasContent(existing[0]) ? existing[0] : null)
+        || allEditions.find(hasContent)
+        || null;
+      if (current) {
+        return Response.json({ success: true, message: 'No new material — existing edition remains current', edition: current, created: false, up_to_date: true });
+      }
+    }
+
+    // ── FALLBACK CONTEXT — THE ESTABLISHED WORLD, READ NOT INVENTED ───────
+    // An original article is set in a place that already exists, so the places are read
+    // from their own records: names, categories, cities, descriptions, the businesses
+    // inside them and the positions their configuration already fills. Nothing is
+    // created or changed. Established character names are read only so an invented name
+    // can never collide with a real person — never as source material for an invented
+    // experience involving them.
+    let fallbackContext = null;
+    if (useFallback) {
+      const places = await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || [];
+      const placeContext = places
+        .filter((l) => l && l.name)
+        .map((l) => {
+          const positions = [];
+          if (l.owner_character_name) positions.push(`${l.owner_role || 'Owner'} — ${l.owner_character_name}`);
+          else if (l.owner_npc_name) positions.push(`${l.owner_role || 'Owner'} — ${l.owner_npc_name}`);
+          for (const a of (l.leadership_assignments || [])) {
+            const who = a?.character_name || a?.npc_name;
+            if (a?.role && who) positions.push(`${a.role} — ${who}`);
+          }
+          const businesses = (l.workplaces || []).map((w) => w?.name).filter(Boolean).slice(0, 4);
+          return {
+            name: l.name,
+            category: l.category || null,
+            city: l.city || null,
+            setting: l.physical_setting || null,
+            description: String(l.description || '').replace(/\s+/g, ' ').slice(0, 300) || null,
+            established_positions: positions.length ? positions : undefined,
+            businesses: businesses.length ? businesses : undefined,
+          };
+        })
+        .slice(0, 60);
+
+      const roster = await base44.asServiceRole.entities.Character.list(null, 400).catch(() => []) || [];
+      const establishedNames = [...new Set(
+        roster.map((c) => c?.name || c?.display_name).filter(Boolean)
+      )].slice(0, 200);
+
+      // What the paper has already printed — used to avoid telling the same story again
+      // in different words. Two different headlines can still be one repeated story.
+      const previousArticles = [];
+      for (const ed of allEditions.slice(0, 14)) {
+        const articles = [ed.headliner, ...(ed.sections || [])].filter((a) => a?.title);
+        for (const a of articles) {
+          previousArticles.push({
+            edition: ed.edition_number,
+            title: a.title,
+            summary: String(a.body || '').replace(/\s+/g, ' ').slice(0, 140) || null,
+          });
         }
       }
-      const edition = await base44.asServiceRole.entities.WeeklyPublication.create({
-        edition_number: editionNumber,
-        edition_date: editionDate,
-        week_start: weekStartStr,
-        week_end: weekEndStr,
-        publication_type: mode,
-        headliner: null,
-        sections: [],
-        around_town: [],
-        status: 'published',
-        has_sufficient_material: false,
-        created_at: nowIso,
-        published_at: nowIso,
-        ...(mode === 'manual_refresh' ? { refreshed_at: nowIso } : {}),
-      });
-      return Response.json({ success: true, edition, created: true, has_material: false });
+
+      fallbackContext = {
+        places: placeContext,
+        established_names: establishedNames,
+        previous_articles: previousArticles.slice(0, 50),
+      };
     }
 
     // ── LLM: WRITE ACTUAL NEWSPAPER ARTICLES ──────────────────────────────
-    const llmPrompt = `You are the editor of a weekly community newspaper called "The Weekly." Your job is to write actual newspaper articles from the qualifying world events provided below.
+    const storyEventPrompt = `You are the editor of a weekly community newspaper called "The Weekly." Your job is to write actual newspaper articles from the qualifying world events provided below.
 
 EDITORIAL RULES — VIOLATING THESE IS A SYSTEM FAILURE:
 1. Write ACTUAL NEWSPAPER ARTICLES, not summaries, database descriptions, or AI output. Articles should read like a real small-town newspaper written for people living in this world.
@@ -457,6 +530,84 @@ Return JSON with this exact structure:
 }
 
 If no story is strong enough to be a headliner, set headliner to null.`;
+
+    // ── THE FALLBACK EDITION — ORIGINAL REPORTING, ESTABLISHED WORLD ──────
+    // Reached only when no eligible Public Story Event exists. A premise is a seed for a
+    // new story; the places, the positions they already fill and the people who already
+    // exist are fixed facts the article must respect. No established character takes
+    // part, and nothing written here becomes a record anywhere in the app.
+    const fallbackPrompt = `You are the editor of a weekly community newspaper called "The Weekly." This week the newsroom is working from its own story list. Write actual newspaper articles.
+
+EDITORIAL RULES — VIOLATING THESE IS A SYSTEM FAILURE:
+1. Write ACTUAL NEWSPAPER ARTICLES, not summaries, pitches, outlines or AI commentary. A reader must not be able to tell this edition apart from any other edition of this paper.
+2. BELIEVABLE NEWSPAPER VOICE. Third person, past tense. Say what happened, who was involved, where, and why it matters.
+3. LENGTH: headliner 2-3 short paragraphs (3-5 sentences each); sections 1-2 short paragraphs; around_town items one sentence each.
+4. CHOOSE PREMISES FROM THE COLLECTION BELOW and develop each into a complete story of your own. A premise is a starting point, never an article to reproduce.
+${FALLBACK_THEME_GUIDE}
+5. SET EACH STORY IN A PLACE THAT ALREADY EXISTS, taken from PLACES below. Use its real name and the kind of place its own description establishes. Never rename a place, never invent a replacement city, district, institution or transport facility, and never contradict what its description says.
+6. VARIETY IS MANDATORY. The edition must not be all crime, corruption, violence or tragedy. Include at least one genuinely positive story — an achievement, an act of kindness, a recovery, a celebration — and let subjects range across the premise groups. A believable paper carries ordinary community affairs alongside difficult ones.
+7. NO ESTABLISHED CHARACTER TAKES PART. The people in these articles exist only inside the article: they are not any character in this world, and no established character may be given an invented action, statement, allegation, achievement, relationship or experience. ESTABLISHED NAMES are supplied only so you never reuse one.
+8. NEVER REASSIGN AN ESTABLISHED POSITION. Where PLACES lists an established position (a mayor, a warden, an owner, a director), that office is already filled and must not be given to anyone else. A story about that institution uses a compatible role that is NOT listed as filled — a deputy, a spokesperson, a contractor, an inspector, an employee, a volunteer, a resident, a family member. If no compatible role exists, choose another premise or another place.
+9. GIVE THE PEOPLE IN EACH ARTICLE BELIEVABLE, VARIED NAMES with occupations, titles and statements that fit the story. Vary the names between articles and never reuse one. Do not use any name from ESTABLISHED NAMES.
+10. NEVER USE INTERNAL OR META LANGUAGE in an article. No "fictional", "generated", "noncanonical", "article-only", "temporary", "simulated", "no events available" or "fallback". The paper is an in-world publication; write it as one.
+11. ORIGINALITY: PREVIOUSLY PUBLISHED ARTICLES below are what this paper has already printed. Do not tell any of those stories again. A new headline, new names, a new date or a slightly different place is NOT a new story — the premise, the people, the conflict, the developments and the outcome must all be genuinely different. A broad subject may return later, but only as a clearly different incident or experience.
+12. IMAGES: the headliner needs an image_prompt; give a section one only when the story genuinely warrants a photograph (most should be null). Photographs are environmental and atmospheric — a building, a street, a courtroom exterior, a platform, a storefront, a crowd seen from a distance. Never an identifiable close portrait of a named person in the article, and never a real character: always set image_depicts_characters to false.
+13. Byline: a believable reporter name and role, different from the people named in the stories, and not reused across articles in this edition.
+14. Categories: community_spotlight (community participation, achievements, activism, charity, performances, culture), campaign_watch (business, commerce, marketing, industry, technology), neighborhood_news (local developments, institutions, public affairs, public services).
+15. Write a subtitle for the headliner, and a pull_quote when the article naturally contains a quotable line; otherwise null.
+16. Return story_event_ids and character_ids as empty arrays for every article. Nothing in this edition comes from a record, and nothing here creates one.
+
+PLACES — the established world. Use their real names and descriptions; add no new geography:
+${JSON.stringify(fallbackContext?.places || [], null, 2)}
+
+ESTABLISHED NAMES — never use any of these for a person in an article:
+${JSON.stringify(fallbackContext?.established_names || [], null, 2)}
+
+PREMISE COLLECTION — develop your own stories from these:
+${buildFallbackPremisesBlock()}
+
+PREVIOUSLY PUBLISHED ARTICLES — do not repeat these stories:
+${JSON.stringify(fallbackContext?.previous_articles || [], null, 2)}
+
+Return JSON with this exact structure:
+{
+  "headliner": {
+    "title": "ALL-CAPS HEADLINE",
+    "subtitle": "Subtitle sentence",
+    "body": "2-3 paragraphs separated by \\n\\n",
+    "byline": "Reporter Name",
+    "role": "Staff Writer",
+    "pull_quote": "A quotable line or null",
+    "image_prompt": "Environmental scene description — no identifiable named person.",
+    "image_depicts_characters": false,
+    "image_caption": "Caption for the image",
+    "category": "community_spotlight|campaign_watch|neighborhood_news",
+    "character_ids": [],
+    "character_names": [],
+    "story_event_ids": []
+  },
+  "sections": [
+    {
+      "category": "community_spotlight|campaign_watch|neighborhood_news",
+      "title": "Article headline",
+      "body": "1-2 paragraphs",
+      "byline": "Reporter Name",
+      "role": "Staff Writer",
+      "image_prompt": "Environmental scene description." | null,
+      "image_depicts_characters": false,
+      "image_caption": "Caption or null",
+      "character_ids": [],
+      "character_names": [],
+      "story_event_ids": [],
+      "impact_tier": "feature|secondary|minor_mention"
+    }
+  ],
+  "around_town": [
+    { "text": "Brief 1-sentence news item" }
+  ]
+}`;
+
+    const llmPrompt = useFallback ? fallbackPrompt : storyEventPrompt;
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
