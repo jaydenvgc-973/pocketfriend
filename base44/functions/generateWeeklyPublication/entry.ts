@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { buildFallbackPremisesBlock, buildFallbackPlacePool, FALLBACK_THEME_GUIDE } from './fallbackPremises.ts';
+import { buildFallbackPlacePool } from './fallbackPremises.ts';
+import { buildFallbackPrompt } from './fallbackPrompt.ts';
 
 /**
  * generateWeeklyPublication
@@ -514,83 +515,10 @@ Return JSON with this exact structure:
 If no story is strong enough to be a headliner, set headliner to null.`;
 
     // ── THE FALLBACK EDITION — ORIGINAL REPORTING, ESTABLISHED WORLD ──────
-    // Reached only when no eligible Public Story Event exists. A premise is a seed for a
-    // new story; the places, the positions they already fill and the people who already
-    // exist are fixed facts the article must respect. No established character takes
-    // part, and nothing written here becomes a record anywhere in the app.
-    const fallbackPrompt = `You are the editor of a weekly community newspaper called "The Weekly." This week the newsroom is working from its own story list. Write actual newspaper articles.
-
-EDITORIAL RULES — VIOLATING THESE IS A SYSTEM FAILURE:
-1. Write ACTUAL NEWSPAPER ARTICLES, not summaries, pitches, outlines or AI commentary. A reader must not be able to tell this edition apart from any other edition of this paper.
-2. BELIEVABLE NEWSPAPER VOICE. Third person, past tense. Say what happened, who was involved, where, and why it matters.
-3. LENGTH: headliner 2-3 short paragraphs (3-5 sentences each); sections 1-2 short paragraphs; around_town items one sentence each.
-4. CHOOSE PREMISES FROM THE COLLECTION BELOW and develop each into a complete story of your own. A premise is a starting point, never an article to reproduce.
-${FALLBACK_THEME_GUIDE}
-5. THE SETTINGS ARE FIXED. Every story in this edition is set in one of the places listed under SETTINGS below, and nowhere else. Use each place's exact name. A place that carries "part_of" is a district of that place — name the district, and the place it belongs to when it reads naturally. A place with its own description keeps exactly that character: never rename it, never contradict it, and never invent another city, district, neighborhood, region, transport facility or major landmark. A place with no stored description may still be used: keep its physical detail ordinary and minimal — an unnamed block, storefront, platform or hallway is fine — and never assert a landmark, institution, statistic or history the world has not established. Each place lists the premise groups that suit it ("premise_groups"); draw that place's stories from those groups.
-5b. A minor local business or office may exist only inside an article (a shop, a clinic, a contractor, a delivery company). It is never presented as an existing record, and it must never collide with a business already listed for that place.
-6. VARIETY IS MANDATORY. The edition must not be all crime, corruption, violence or tragedy. Include at least one genuinely positive story — an achievement, an act of kindness, a recovery, a celebration — and let subjects range across the premise groups. A believable paper carries ordinary community affairs alongside difficult ones.
-7. NO ESTABLISHED CHARACTER TAKES PART. The people in these articles exist only inside the article: they are not any character in this world, and no established character may be given an invented action, statement, allegation, achievement, relationship or experience. ESTABLISHED NAMES are supplied only so you never reuse one.
-8. NEVER REASSIGN AN ESTABLISHED POSITION. Where SETTINGS lists an established position (a mayor, a warden, an owner, a director), that office is already filled and must not be given to anyone else. A story about that institution uses a compatible role that is NOT listed as filled — a deputy, a spokesperson, a contractor, an inspector, an employee, a volunteer, a resident, a family member. If no compatible role exists, choose another premise or another place.
-9. GIVE THE PEOPLE IN EACH ARTICLE BELIEVABLE, VARIED NAMES with occupations, titles and statements that fit the story. Vary the names between articles and never reuse one. Do not use any name from ESTABLISHED NAMES.
-10. NEVER USE INTERNAL OR META LANGUAGE in an article. No "fictional", "generated", "noncanonical", "article-only", "temporary", "simulated", "no events available" or "fallback". The paper is an in-world publication; write it as one.
-11. ORIGINALITY: PREVIOUSLY PUBLISHED ARTICLES below are what this paper has already printed. Do not tell any of those stories again. A new headline, new names, a new date or a slightly different place is NOT a new story — the premise, the people, the conflict, the developments and the outcome must all be genuinely different. A broad subject may return later, but only as a clearly different incident or experience.
-12. IMAGES: the headliner needs an image_prompt; give a section one only when the story genuinely warrants a photograph (most should be null). Photographs are environmental and atmospheric — a building, a street, a courtroom exterior, a platform, a storefront, a crowd seen from a distance. Never an identifiable close portrait of a named person in the article, and never a real character: always set image_depicts_characters to false.
-13. Byline: a believable reporter name and role, different from the people named in the stories, and not reused across articles in this edition.
-14. Categories: community_spotlight (community participation, achievements, activism, charity, performances, culture), campaign_watch (business, commerce, marketing, industry, technology), neighborhood_news (local developments, institutions, public affairs, public services).
-15. Write a subtitle for the headliner, and a pull_quote when the article naturally contains a quotable line; otherwise null.
-16. Return story_event_ids and character_ids as empty arrays for every article. Nothing in this edition comes from a record, and nothing here creates one.
-
-SETTINGS — the only places this edition's stories may be set in. Use their real names; add no new geography:
-${JSON.stringify(fallbackContext?.places || [], null, 2)}
-
-ESTABLISHED NAMES — never use any of these for a person in an article:
-${JSON.stringify(fallbackContext?.established_names || [], null, 2)}
-
-PREMISE COLLECTION — develop your own stories from these:
-${buildFallbackPremisesBlock()}
-
-PREVIOUSLY PUBLISHED ARTICLES — do not repeat these stories:
-${JSON.stringify(fallbackContext?.previous_articles || [], null, 2)}
-
-Return JSON with this exact structure:
-{
-  "headliner": {
-    "title": "ALL-CAPS HEADLINE",
-    "subtitle": "Subtitle sentence",
-    "body": "2-3 paragraphs separated by \\n\\n",
-    "byline": "Reporter Name",
-    "role": "Staff Writer",
-    "pull_quote": "A quotable line or null",
-    "image_prompt": "Environmental scene description — no identifiable named person.",
-    "image_depicts_characters": false,
-    "image_caption": "Caption for the image",
-    "category": "community_spotlight|campaign_watch|neighborhood_news",
-    "character_ids": [],
-    "character_names": [],
-    "story_event_ids": []
-  },
-  "sections": [
-    {
-      "category": "community_spotlight|campaign_watch|neighborhood_news",
-      "title": "Article headline",
-      "body": "1-2 paragraphs",
-      "byline": "Reporter Name",
-      "role": "Staff Writer",
-      "image_prompt": "Environmental scene description." | null,
-      "image_depicts_characters": false,
-      "image_caption": "Caption or null",
-      "character_ids": [],
-      "character_names": [],
-      "story_event_ids": [],
-      "impact_tier": "feature|secondary|minor_mention"
-    }
-  ],
-  "around_town": [
-    { "text": "Brief 1-sentence news item" }
-  ]
-}`;
-
-    const llmPrompt = useFallback ? fallbackPrompt : storyEventPrompt;
+    // Reached only when no eligible Public Story Event exists. The editorial direction
+    // lives in fallbackPrompt.ts: original stories set in the authorized places, with
+    // their own established character, and no established character taking part.
+    const llmPrompt = useFallback ? buildFallbackPrompt(fallbackContext) : storyEventPrompt;
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
@@ -649,6 +577,19 @@ Return JSON with this exact structure:
     });
 
     const editionData = llmResult;
+
+    // ── A FALLBACK EDITION TOUCHES NO RECORD ──────────────────────────────
+    // Fallback articles are original reporting about article-only people. Whatever the
+    // writer returns, no record id rides along from them: dropping the ids here means no
+    // character is resolved, no public profile is stamped and no story link is made, so
+    // generating an edition can never alter world state.
+    if (useFallback) {
+      const stripRecordIds = (article) => (article && typeof article === 'object')
+        ? { ...article, character_ids: [], character_names: [], story_event_ids: [] }
+        : article;
+      editionData.headliner = stripRecordIds(editionData.headliner);
+      editionData.sections = (editionData.sections || []).map(stripRecordIds);
+    }
 
     // ── AUTHORITATIVE PARTICIPANTS, FROM THE SOURCE RECORDS ──────────────
     // The Weekly already knows which established characters each story involved:
