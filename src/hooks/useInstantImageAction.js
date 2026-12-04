@@ -150,7 +150,14 @@ export function useInstantImageAction({
       );
 
       const applicableNarratives = presenceAuthority.applicableNarratives(candidateNarratives);
-      const narratives = sleepingNow ? [] : applicableNarratives;
+      // Sleep changes WHAT THE CHARACTER IS DOING. It never changes where they are or who is
+      // beside them. The applicable narrative is therefore kept while asleep: it is the only
+      // record of the room and of the person in it with them, and discarding it removed the
+      // person lying next to them from the image. The sleep instruction below strips any
+      // activity from it; the place, the room and the company stay.
+      // While asleep only the newest applicable narrative describes this state: sleep is one
+      // continuous state, and anything earlier describes what happened before it.
+      const narratives = sleepingNow ? applicableNarratives.slice(0, 1) : applicableNarratives;
       const latestNarrative = narratives[0] || null;
 
       // The character's own stored descriptive fields are context for this moment only when
@@ -200,8 +207,45 @@ export function useInstantImageAction({
       ];
       const charLocId = coPresence?.characterLocationId || null;
       const narrativesText = narratives.join("\n").toLowerCase();
-      const namedInNarrative = (name) =>
-        !!name && narrativesText.includes(name.toLowerCase());
+      // A narrative names people the way people do — by first name. Matching only the full
+      // display name missed "Jayden" in "Ethan and Jayden are asleep in their bed together",
+      // so the person the moment placed in the room was never a candidate.
+      const namedInNarrative = (name) => {
+        if (!name) return false;
+        return String(name)
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(word => word.length >= 3)
+          .some(word => {
+            const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`).test(narrativesText);
+          });
+      };
+
+      // ── IS THE USER IN THIS MOMENT? ────────────────────────────────────────
+      // Presence is the LOCATION authority. It is not a veto over the people the current
+      // moment places in the room: a narrative that names the user beside the character —
+      // "Ethan and Jayden are asleep in their bed together" — is evidence of the same
+      // immediate space, and it is current, because that narrative's own place already
+      // matches the character's presence. A sleeping character does not remove the person
+      // in bed with them. A user the app can place somewhere else is not in this room.
+      const userLocationId = userSettings?.user_current_location_id || null;
+      const userPresenceStatus = userSettings?.user_presence_status || 'away';
+      const userSharesLocation = !!(userLocationId && charLocId && userLocationId === charLocId);
+      const userNamedInMoment = !!worldName && namedInNarrative(worldName);
+      const userElsewhere = !!userLocationId && !userSharesLocation;
+      const userInThisMoment = userNamedInMoment
+        ? !userElsewhere
+        : (userSharesLocation && userPresenceStatus !== 'away');
+      // Named in the applicable narrative: the cast already contains them by identity, so the
+      // wording of the description cannot drop them again.
+      const userForcedIntoCast = userNamedInMoment && !userElsewhere;
+
+      // The shared co-presence block speaks about the location registry. When the current
+      // moment itself places the user in the room, that block must not argue them out of it.
+      const coPresenceBlock = (userInThisMoment && !coPresence?.userIsHereWithCharacter)
+        ? `\n\nCO-PRESENCE — CORRECTED FOR THIS MOMENT:\n${worldName || 'The user'} IS in the same immediate space as ${character.name} right now. The registry entry alone says otherwise; it records where each person is registered, not who is in this room in this moment. The applicable narrative above is the evidence, and it governs who is in frame.\n`
+        : (coPresence?.promptBlock || "");
 
       const othersHere = allCharacters
         .filter(
@@ -232,6 +276,9 @@ export function useInstantImageAction({
         (userSettings?.user_current_location_name || coPresence?.userLocationName)
           ? `USER'S CURRENT LOCATION: ${userSettings?.user_current_location_name || coPresence?.userLocationName}`
           : null,
+        userInThisMoment
+          ? `USER IN THIS MOMENT: YES — ${worldName} is in the same immediate space as ${character.name} right now and must be depicted with them.`
+          : null,
         activityHere
           ? `CURRENT ACTIVITY: ${activityHere}`
           : null,
@@ -250,7 +297,9 @@ export function useInstantImageAction({
           ? `${applicableNarratives.excludedCount} narrative(s) describe a place other than the current presence. They are outdated, have been removed, and must not be used.`
           : null,
         latestNarrative
-          ? `APPLICABLE NARRATIVE (consistent with the current presence — use it for the activity, the room and who is taking part): ${latestNarrative}`
+          ? sleepingNow
+            ? `APPLICABLE NARRATIVE (the current moment — ${character.name} is ASLEEP in it: take the place, the room and the people it names, and nothing they were doing before): ${latestNarrative}`
+            : `APPLICABLE NARRATIVE (consistent with the current presence — use it for the activity, the room and who is taking part): ${latestNarrative}`
           : `NO APPLICABLE NARRATIVE for this moment. Do not substitute an earlier one. Build the moment from the authoritative location, the current activity and the character's current state.`,
         narratives.length > 1
           ? `PRECEDING APPLICABLE NARRATIVES (the scene leading into this moment):\n${narratives.slice(1).join("\n")}`
@@ -276,7 +325,7 @@ AUTHORITY:
 
 ${sceneState}
 
-${coPresence?.promptBlock || ""}
+${coPresenceBlock}
 
 ${genderRule}
 
@@ -320,13 +369,16 @@ WHO IS ACTUALLY IN THIS IMAGE:
   Anyone else — housemates, family, people in another room of the same home —
   is NOT in this image.
 
-- ${worldName || "The user"} belongs in the image ONLY when both are true:
-  the co-presence truth above says the user is physically at this location, AND
-  the established moment shows the user in the same immediate space, taking part
-  in what is being depicted. In that case write their name (${worldName || "the user"})
-  explicitly into the description — for example "${worldName || "the user"} lying
-  beside ${character.name}" — because naming them is what binds their real,
-  established appearance. Do NOT describe their face, body, age or clothing.
+- ${worldName || "The user"} IS IN THIS IMAGE when the established moment places them in
+  the same immediate space as ${character.name}. The applicable narrative naming them
+  there — "Ethan and Jayden are asleep in their bed together" — IS that evidence. It is
+  current, not stale: the moment's own place already matches where the character is.
+  The co-presence status is a location registry, not a veto over who is in the room, and
+  a sleeping character never removes the person beside them. When they are in this
+  moment, write their name (${worldName || "the user"}) explicitly into the description —
+  for example "${worldName || "the user"} asleep beside ${character.name}" — because
+  naming them is what binds their real, established appearance. Do NOT describe their
+  face, body, age or clothing.
 
 - If the established moment places ${worldName || "the user"} in a different room
   or zone, or does not place them in the moment at all, leave them out. Sharing a
@@ -342,7 +394,8 @@ WHO IS ACTUALLY IN THIS IMAGE:
 
 ${sleepingNow ? `- ${character.name} IS ASLEEP. Depict them asleep, eyes closed, in bed or
   wherever they are resting. No work, no paperwork, no cooking, no standing, no
-  activity of any kind.` : ""}
+  activity of any kind. Being asleep is a state, not solitude: anyone the narrative
+  places in that same bed or room stays in frame, also resting.` : ""}
 
 - A mentioned person is not a present person. Discussing, messaging, remembering
   or planning about someone never puts them in this image.
@@ -400,15 +453,14 @@ Return ONLY the concise image prompt.
             c.resolved_presence_status !== 'deceased' &&
             namedInNarrative(c.display_name || c.name))
           .map(c => ({ type: 'character', id: c.id, name: c.display_name || c.name })),
-        ...(worldName && (userSettings?.user_presence_status === 'present') &&
-            userSettings?.user_current_location_id &&
-            userSettings.user_current_location_id === charLocId
+        ...(userInThisMoment && worldName
           ? [{ type: 'user', id: currentUser?.id || null, name: worldName }]
           : []),
       ];
       const promptLower = scenePrompt.toLowerCase();
       const participants = castCandidates.filter(
         p => (p.type === 'character' && p.id === character.id) ||
+             (p.type === 'user' && userForcedIntoCast) ||
              (p.name && promptLower.includes(p.name.toLowerCase()))
       );
 
