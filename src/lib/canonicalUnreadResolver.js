@@ -58,6 +58,10 @@ export function isCountableUnread(msg, viewedCharacterId = null) {
   // 3. Exclude recovery/fallback signals
   if (msg.recovery_signal === true) return false;
 
+  // 3a. A record removed from canon is treated as if it never existed — it is never an
+  // incoming message and never raises a dot.
+  if (msg.canon_excluded === true) return false;
+
   // 3b. Routine narration is never an incoming communication. Automatic location
   // transitions, activity beats and story-event prose are system-generated records of what
   // happened — not a message from the character awaiting the user — so they never raise a

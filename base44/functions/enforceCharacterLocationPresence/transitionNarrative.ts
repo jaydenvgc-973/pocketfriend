@@ -73,6 +73,9 @@ export async function emitObligatedTransitionNarrative(base44, character, commit
     );
     const directConvo = convos.find(c => {
       const ids = Array.isArray(c.character_ids) ? c.character_ids : [];
+      // A World Phone / Story Event thread is not the character's own chat, even when it is
+      // `direct`-typed and carries only this character's id.
+      if (c.channel && c.channel !== 'direct' && c.channel !== 'text' && c.channel !== 'phone') return false;
       return ids.length === 1 && ids[0] === character.id && !c.shared_conversation_key;
     });
     if (directConvo) convoId = directConvo.id;

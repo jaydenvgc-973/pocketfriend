@@ -1636,7 +1636,20 @@ If no actions occur, return empty action_effects array.`;
         // for one character are a known condition of this data, and writing the beat into
         // each of them made a single transition appear a dozen times with the same
         // timestamp. The newest direct thread and the newest phone thread are kept.
-        const _usable = (convos || []).filter(c => c && (c.type === 'direct' || c.type === 'phone'));
+        // AUTHORIZED DESTINATIONS ONLY — the user↔character Chat and Text threads. A World
+        // Phone / World Contact thread is character-to-character communication and has no
+        // narrative feed; a Story Event thread is a gathering. Both are `direct`-typed, so
+        // type alone never proved a thread was the character's own chat: the channel, the
+        // shared conversation key and the participant list do.
+        const _usable = (convos || []).filter(c => {
+          if (!c) return false;
+          if (c.type !== 'direct' && c.type !== 'phone') return false;
+          if (c.channel && c.channel !== 'direct' && c.channel !== 'text' && c.channel !== 'phone') return false;
+          if (c.shared_conversation_key) return false;
+          if ((c.participant_character_ids || []).length > 0) return false;
+          const _ids = Array.isArray(c.character_ids) ? c.character_ids : [];
+          return _ids.length === 1 && _ids[0] === characterId;
+        });
         const _newestByType = new Map();
         for (const c of _usable) {
           const _t = new Date(c.last_message_date || c.updated_date || 0).getTime();
