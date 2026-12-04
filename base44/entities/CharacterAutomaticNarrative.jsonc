@@ -69,6 +69,10 @@
       ],
       "description": "Type of narrative event"
     },
+    "occurrence_key": {
+      "type": "string",
+      "description": "Identity of the real-world occurrence this narrative describes: the specific scheduled shift that ended, the specific school day that was dismissed, or the specific committed move (its commit instant). Two attempts to narrate the SAME occurrence carry the same key and only one is written; a separate occurrence, including the same transition happening again later, carries a different key and is narrated normally. This is occurrence identity, never an elapsed-time window or cooldown."
+    },
     "narrative_text": {
       "type": "string",
       "description": "The actual narrative/story text"

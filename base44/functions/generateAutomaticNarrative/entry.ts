@@ -390,37 +390,49 @@ Deno.serve(async (req) => {
     // same place already narrated minutes ago IS that same occurrence and is not
     // narrated a second time. A genuinely later transition is a different occurrence
     // and still speaks — nothing legitimate is suppressed.
+    // An occurrence is identified by WHAT IT IS — never by how long ago anything happened:
+    //   • a completed shift is that shift: its Eastern date and its scheduled hours;
+    //   • a dismissed school day is that school day;
+    //   • a committed move is that commit: the instant the presence authority wrote.
+    // The same occurrence arriving from several pathways carries the same key and is not
+    // written twice. A DIFFERENT occurrence — leaving, coming back for something and
+    // leaving again a minute later — carries a different key and is always narrated.
+    // There is no cooldown and no elapsed-time window anywhere in this decision.
+    let occurrenceKey = null;
     if (!isManual && (isWorkEnd || isSchoolEnd || isLocationChange)) {
-      const _occurrenceType = isWorkEnd ? 'work_end' : isSchoolEnd ? 'school_end' : 'location_change';
-      const _OCCURRENCE_WINDOW_MS = 20 * 60 * 1000;
-      try {
-        const _recentTransitions = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
-          { character_id: characterId, event_type: _occurrenceType },
-          '-timestamp',
-          3
-        ).catch(() => []);
-        const _sameOccurrence = (_recentTransitions || []).find(r =>
-          r?.timestamp &&
-          (r.location_id || null) === (locationId || null) &&
-          NOW.getTime() - new Date(r.timestamp).getTime() < _OCCURRENCE_WINDOW_MS
-        );
-        if (_sameOccurrence) {
-          console.log(
-            `[generateAutomaticNarrative] ⏭️ Same occurrence already narrated ` +
-            `(${_occurrenceType} at ${resolvedLocationName}) at ${_sameOccurrence.local_time} — ` +
-            `not narrated again for trigger=${trigger}`
-          );
-          return Response.json({
-            success: false,
-            skipped: true,
-            reason: 'same_occurrence_already_narrated',
-            occurrence: _occurrenceType,
-            alreadyNarratedAt: _sameOccurrence.timestamp,
-            trigger,
-          });
+      const _etDate = nowET.toLocaleDateString('en-CA');
+      if (isWorkEnd) {
+        occurrenceKey = `work_end|${characterId}|${_etDate}|${character.work_start_time || ''}-${character.work_end_time || ''}`;
+      } else if (isSchoolEnd) {
+        occurrenceKey = `school_end|${characterId}|${_etDate}`;
+      } else {
+        const _commitInstant = character.resolved_last_updated_at || character.last_arrived_time || null;
+        occurrenceKey = _commitInstant
+          ? `location_change|${characterId}|${_commitInstant}|${locationId || ''}`
+          : null;
+      }
+      if (occurrenceKey) {
+        try {
+          const _existingOccurrence = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
+            { character_id: characterId, occurrence_key: occurrenceKey }, null, 1
+          ).catch(() => []);
+          if (_existingOccurrence?.length) {
+            console.log(
+              `[generateAutomaticNarrative] ⏭️ This occurrence is already narrated ` +
+              `(${occurrenceKey}) — not written again for trigger=${trigger}`
+            );
+            return Response.json({
+              success: false,
+              skipped: true,
+              reason: 'same_occurrence_already_narrated',
+              occurrence_key: occurrenceKey,
+              alreadyNarratedAt: _existingOccurrence[0].timestamp,
+              trigger,
+            });
+          }
+        } catch (_occErr) {
+          console.warn(`[generateAutomaticNarrative] Occurrence identity check failed (non-blocking): ${_occErr.message}`);
         }
-      } catch (_occErr) {
-        console.warn(`[generateAutomaticNarrative] Occurrence guard check failed (non-blocking): ${_occErr.message}`);
       }
     }
 
@@ -1645,6 +1657,7 @@ If no actions occur, return empty action_effects array.`;
       owner_user_id: ownerUser,
       owner_email: ownerEmail,
       event_type: isWorkEnd ? 'work_end' : isSchoolEnd ? 'school_end' : isLocationChange ? 'location_change' : 'passive_time',
+      ...(occurrenceKey ? { occurrence_key: occurrenceKey } : {}),
       narrative_text: narrativeText,
       memory_summary: memorySummary,
       timestamp: NOW.toISOString(),

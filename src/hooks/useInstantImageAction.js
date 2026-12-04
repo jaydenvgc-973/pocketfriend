@@ -4,6 +4,7 @@ import { resolveCoPresence } from "@/lib/coPresenceResolver";
 import { resolveKnownCrossAccountCharacters } from "@/lib/knownCrossAccountCharacters";
 import { setCrossAccountSubjects } from "@/lib/crossAccountSubjectRegistry";
 import { buildSceneNameReferenceKey } from "@/lib/sceneIdentityAuthority";
+import { buildInstantImagePresenceAuthority } from "@/lib/instantImagePresenceAuthority";
 
 /**
  * useInstantImageAction
@@ -43,9 +44,10 @@ export function useInstantImageAction({
 
       const allMessages = messagesRef?.current || messages || [];
 
-      // The established moment: the most recent current-action narratives, newest first.
-      // These carry the room / zone the scene is actually happening in.
-      const narratives = [...allMessages]
+      // Candidate narratives for this moment, newest first. Whether each one actually
+      // belongs to THIS moment is decided below, from the place it asserts — never from
+      // how long ago it was written.
+      const candidateNarratives = [...allMessages]
         .reverse()
         .filter(
           msg =>
@@ -53,10 +55,8 @@ export function useInstantImageAction({
             typeof msg?.content === "string" &&
             msg.content.trim()
         )
-        .slice(0, 3)
+        .slice(0, 6)
         .map(msg => msg.content.trim());
-
-      const latestNarrative = narratives[0] || null;
 
       const recentDialogue = allMessages
         .filter(
@@ -98,6 +98,19 @@ export function useInstantImageAction({
       // Location-level truth only. Whether the user is in the SAME immediate room
       // is decided by the established narrative below — never assumed.
       const coPresence = resolveCoPresence(characterInScene, userSettings, worldName);
+
+      // ── PRESENCE IS THE LOCATION AUTHORITY ─────────────────────────────────
+      // A narrative may describe what is happening; it never establishes where the
+      // character is. Any candidate that asserts a place other than the current presence
+      // describes a moment that has passed and is removed here — not ranked lower,
+      // removed. When nothing remains, the moment is built from presence and current
+      // state alone: no applicable narrative is a normal, supported case.
+      const presenceAuthority = buildInstantImagePresenceAuthority({
+        character: characterInScene,
+        presenceStatus: character.resolved_presence_status,
+      });
+      const narratives = presenceAuthority.applicableNarratives(candidateNarratives);
+      const latestNarrative = narratives[0] || null;
 
       // ── KNOWN CROSS-ACCOUNT CHARACTERS (existing contact graph) ────────────
       // Registered so identity binding resolves them, and included below only
@@ -151,11 +164,16 @@ export function useInstantImageAction({
         character.daily_micro_narration
           ? `CURRENT MICRO NARRATION: ${character.daily_micro_narration}`
           : null,
-        latestNarrative
-          ? `LATEST CURRENT-ACTION NARRATIVE: ${latestNarrative}`
+        `AUTHORITATIVE LOCATION — the only place this image can take place: ${presenceAuthority.locationName || "unknown"}`,
+        `AUTHORITATIVE PRESENCE: ${presenceAuthority.presenceStatus || "unknown"}`,
+        presenceAuthority.excludedCount > 0
+          ? `${presenceAuthority.excludedCount} narrative(s) describe a place other than the current presence. They are outdated, have been removed, and must not be used.`
           : null,
+        latestNarrative
+          ? `APPLICABLE NARRATIVE (consistent with the current presence — use it for the activity, the room and who is taking part): ${latestNarrative}`
+          : `NO APPLICABLE NARRATIVE for this moment. Do not substitute an earlier one. Build the moment from the authoritative location, the current activity and the character's current state.`,
         narratives.length > 1
-          ? `PRECEDING NARRATIVES (the scene leading into this moment):\n${narratives.slice(1).join("\n")}`
+          ? `PRECEDING APPLICABLE NARRATIVES (the scene leading into this moment):\n${narratives.slice(1).join("\n")}`
           : null,
         worldName ? `USER IDENTITY (world name): ${worldName}` : null,
         othersHere.length > 0
@@ -184,12 +202,25 @@ ${genderRule}
 
 RULES:
 
+LOCATION AUTHORITY — ABSOLUTE, READ THIS FIRST:
+
+${presenceAuthority.locationName || "The authoritative location above"} is where this
+image takes place. Nothing may move it: not a narrative, not an earlier message, not a
+promise, not a plan, not recent dialogue, and not where the character worked earlier.
+
+A narrative is CONTEXT ONLY. It may tell you what the character is doing, which room of
+that place they are in, and who is with them there. If a narrative — or any part of it —
+describes the character somewhere other than the authoritative location, that narrative
+belongs to a moment that has passed: ignore it completely, including its activity, its
+place and any people it mentions. Never carry its workplace, its work activity or its
+participants into this image.
+
+There is no applicable narrative in many moments. That is normal and is never permission
+to invent a scenario or reach back for an old one: use the authoritative location, the
+current activity and the character's current state, and depict one concrete ordinary
+thing they are doing there right now.
+
 The current character is the default primary image subject.
-
-The character's stored current location is where the image takes place.
-
-The current activity, current situation, and the current-action narratives
-describe what is happening now.
 
 Recent Chat/Text dialogue is SECONDARY information only. It may help with
 expression or mood, but it must NOT relocate the character.
