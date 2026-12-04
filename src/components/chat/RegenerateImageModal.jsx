@@ -146,14 +146,20 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
   // Returns { name: string|null, token: string|null }
   const parsedPromptIdentity = (() => {
     const src = originalPrompt || generationContext?.scene_prompt || generationContext?.prompt || '';
-    if (!src) return { name: null, token: null };
+    if (!src) return { name: null, token: null, participants: [] };
+    // Every person the prompt itself declares, from its Name Reference Key:
+    //   "Ethan" = Ethan Thompson (Character ID: 69c0…) — use their visual identity references
+    // This is what the image actually depicts, so it is read first and it names ALL of them —
+    // never one of them. A character and the user together are two subjects, not one.
+    const participants = [...src.matchAll(/"([^"]+)"\s*=\s*([^()\n]+?)\s*\((?:[A-Za-z ]{0,12})ID:\s*([a-f0-9]{16,})\)/gi)]
+      .map(mt => ({ alias: mt[1].trim(), name: mt[2].trim(), id: mt[3] }));
     // Match [CHARACTER] Name — capture multi-word name up to comma/period/end
     const m = src.match(/^\[CHARACTER\]\s+([A-Za-z][A-Za-z\s'-]{1,40}?)(?:\s*[,.]|$|\s+(?:sitting|standing|lying|in |at |on |with |looking|wearing|shirtless|groggy|smiling|holding|walking|running|leaning|facing|near|by ))/i);
-    if (m) return { name: m[1].trim(), token: '[CHARACTER]' };
+    if (m) return { name: m[1].trim(), token: '[CHARACTER]', participants };
     // Fallback: any [CHARACTER] at start of prompt
     const m2 = src.match(/^\[CHARACTER\]\s+(\S+(?:\s+\S+)?)/i);
-    if (m2) return { name: m2[1].trim(), token: '[CHARACTER]' };
-    return { name: null, token: null };
+    if (m2) return { name: m2[1].trim(), token: '[CHARACTER]', participants };
+    return { name: null, token: null, participants };
   })();
 
   useEffect(() => {
@@ -921,13 +927,20 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
                       // 1. ctx.subjects names  2. ctx.character_name  3. prompt [CHARACTER] token
                       const subjectNames = (generationContext?.subjects || [])
                         .map(s => s.subject_name).filter(Boolean);
+                      // The prompt's own participant key names EVERYONE the image depicts, so it
+                      // is shown first: a character and the user together read as both of them,
+                      // never as one. Stored metadata is only a fallback for prompts without one.
+                      const participantNames = (parsedPromptIdentity.participants || [])
+                        .map(p => p.name).filter(Boolean);
                       const ctxSubjectDisplay =
-                        subjectNames.length > 0
-                          ? subjectNames.join(' + ')
-                          : generationContext?.character_name ||
-                            parsedPromptIdentity.name ||
-                            null;
-                      const hasId = !!(generationContext?.character_id || generationContext?.subjects?.length > 0);
+                        participantNames.length > 0
+                          ? participantNames.join(' + ')
+                          : subjectNames.length > 0
+                            ? subjectNames.join(' + ')
+                            : generationContext?.character_name ||
+                              parsedPromptIdentity.name ||
+                              null;
+                      const hasId = !!(generationContext?.character_id || generationContext?.subjects?.length > 0 || participantNames.length > 0);
 
                       // CROSS-CHECK: The prompt is the actual visual description — the source
                       // of truth for what the image shows. If the [CHARACTER] name parsed
@@ -943,12 +956,13 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
                         n.toLowerCase().includes(promptNameLower) ||
                         promptNameLower.includes(n.toLowerCase())
                       );
-                      const mismatchDetected = !ctxNamesMatchPrompt && promptName;
+                      const mismatchDetected = !participantNames.length && !ctxNamesMatchPrompt && promptName;
 
                       const resolvedSubjectDisplay = mismatchDetected
                         ? promptName
                         : ctxSubjectDisplay;
                       const identitySource = mismatchDetected ? 'prompt_token_corrected'
+                        : participantNames.length > 0 ? 'prompt_participants'
                         : subjectNames.length > 0 ? 'subjects_bundle'
                         : generationContext?.character_name ? 'ctx_character_name'
                         : parsedPromptIdentity.name ? 'prompt_token'
@@ -974,6 +988,9 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
                             )}
                             {!mismatchDetected && identitySource === 'prompt_token' && (
                               <span className="text-[9px] text-blue-400/60 ml-auto">(from prompt)</span>
+                            )}
+                            {!mismatchDetected && identitySource === 'prompt_participants' && (
+                              <span className="text-[9px] text-blue-400/60 ml-auto">({participantNames.length} in scene)</span>
                             )}
                           </div>
                           {mismatchDetected && (

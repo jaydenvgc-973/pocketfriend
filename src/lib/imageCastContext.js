@@ -28,7 +28,11 @@ export function resolveExplicitCast({ participants, character, characterId, rost
   const resolvedSubjectType = hasUser ? 'joint' : 'character';
 
   const subjectResult = {
-    resolutionState: hasUser && resolvedAdditionalCharacterIds.length === 0 ? 'user_participant' : 'resolved',
+    // 'user_participant' means the USER IS THE SOLE VISUAL SUBJECT, so it requires that the
+    // cast contains no character at all. Testing the additional-character list instead made a
+    // character + user cast read as user-only — the character is the primary subject there, not
+    // an additional one — and the caller then cleared that character and locked the user alone.
+    resolutionState: hasUser && charParts.length === 0 ? 'user_participant' : 'resolved',
     includeSender: true,
     userIsVisualSubject: hasUser,
     additionalCharacterIds: resolvedAdditionalCharacterIds,
