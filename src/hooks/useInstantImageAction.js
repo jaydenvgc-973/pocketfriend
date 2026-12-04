@@ -5,6 +5,7 @@ import { resolveKnownCrossAccountCharacters } from "@/lib/knownCrossAccountChara
 import { setCrossAccountSubjects } from "@/lib/crossAccountSubjectRegistry";
 import { buildSceneNameReferenceKey } from "@/lib/sceneIdentityAuthority";
 import { buildInstantImagePresenceAuthority } from "@/lib/instantImagePresenceAuthority";
+import { resolveInstantSpace } from "@/lib/instantImageSpace";
 
 /**
  * useInstantImageAction
@@ -111,15 +112,13 @@ export function useInstantImageAction({
       const _sceneLocRecord = characterInScene.resolved_current_location_id
         ? _locMap[characterInScene.resolved_current_location_id] || null
         : null;
-      const _residence = _sceneLocRecord
-        ? (Array.isArray(_sceneLocRecord.residential_units)
-            ? _sceneLocRecord.residential_units.find(u => (u.occupant_character_ids || []).includes(character.id))
-            : null) ||
-          (Array.isArray(_sceneLocRecord.environments)
-            ? _sceneLocRecord.environments.find(e => e?.type === 'residential' && (e.occupant_character_ids || []).includes(character.id))
-            : null)
-        : null;
-      const residenceName = _residence?.unit_name || _residence?.name || null;
+      // While at work that space is the BUSINESS inside the property; otherwise it is the
+      // residence. Both already exist on the record with their own room names.
+      const space = resolveInstantSpace(
+        _sceneLocRecord,
+        character,
+        character.resolved_presence_status
+      );
 
       const worldName =
         userSettings?.fictional_world_name ||
@@ -140,6 +139,7 @@ export function useInstantImageAction({
       const presenceAuthority = buildInstantImagePresenceAuthority({
         character: characterInScene,
         presenceStatus: character.resolved_presence_status,
+        locationMap: _locMap,
       });
       // ── SLEEP IS A STATE, NOT AN ACTIVITY ─────────────────────────────────
       // A sleeping character is ASLEEP. Whatever they were doing before — paperwork, cooking,
@@ -270,8 +270,14 @@ export function useInstantImageAction({
         characterInScene.resolved_current_location_name
           ? `CURRENT LOCATION: ${characterInScene.resolved_current_location_name}`
           : null,
-        residenceName
-          ? `THE EXACT SPACE THEY ARE IN: ${residenceName} — this is the residence inside that place. Depict them inside it, in the room that fits what they are doing.`
+        space?.name
+          ? `THE EXACT SPACE THEY ARE IN: ${space.name} — ${
+              space.kind === 'workplace'
+                ? 'the business they work at inside that property'
+                : 'the residence they live in inside that property'
+            }. Depict them inside it, in one of its own rooms${
+              space.zones.length ? `: ${space.zones.join(', ')}` : ''
+            }.`
           : null,
         (userSettings?.user_current_location_name || coPresence?.userLocationName)
           ? `USER'S CURRENT LOCATION: ${userSettings?.user_current_location_name || coPresence?.userLocationName}`
@@ -311,6 +317,23 @@ export function useInstantImageAction({
       ]
         .filter(Boolean)
         .join("\n");
+
+      // The exact space this moment is inside, and — while at work — that they are working in it.
+      const spaceRule = space?.name
+        ? `THE EXACT SPACE — ${character.name} is inside ${space.name} right now${
+            space.kind === 'workplace'
+              ? ', the business they work at inside that property'
+              : ', the residence they live in inside that property'
+          }. This image is inside THAT space, in one of its own rooms${
+            space.zones.length ? `: ${space.zones.join(', ')}` : ''
+          }. Never depict a room, furniture or fixture that space does not have: a workplace with
+no bed never has a bed, and someone at work is never lying down or asleep.`
+        : '';
+      const workRule = space?.kind === 'workplace'
+        ? `${character.name} IS AT WORK at ${space.name} right now. Depict them working there, in
+the room of that business that fits what they are doing. Their work clothing is resolved
+separately — never invent an outfit or add clothing they would not wear there.`
+        : '';
 
       const sceneResult =
         await base44.integrations.Core.InvokeLLM({
@@ -353,6 +376,10 @@ The character's job, employer and workplace are NOT part of this image unless th
 authoritative presence above says they are at work. Never include a yard, workshop,
 office, site, job tools, work clothing or work tasks that belong to another place —
 even when the character's occupation, an earlier message or a chat entry names it.
+
+${spaceRule}
+
+${workRule}
 
 The current character is the default primary image subject.
 

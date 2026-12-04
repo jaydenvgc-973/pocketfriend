@@ -34,6 +34,42 @@ function words(value) {
  *          null when this character has no residence inside this location — the caller then
  *          keeps its existing location-level resolution untouched.
  */
+/**
+ * Resolve the BUSINESS a character is working at inside a property.
+ *
+ * While at work the character is not "the building": they are inside one business inside it
+ * (Agency (NJ), not Gateway House). That business already lists its own rooms, and the
+ * property keeps the reference photographs for those same room names. Depicting the property's
+ * bedroom instead of the business the person is working in is not the moment being photographed.
+ *
+ * @returns {{images: string[], zoneName: string|null, spaceLabel: string}|null}
+ *          null when this character is not at work here — the caller keeps its own resolution.
+ */
+export function resolveWorkplaceSpaceRefs(locRecord, characterId, presenceStatus, preferredZone) {
+  if (!locRecord || !characterId || presenceStatus !== 'at_work') return null;
+
+  const workplace = (locRecord.workplaces || []).find(w =>
+    (w.worker_character_ids || []).includes(characterId)
+  );
+  if (!workplace) return null;
+
+  const zoneNames = (workplace.zone_names || []).filter(Boolean);
+  const pref = norm(preferredZone);
+  const zoneName = pref
+    ? zoneNames.find(z => norm(z) === pref) ||
+      zoneNames.find(z => norm(z).includes(pref) || pref.includes(norm(z))) ||
+      null
+    : null;
+
+  const propertyZone = zoneName
+    ? (locRecord.zones || []).find(z => norm(z.zone_name) === norm(zoneName))
+    : null;
+  const ownImages = (workplace.zone_images || []).map(z => z?.url).filter(Boolean);
+  const images = [...ownImages, ...((propertyZone?.image_urls) || [])].slice(0, 4);
+
+  return { images, zoneName, spaceLabel: workplace.name || null };
+}
+
 export function resolveResidentialSpaceRefs(locRecord, characterId, promptLower, preferredZone) {
   if (!locRecord || !characterId) return null;
 

@@ -13,6 +13,7 @@ import { buildLiveLocationContext } from "@/lib/locationResolutionEngine";
 import { enforceValidation } from "@/lib/appearanceLockValidator";
 import { resolveHousingLocationForCharacter } from "@/lib/resolveHousingLocationForCharacter";
 import { pregnancyPromptLine } from "@/lib/pregnancyState";
+import { resolveInstantSpace } from "@/lib/instantImageSpace";
 
 function toPublicCDN(url) {
   if (!url || typeof url !== 'string') return url;
@@ -156,20 +157,35 @@ export async function dispatchImageGeneration({
       ? (_resolvedLocations || []).find(l => l.id === _instantLocationId) || null
       : null;
     const _instantPromptLower = (imageGenPrompt || '').toLowerCase();
+    // The rooms that actually belong to the space the character is in — the business they are
+    // working in, or the residence they live in. A room of the property that belongs to some
+    // other business or another household is never this moment's room.
+    const _instantSpace = instantMoment
+      ? resolveInstantSpace(_instantLocRecord, character, authoritativeState?.presence_status)
+      : null;
     const _instantZoneName = (() => {
-      const zones = (_instantLocRecord?.zones || [])
-        .filter(z => z?.zone_name && (z.image_urls || []).length > 0)
+      const withImages = (_instantLocRecord?.zones || [])
+        .filter(z => z?.zone_name && (z.image_urls || []).length > 0);
+      const spaceZones = _instantSpace?.zones?.length
+        ? withImages.filter(z =>
+            _instantSpace.zones.some(n => n.toLowerCase().trim() === z.zone_name.toLowerCase().trim())
+          )
+        : [];
+      const candidates = (spaceZones.length ? spaceZones : withImages)
+        .slice()
         .sort((a, b) => b.zone_name.length - a.zone_name.length);
-      const named = zones.find(z => {
+      const named = candidates.find(z => {
         const zn = z.zone_name.toLowerCase().trim();
         if (!zn) return false;
         const escaped = zn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(_instantPromptLower);
       });
-      return named?.zone_name || null;
+      // Inside a business or residence whose own rooms exist, one of THOSE rooms is used even
+      // when the wording named none — never a bedroom elsewhere in the same building.
+      return named?.zone_name || spaceZones[0]?.zone_name || null;
     })();
     if (_instantLocationId) {
-      console.log(`[ChatImageDispatch] Moment place="${_instantLocRecord?.name || _instantLocationId}" zone="${_instantZoneName || 'unmatched — generator resolves'}"`);
+      console.log(`[ChatImageDispatch] Moment place="${_instantLocRecord?.name || _instantLocationId}"${_instantSpace?.name ? ` space="${_instantSpace.name}"` : ''} zone="${_instantZoneName || 'unmatched — generator resolves'}"`);
     }
 
     const res = await base44.functions.invoke('generateImageAsync', {

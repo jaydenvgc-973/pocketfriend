@@ -13,7 +13,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { ZONE_ALIAS_MAP, ZONE_KEYWORD_MAP } from './zoneMaps.ts';
 import { selectCameraPosition, getTimeLighting, resolveLightingPeriod } from './cameraLighting.ts';
-import { resolveResidentialSpaceRefs } from './residentialSpace.ts';
+import { resolveResidentialSpaceRefs, resolveWorkplaceSpaceRefs } from './residentialSpace.ts';
 import { buildParticipantNameReferenceKeyBlock } from './participantNameKey.ts';
 import {
   buildAppearanceLockText,
@@ -1602,9 +1602,15 @@ Deno.serve(async (req) => {
           // Zone priority: UI-selected zone > stored generation_context zone > named-zone auto-resolve
           const preferredZone = manualZoneName || message?.generation_context?.zone_name || null;
           // resolvedExistingObjectCue stays null — object cue removed, see ACTIVITY_OBJECT_MAP removal comment
-          const _spaceRefs = resolveResidentialSpaceRefs(locRecord, charRecord?.id, promptLower, preferredZone);
+          // The specific space inside the property: the residence they live in, or — while at
+          // work — the business they are actually working in.
+          const _spaceRefs =
+            resolveResidentialSpaceRefs(locRecord, charRecord?.id, promptLower, preferredZone) ||
+            resolveWorkplaceSpaceRefs(locRecord, charRecord?.id, charRecord?.resolved_presence_status, preferredZone);
           if (_spaceRefs?.spaceLabel) resolvedSpaceName = _spaceRefs.spaceLabel;
-          const { images, zoneName } = _spaceRefs || resolveZoneFromLocation(locRecord, promptLower, preferredZone);
+          const { images, zoneName } = (_spaceRefs && _spaceRefs.images.length > 0)
+            ? _spaceRefs
+            : resolveZoneFromLocation(locRecord, promptLower, _spaceRefs?.zoneName || preferredZone);
           envRefs = images;
           resolvedZoneName = zoneName;
           console.log(`[generateImageAsync] ✓ Location "${locRecord.name}"${resolvedSpaceName ? ` residence="${resolvedSpaceName}"` : ''} zone="${zoneName || 'none'}" env_refs=${envRefs.length}`);
