@@ -1,5 +1,19 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.32';
 
+// ── AUTHORIZED USER CHAT DESTINATION ─────────────────────────────────────────
+// A proactive message to the user of the character's own account belongs in that
+// user's Chat (direct) or Text (phone) thread. World Phone / World Contact threads and
+// Story Event threads are also `direct`-typed, so the type alone never proved a thread
+// was the character's own chat: the channel, the shared conversation key and the
+// participant list do.
+const isUserChatThread = (c, charId) =>
+  !!c &&
+  (c.type === 'direct' || c.type === 'phone') &&
+  (!c.channel || c.channel === 'direct' || c.channel === 'text' || c.channel === 'phone') &&
+  !c.shared_conversation_key &&
+  !(c.participant_character_ids || []).length &&
+  Array.isArray(c.character_ids) && c.character_ids.length === 1 && c.character_ids[0] === charId;
+
 /**
  * sendProactiveMessageForCharacter — v2
  *
@@ -372,11 +386,21 @@ Deno.serve(async (req) => {
     }
 
     if (!conversationId) {
-      const convos = await sr.entities.Conversation.filter({
-        type: manualRequest ? requestedChannel : 'direct',
+      const convos = (await sr.entities.Conversation.filter({
         owner_email: char.owner_email,
         character_ids: [char.id],
-      }).catch(() => []);
+      }).catch(() => []))
+        .filter(c => isUserChatThread(c, char.id))
+        .sort((a, b) => {
+          // The interface the user is using wins when it exists; otherwise the most
+          // recently used of the character's own Chat and Text threads.
+          if (manualRequest) {
+            const want = requestedChannel === 'phone' ? 'phone' : 'direct';
+            if (a.type === want && b.type !== want) return -1;
+            if (b.type === want && a.type !== want) return 1;
+          }
+          return new Date(b.last_message_date || 0) - new Date(a.last_message_date || 0);
+        });
 
       if (convos.length > 0) {
         conversationId = convos[0].id;

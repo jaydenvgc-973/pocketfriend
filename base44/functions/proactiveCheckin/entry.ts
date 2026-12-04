@@ -1,5 +1,17 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 
+// ── AUTHORIZED USER CHAT DESTINATION ─────────────────────────────────────────
+// The check-in clock is the character's own Chat/Text thread with the user of their
+// account. World Phone / World Contact threads and Story Event threads are also
+// `direct`-typed, so a message there must never reset the outreach clock.
+const isUserChatThread = (c, charId) =>
+  !!c &&
+  (c.type === 'direct' || c.type === 'phone') &&
+  (!c.channel || c.channel === 'direct' || c.channel === 'text' || c.channel === 'phone') &&
+  !c.shared_conversation_key &&
+  !(c.participant_character_ids || []).length &&
+  Array.isArray(c.character_ids) && c.character_ids.length === 1 && c.character_ids[0] === charId;
+
 Deno.serve(async (req) => {
   const base44 = createClientFromRequest(req);
 
@@ -34,7 +46,8 @@ Deno.serve(async (req) => {
       const userScheduleNotes = userSettings.user_schedule_notes || null;
 
       // Find last conversation for this character — scoped to owner
-      const conversations = await base44.asServiceRole.entities.Conversation.filter({ character_ids: [character.id], created_by: ownerEmail });
+      const conversations = (await base44.asServiceRole.entities.Conversation.filter({ character_ids: [character.id], created_by: ownerEmail }))
+        .filter(c => isUserChatThread(c, character.id));
       
       let hoursSinceLastMessage = Infinity;
       if (conversations.length > 0) {

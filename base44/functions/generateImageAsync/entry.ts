@@ -1285,7 +1285,9 @@ Deno.serve(async (req) => {
           || (charRecord.resolved_presence_status === 'incarcerated' ? (charRecord.incarceration_facility_id || null) : null)
           || null;
         try {
-          const outfitRes = await base44.asServiceRole.functions.invoke('resolveCharacterOutfitContext', {
+          // The resolver requires the signed-in owner; a service-role call carries no token,
+          // answered 401, and generation then ran with no wardrobe at all. Call as the user.
+          const outfitRes = await (user ? base44.functions : base44.asServiceRole.functions).invoke('resolveCharacterOutfitContext', {
             characterId: charRecord.id,
             locationId: _outfitLocId,
             locationCategory: null,
@@ -1723,7 +1725,7 @@ Deno.serve(async (req) => {
             || null;
           let addlOutfitText = null;
           try {
-            const addlOutfitRes = await base44.asServiceRole.functions.invoke('resolveCharacterOutfitContext', {
+            const addlOutfitRes = await (user ? base44.functions : base44.asServiceRole.functions).invoke('resolveCharacterOutfitContext', {
               characterId: addlRec.id,
               locationId: _addlOutfitLocId,
               locationCategory: null,
@@ -1836,7 +1838,7 @@ Deno.serve(async (req) => {
       // Rotation ON → computed (special occasion > home > daily wear).
       // Rotation OFF → manual user_current_outfit. Mirrors the closet display resolver.
       try {
-        const userOutfitRes = await base44.asServiceRole.functions.invoke('resolveUserOutfitContext', {
+        const userOutfitRes = await (user ? base44.functions : base44.asServiceRole.functions).invoke('resolveUserOutfitContext', {
           ownerEmail: requestingUser,
           locationCategory: null,
           locationId: null,
@@ -2453,11 +2455,18 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
       } catch (_vE) { console.warn(`[generateImageAsync] Subject validation error (non-blocking): ${_vE?.message}`); }
     }
 
+    // A generated image is only useful if its record can be written. The assembled prompt
+    // carries every identity and outfit block, so for a multi-subject scene it exceeds the
+    // record's field size — the write then failed and a successfully generated image was
+    // discarded as an error. The stored copy is therefore bounded; the identity bindings
+    // that produced the image remain complete in generation_context.subjects.
+    const _STORED_PROMPT_LIMIT = 6000;
+    const _storedAttemptPrompt = finalPrompt.length > _STORED_PROMPT_LIMIT
+      ? `${finalPrompt.slice(0, _STORED_PROMPT_LIMIT)}\n[…prompt excerpt — the full assembled prompt exceeded the record size limit; subject identities are preserved in generation_context.subjects]`
+      : finalPrompt;
     const successfulAttempts = [
       ...failedAttempts,
-      // The complete prompt is retained so the identity bindings that produced this image
-      // can be audited afterwards — a truncated excerpt cannot show whose ID carried which images.
-      { attempt_index: attemptCount, prompt: finalPrompt, generated_image_url: genRes.url, camera: cameraVars, status: 'accepted', created_at: nowETIso() },
+      { attempt_index: attemptCount, prompt: _storedAttemptPrompt, generated_image_url: genRes.url, camera: cameraVars, status: 'accepted', created_at: nowETIso() },
     ];
 
     await base44.asServiceRole.entities.Message.update(messageId, {

@@ -1,5 +1,20 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 
+// ── AUTHORIZED USER CHAT DESTINATION ─────────────────────────────────────────
+// A message from a character to the user of their own account belongs in that user's
+// Chat (direct) or Text (phone) thread. World Phone / World Contact threads and Story
+// Event threads are also `direct`-typed, so the type alone never proved a thread was the
+// character's own chat: the channel, the shared conversation key and the participant
+// list do. A thread carrying any of them is not the user's chat and is never a
+// destination for proactive outreach.
+const isUserChatThread = (c, charId) =>
+  !!c &&
+  (c.type === 'direct' || c.type === 'phone') &&
+  (!c.channel || c.channel === 'direct' || c.channel === 'text' || c.channel === 'phone') &&
+  !c.shared_conversation_key &&
+  !(c.participant_character_ids || []).length &&
+  Array.isArray(c.character_ids) && c.character_ids.length === 1 && c.character_ids[0] === charId;
+
 // ── Full Identity-Driven Location Affinity (inlined — no local imports in Deno) ─
 const _SE_P = {
   introvert:        'prefers home, parks, quiet places — avoids crowds and loud venues',
@@ -722,10 +737,10 @@ Deno.serve(async (req) => {
         results.push({ characterId: char.id, status: 'skipped', reason: 'npc_world_service — no proactive messages' });
         continue;
       }
-      const todaysConvo = await base44.entities.Conversation.filter({
+      const todaysConvo = (await base44.entities.Conversation.filter({
         owner_email: char.owner_email,
         character_ids: [char.id],
-      });
+      })).filter(c => isUserChatThread(c, char.id));
 
       if (todaysConvo.length > 0) {
         const todaysMessages = await base44.entities.Message.filter({
@@ -764,11 +779,12 @@ Deno.serve(async (req) => {
       const recentContext = await getRecentConversationContext(base44, char.id, char.owner_email);
       const messageContent = await generateProactiveMessage(base44, char, user, recentContext);
 
-      const convos = await base44.entities.Conversation.filter({
-        type: 'direct',
+      const convos = (await base44.entities.Conversation.filter({
         owner_email: char.owner_email,
         character_ids: [char.id],
-      });
+      }))
+        .filter(c => isUserChatThread(c, char.id))
+        .sort((a, b) => new Date(b.last_message_date || 0) - new Date(a.last_message_date || 0));
 
       let conversationId;
       if (convos.length > 0) {

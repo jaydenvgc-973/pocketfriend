@@ -83,8 +83,15 @@ async function processUserNarratives(base44SR, userEmail, runId, diagnosticMode 
     const convos = allUserConvos
       .filter(c =>
         Array.isArray(c.character_ids) &&
-        c.character_ids.includes(character.id) &&
-        c.channel !== 'world_phone'   // BOUNDARY: never write narratives to world_phone threads
+        c.character_ids.length === 1 &&
+        c.character_ids[0] === character.id &&
+        (c.type === 'direct' || c.type === 'phone') &&
+        // BOUNDARY: a World Phone / World Contact thread and a Story Event thread are
+        // both `direct`-typed. The channel, the shared key and the participant list
+        // prove which thread is the character's own chat; narratives go nowhere else.
+        (!c.channel || c.channel === 'direct' || c.channel === 'text' || c.channel === 'phone') &&
+        !c.shared_conversation_key &&
+        !(c.participant_character_ids || []).length
       )
       .sort((a, b) => new Date(b.last_message_date || 0) - new Date(a.last_message_date || 0))
       .slice(0, 1);
