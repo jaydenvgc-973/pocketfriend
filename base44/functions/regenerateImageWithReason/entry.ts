@@ -2107,8 +2107,9 @@ Deno.serve(async (req) => {
     // daylight still renders dark at 11:56 PM. Only an explicit DAYLIGHT period in the prompt
     // overrides the clock.
     const _etHour = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })).getHours();
-    const _promptDaylight = /\b(daytime|broad daylight|daylight|midday|morning|afternoon|sunrise|golden hour|sunset|dusk|dawn)\b/i.test(finalPrompt);
-    const _lightingAuthority = ((_etHour >= 21 || _etHour < 5) && !_promptDaylight)
+    // At night nothing in the prompt can authorize daylight — not a narrative word, not a
+    // stored scene description. The Eastern clock is the only authority between 9 PM and 5 AM.
+    const _lightingAuthority = (_etHour >= 21 || _etHour < 5)
       ? `
 
 ════════════════════════════════════════════════════════════

@@ -122,7 +122,16 @@ export function useInstantImageAction({
         character: characterInScene,
         presenceStatus: character.resolved_presence_status,
       });
-      const narratives = presenceAuthority.applicableNarratives(candidateNarratives);
+      // ── SLEEP IS A STATE, NOT AN ACTIVITY ─────────────────────────────────
+      // A sleeping character is ASLEEP. Whatever they were doing before — paperwork, cooking,
+      // a shift — belongs to a moment that has passed and must never be depicted. While asleep
+      // no activity, situation note, micro-narration or narrative is carried into the scene.
+      const sleepingNow = ['sleeping', 'napping', 'passed_out'].includes(
+        presenceAuthority.presenceStatus
+      );
+
+      const applicableNarratives = presenceAuthority.applicableNarratives(candidateNarratives);
+      const narratives = sleepingNow ? [] : applicableNarratives;
       const latestNarrative = narratives[0] || null;
 
       // The character's own stored descriptive fields are context for this moment only when
@@ -130,17 +139,20 @@ export function useInstantImageAction({
       // micro-narration left over from the workplace describes a moment that has passed, so
       // it is removed here exactly like a conflicting narrative — it is not passed on for the
       // description to weigh. Same for a recent line of dialogue that names another place.
-      const activityHere = presenceAuthority.assertsConflictingPlace(characterInScene.current_activity)
-        ? null
-        : characterInScene.current_activity;
-      const situationHere = presenceAuthority.assertsConflictingPlace(character.current_situation)
-        ? null
-        : character.current_situation;
-      const microNarrationHere = presenceAuthority.assertsConflictingPlace(character.daily_micro_narration)
-        ? null
-        : character.daily_micro_narration;
+      const activityHere =
+        sleepingNow || presenceAuthority.assertsConflictingPlace(characterInScene.current_activity)
+          ? null
+          : characterInScene.current_activity;
+      const situationHere =
+        sleepingNow || presenceAuthority.assertsConflictingPlace(character.current_situation)
+          ? null
+          : character.current_situation;
+      const microNarrationHere =
+        sleepingNow || presenceAuthority.assertsConflictingPlace(character.daily_micro_narration)
+          ? null
+          : character.daily_micro_narration;
 
-      const recentDialogue = recentDialogueLines
+      const recentDialogue = (sleepingNow ? [] : recentDialogueLines)
         .filter(line => !presenceAuthority.assertsConflictingPlace(line.content))
         .map(line => `${line.speaker}: ${line.content}`)
         .join("\n");
@@ -157,12 +169,21 @@ export function useInstantImageAction({
         setCrossAccountSubjects(crossAccountCharacters);
       } catch (_) { /* non-blocking */ }
 
-      // ── OTHER PEOPLE PHYSICALLY AT THIS LOCATION (roster, same resolver) ───
+      // ── WHO ELSE MAY APPEAR: ONLY PEOPLE THE NARRATIVE NAMES ───────────────
+      // Sharing a property is not sharing a room. Someone who lives in the same house, or is
+      // elsewhere in the same building, is NOT in this moment and is never a candidate. The
+      // only people who may appear beside the character are those the APPLICABLE narrative —
+      // the one consistent with the current presence — explicitly names as being in the same
+      // immediate space. A location roster is never a source of subjects.
       const allCharacters = [
         ...(queryClient?.getQueryData?.(["characters", currentUser?.email]) || []),
         ...crossAccountCharacters,
       ];
       const charLocId = coPresence?.characterLocationId || null;
+      const narrativesText = narratives.join("\n").toLowerCase();
+      const namedInNarrative = (name) =>
+        !!name && narrativesText.includes(name.toLowerCase());
+
       const othersHere = allCharacters
         .filter(
           c =>
@@ -171,7 +192,8 @@ export function useInstantImageAction({
             c.status !== "deleted" &&
             c.status !== "merged" &&
             charLocId &&
-            c.resolved_current_location_id === charLocId
+            c.resolved_current_location_id === charLocId &&
+            namedInNarrative(c.display_name || c.name)
         )
         .map(c => {
           const name = c.display_name || c.name;
@@ -199,8 +221,11 @@ export function useInstantImageAction({
           : null,
         `AUTHORITATIVE LOCATION — the only place this image can take place: ${presenceAuthority.locationName || "unknown"}`,
         `AUTHORITATIVE PRESENCE: ${presenceAuthority.presenceStatus || "unknown"}`,
-        presenceAuthority.excludedCount > 0
-          ? `${presenceAuthority.excludedCount} narrative(s) describe a place other than the current presence. They are outdated, have been removed, and must not be used.`
+        sleepingNow
+          ? `SLEEP STATE — ${character.name} IS ASLEEP RIGHT NOW. Depict them asleep, eyes closed, in bed or wherever they are resting at that location. They are NOT working, NOT reading paperwork, NOT cooking, NOT standing, NOT moving. Any earlier activity is a moment that has passed and must not be shown.`
+          : null,
+        applicableNarratives.excludedCount > 0
+          ? `${applicableNarratives.excludedCount} narrative(s) describe a place other than the current presence. They are outdated, have been removed, and must not be used.`
           : null,
         latestNarrative
           ? `APPLICABLE NARRATIVE (consistent with the current presence — use it for the activity, the room and who is taking part): ${latestNarrative}`
@@ -210,8 +235,8 @@ export function useInstantImageAction({
           : null,
         worldName ? `USER IDENTITY (world name): ${worldName}` : null,
         othersHere.length > 0
-          ? `OTHER PEOPLE RESOLVED AT THIS LOCATION RIGHT NOW: ${othersHere.join(", ")}`
-          : `OTHER PEOPLE RESOLVED AT THIS LOCATION RIGHT NOW: none`,
+          ? `PEOPLE THE APPLICABLE NARRATIVE NAMES IN THE SAME IMMEDIATE SPACE: ${othersHere.join(", ")}`
+          : `PEOPLE THE APPLICABLE NARRATIVE NAMES IN THE SAME IMMEDIATE SPACE: none. Nobody else may appear in this image.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -268,7 +293,10 @@ The user saying where the USER is does not move the character there.
 WHO IS ACTUALLY IN THIS IMAGE:
 
 - Start from what the established moment says is happening in that immediate
-  space, and include exactly the people who are physically in it.
+  space. The only people who may be depicted are the current character and the
+  people the applicable narrative explicitly names as being in that same space.
+  Anyone else — housemates, family, people in another room of the same home —
+  is NOT in this image.
 
 - ${worldName || "The user"} belongs in the image ONLY when both are true:
   the co-presence truth above says the user is physically at this location, AND
@@ -282,10 +310,17 @@ WHO IS ACTUALLY IN THIS IMAGE:
   or zone, or does not place them in the moment at all, leave them out. Sharing a
   home or property is NOT sharing the room.
 
-- Anyone else resolved at this location belongs in the image ONLY when the
-  established moment shows them in the same immediate space and participating.
-  When they do belong, name them explicitly for the same reason. Always name
+- NOBODY ELSE IS A CANDIDATE. This image contains ${character.name} and, at most,
+  a person the applicable narrative above EXPLICITLY names as being in the same
+  immediate space at this moment. Living in the same house, sharing the same
+  property, or being somewhere else in the same building is NOT being in this
+  moment — different rooms are different rooms. If the narrative does not name
+  them, they are not in this image. When in doubt, leave them out. Always name
   ${character.name} rather than using only a pronoun, so nobody is ambiguous.
+
+${sleepingNow ? `- ${character.name} IS ASLEEP. Depict them asleep, eyes closed, in bed or
+  wherever they are resting. No work, no paperwork, no cooking, no standing, no
+  activity of any kind.` : ""}
 
 - A mentioned person is not a present person. Discussing, messaging, remembering
   or planning about someone never puts them in this image.
@@ -341,7 +376,7 @@ Return ONLY the concise image prompt.
             c.resolved_current_location_id === charLocId &&
             c.status !== 'deleted' && c.status !== 'merged' &&
             c.resolved_presence_status !== 'deceased' &&
-            (c.display_name || c.name))
+            namedInNarrative(c.display_name || c.name))
           .map(c => ({ type: 'character', id: c.id, name: c.display_name || c.name })),
         ...(worldName && (userSettings?.user_presence_status === 'present') &&
             userSettings?.user_current_location_id &&

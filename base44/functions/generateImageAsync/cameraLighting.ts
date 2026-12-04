@@ -67,7 +67,10 @@ export function resolveLightingPeriod(prompt = '', serverHour = 0) {
   const promptHasExplicitTime = promptDeclaresDaylight || /\b(nighttime|night time|middle of the night|midnight|late night|evening)\b/i.test(prompt);
   const isNightHour = serverHour >= 21 || serverHour < 5;
   return {
-    promptIsTimeAuthority: promptHasExplicitTime && !(isNightHour && !promptDeclaresDaylight),
+    // AT NIGHT THE CLOCK IS THE ONLY AUTHORITY. No wording anywhere — a narrative saying
+    // "morning", "daylight" or "sunny" — can light a midnight room with sunlight. During the
+    // day a prompt that explicitly names night may still darken the frame.
+    promptIsTimeAuthority: promptHasExplicitTime && !isNightHour,
     isNightHour,
     timeLighting: getTimeLighting(serverHour),
   };
