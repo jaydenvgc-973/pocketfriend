@@ -382,6 +382,48 @@ Deno.serve(async (req) => {
     // Presence — already resolved above as _presenceStatusEarly (authoritative)
     const presenceStatus = _presenceStatusEarly;
 
+    // ── ONE OCCURRENCE, ONE NARRATIVE ──────────────────────────────────────
+    // A completed shift or a committed move reaches this generator from more than one
+    // established pathway: the schedule enforcement, the presence authority, and the
+    // entity trigger on the committed location write. They all describe the SAME
+    // occurrence, so the occurrence is recorded once. An identical transition for the
+    // same place already narrated minutes ago IS that same occurrence and is not
+    // narrated a second time. A genuinely later transition is a different occurrence
+    // and still speaks — nothing legitimate is suppressed.
+    if (!isManual && (isWorkEnd || isSchoolEnd || isLocationChange)) {
+      const _occurrenceType = isWorkEnd ? 'work_end' : isSchoolEnd ? 'school_end' : 'location_change';
+      const _OCCURRENCE_WINDOW_MS = 20 * 60 * 1000;
+      try {
+        const _recentTransitions = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
+          { character_id: characterId, event_type: _occurrenceType },
+          '-timestamp',
+          3
+        ).catch(() => []);
+        const _sameOccurrence = (_recentTransitions || []).find(r =>
+          r?.timestamp &&
+          (r.location_id || null) === (locationId || null) &&
+          NOW.getTime() - new Date(r.timestamp).getTime() < _OCCURRENCE_WINDOW_MS
+        );
+        if (_sameOccurrence) {
+          console.log(
+            `[generateAutomaticNarrative] ⏭️ Same occurrence already narrated ` +
+            `(${_occurrenceType} at ${resolvedLocationName}) at ${_sameOccurrence.local_time} — ` +
+            `not narrated again for trigger=${trigger}`
+          );
+          return Response.json({
+            success: false,
+            skipped: true,
+            reason: 'same_occurrence_already_narrated',
+            occurrence: _occurrenceType,
+            alreadyNarratedAt: _sameOccurrence.timestamp,
+            trigger,
+          });
+        }
+      } catch (_occErr) {
+        console.warn(`[generateAutomaticNarrative] Occurrence guard check failed (non-blocking): ${_occErr.message}`);
+      }
+    }
+
     // ── DEDUPLICATION: Same-instance check ─────────────────────────────────
     // Before generating a new narrative, verify that something actually changed
     // since the last narrative. Re-generating the same "at work" or "at school"

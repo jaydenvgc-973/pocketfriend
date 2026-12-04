@@ -3,6 +3,7 @@ import { buildCharacterInScene } from "@/lib/chatSceneCharacter";
 import { resolveCoPresence } from "@/lib/coPresenceResolver";
 import { resolveKnownCrossAccountCharacters } from "@/lib/knownCrossAccountCharacters";
 import { setCrossAccountSubjects } from "@/lib/crossAccountSubjectRegistry";
+import { buildSceneNameReferenceKey } from "@/lib/sceneIdentityAuthority";
 
 /**
  * useInstantImageAction
@@ -285,7 +286,28 @@ Return ONLY the concise image prompt.
              (p.name && promptLower.includes(p.name.toLowerCase()))
       );
 
-      await createImageMessage(scenePrompt.trim(), 300, { participants });
+      // ── INDIVIDUAL IDENTITY BINDING — NAME + ID, NEVER A JOINT PLACEHOLDER ──
+      // The [JOINT] marker is only the description model's multi-subject signal, and it
+      // has already done its job: every person it named is bound above by their own
+      // resolved identity. It is not part of the generation prompt and never stands in
+      // for the individual identities. Each subject in the prompt is instead mapped to
+      // exactly one bundle — their own name, their own Character ID or User ID, and
+      // their own visual identity references — using the established Name Reference Key
+      // that Media Grid already uses. The same requirement applies to one subject or
+      // several.
+      const keyParticipants = participants
+        .filter(p => p && p.name)
+        .map(p => ({ name: p.name, id: p.id, isUser: p.type === 'user' }));
+      const nameReferenceKey = buildSceneNameReferenceKey(keyParticipants);
+      const descriptivePrompt = scenePrompt
+        .trim()
+        .replace(/^\[(JOINT|CHARACTER|USER)\]\s*/i, '')
+        .trim();
+      const boundPrompt = nameReferenceKey
+        ? `${nameReferenceKey}${descriptivePrompt}`
+        : descriptivePrompt;
+
+      await createImageMessage(boundPrompt, 300, { participants });
     } catch (err) {
       console.error("[Instant Image] Failed:", err);
     }
