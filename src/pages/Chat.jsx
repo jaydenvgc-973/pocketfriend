@@ -89,6 +89,7 @@ import { VICK_CHARACTER_BOUNDARY_PROMPT, enforceVickCharacterBoundary } from "@/
 import { handleFallbackResponse } from "@/lib/chatFallbackIntegration";
 import { shouldInvalidateForWorldPhone, invalidateCanonicalCache } from "@/lib/worldPhoneCacheInvalidation";
 import { resolveImageSubjects, resolveConversationalPerson } from "@/lib/chatImageSubjectResolver";
+import { resolveExplicitCast, buildImageCastContext } from "@/lib/imageCastContext";
 import { resolveAuthenticatedUser } from "@/lib/resolveAuthenticatedUser";
 import { buildWorldPhoneRetrievalContext } from "@/lib/worldPhoneRetrievalContext";
 import { enforceSubjectNamesInPrompt } from "@/lib/subjectNameEnforcer";
@@ -519,7 +520,14 @@ export default function Chat({ chatTypeOverride } = {}) {
         // The conversation is passed in: "a picture of him" means what the conversation says.
         const _subjectConvo = messagesRef.current?.length ? messagesRef.current : messages;
         allCachedCharsForSubjects = await _rosterForSubjectResolution();
-        subjectResult = resolveImageSubjects(finalImageGenPrompt, allCachedCharsForSubjects, characterId, resolvedCurrentUser, _subjectConvo);
+        // Explicit participants (Instant Image) are the cast; otherwise the existing
+        // subject resolver reads the prompt exactly as before.
+        const explicitCast = resolveExplicitCast({ participants: context.participants, character, characterId, roster: allCachedCharsForSubjects, charRefs });
+        if (explicitCast) {
+          ({ resolvedCharacterId, resolvedAdditionalCharacterIds, resolvedCharRefs, resolvedSubjectType, subjectResult } = explicitCast);
+        } else {
+          subjectResult = resolveImageSubjects(finalImageGenPrompt, allCachedCharsForSubjects, characterId, resolvedCurrentUser, _subjectConvo);
+        }
         // Log all resolution steps for diagnostics
         (subjectResult.log || []).forEach(entry => console.log(entry));
 
@@ -637,7 +645,22 @@ export default function Chat({ chatTypeOverride } = {}) {
           generation_context: {
             prompt: validatedPrompt,
             character_id: resolvedCharacterId,
+            character_name: _primarySubjectName,
             character_reference_images: resolvedCharRefs,
+            // The cast this image was requested with, recorded on the image itself so
+            // recovery and regeneration keep the same people by ID.
+            ...buildImageCastContext({
+              resolvedCharacterId,
+              senderCharacterId: characterId,
+              character,
+              roster: allCachedCharsForSubjects,
+              additionalCharacterIds: resolvedAdditionalCharacterIds,
+              charRefs: resolvedCharRefs,
+              userRefImages,
+              userIsVisualSubject: userIsVisualSubjectDetected,
+              userDisplayName: userSettings?.fictional_world_name || currentUser?.full_name || null,
+              subjectType: resolvedSubjectType,
+            }),
           },
         });
       } catch (err) {

@@ -391,7 +391,11 @@ Deno.serve(async (req) => {
     // A completed scheduled shift always generates: presence can still read
     // 'at_work' when the shift ends, so the state comparison would otherwise
     // treat the shift end as "unchanged" and drop the narrative.
-    if (!isManual && !isWorkEnd && !isSchoolEnd && !isLocationChange) {
+    // A committed location change still speaks immediately (the interval gate above is
+    // bypassed for it), but it is NOT exempt from this same-instance check: the same move
+    // reaching the generator twice is one transition, not two beats. A real later move
+    // carries a different location and still narrates.
+    if (!isManual && !isWorkEnd && !isSchoolEnd) {
       try {
         const lastTwoNarrs = await base44.asServiceRole.entities.CharacterAutomaticNarrative.filter(
           { character_id: characterId },
@@ -1627,8 +1631,20 @@ If no actions occur, return empty action_effects array.`;
         const convos = await base44.asServiceRole.entities.Conversation.filter(
           { owner_email: ownerEmail, character_ids: characterId }, null, 20
         );
-        for (const convo of convos || []) {
-          if (!convo || (convo.type !== 'direct' && convo.type !== 'phone')) continue;
+        // ONE BEAT, ONE ENTRY — the beat belongs in the conversation the character actually
+        // uses, not in every historical thread that ever existed for them. Duplicate threads
+        // for one character are a known condition of this data, and writing the beat into
+        // each of them made a single transition appear a dozen times with the same
+        // timestamp. The newest direct thread and the newest phone thread are kept.
+        const _usable = (convos || []).filter(c => c && (c.type === 'direct' || c.type === 'phone'));
+        const _newestByType = new Map();
+        for (const c of _usable) {
+          const _t = new Date(c.last_message_date || c.updated_date || 0).getTime();
+          const _cur = _newestByType.get(c.type);
+          const _curT = _cur ? new Date(_cur.last_message_date || _cur.updated_date || 0).getTime() : -1;
+          if (!_cur || _t > _curT) _newestByType.set(c.type, c);
+        }
+        for (const convo of _newestByType.values()) {
           await base44.asServiceRole.entities.Message.create({
             conversation_id: convo.id,
             sender_type: 'character',

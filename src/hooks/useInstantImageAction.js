@@ -258,7 +258,34 @@ Return ONLY the concise image prompt.
         return;
       }
 
-      await createImageMessage(scenePrompt.trim(), 300);
+      // ── CAST BINDING — BY ID, NEVER BY GUESS ──────────────────────────────
+      // The people this moment can contain are already resolved by ID above: the
+      // character, anyone physically at this location, and the user only when the
+      // co-presence truth places them here. The description decides which of them it
+      // depicts; each one it names is bound to their authoritative identity, so no
+      // participant has to be re-identified from wording afterwards.
+      const castCandidates = [
+        { type: 'character', id: character.id, name: character.name },
+        ...allCharacters
+          .filter(c => c && c.id !== character.id && charLocId &&
+            c.resolved_current_location_id === charLocId &&
+            c.status !== 'deleted' && c.status !== 'merged' &&
+            c.resolved_presence_status !== 'deceased' &&
+            (c.display_name || c.name))
+          .map(c => ({ type: 'character', id: c.id, name: c.display_name || c.name })),
+        ...(worldName && (userSettings?.user_presence_status === 'present') &&
+            userSettings?.user_current_location_id &&
+            userSettings.user_current_location_id === charLocId
+          ? [{ type: 'user', id: currentUser?.id || null, name: worldName }]
+          : []),
+      ];
+      const promptLower = scenePrompt.toLowerCase();
+      const participants = castCandidates.filter(
+        p => (p.type === 'character' && p.id === character.id) ||
+             (p.name && promptLower.includes(p.name.toLowerCase()))
+      );
+
+      await createImageMessage(scenePrompt.trim(), 300, { participants });
     } catch (err) {
       console.error("[Instant Image] Failed:", err);
     }

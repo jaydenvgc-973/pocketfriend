@@ -27,8 +27,7 @@
             "args": {
               "characterId": "${ .trigger.entity_id }",
               "trigger": "location_change",
-              "narrative_trigger": "location_change",
-              "forceGenerate": true
+              "narrative_trigger": "location_change"
             }
           },
           "then": "end",

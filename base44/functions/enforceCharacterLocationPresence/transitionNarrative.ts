@@ -90,6 +90,30 @@ export async function emitObligatedTransitionNarrative(base44, character, commit
     } catch (_) { return false; }
   }
 
+  // ONE TRANSITION, ONE NOTIFICATION.
+  // Two pathways can reach this commit point for the SAME real transition: the boundary
+  // enforcement, and the entity-triggered re-arm that enforcement itself causes. The
+  // notification describes the committed state, so a notification already standing for
+  // that same committed state is the same event — it is not written again. A genuinely
+  // later return home is a different transition and still speaks. This guards the WRITE,
+  // so no second notification is ever generated, rather than hiding a duplicate later.
+  try {
+    const recentNarratives = await base44.asServiceRole.entities.Message.filter(
+      { conversation_id: convoId, character_id: character.id, is_narrative: true },
+      '-timestamp',
+      1
+    );
+    const lastNarrative = recentNarratives?.[0];
+    if (
+      lastNarrative?.content === narrativeText &&
+      lastNarrative?.timestamp &&
+      Date.now() - new Date(lastNarrative.timestamp).getTime() < 120000
+    ) {
+      console.log(`[transitionNarrative] ⏭️ Same committed transition already notified — no second notification for ${charName}`);
+      return false;
+    }
+  } catch (_) { /* the notification is never blocked by the guard itself */ }
+
   // Save the narrative as a system message. It is routine narration, not an incoming
   // communication awaiting a reply, so it is stamped as such and never raises a badge.
   await base44.asServiceRole.entities.Message.create({

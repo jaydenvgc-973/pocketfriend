@@ -267,6 +267,56 @@ Deno.serve(async (req) => {
 
     // ── ROTATION ON ──────────────────────────────────────────────────────────
     if (rotationEnabled) {
+      // ── ROTATION GROUP — THE SAME OUTFIT THE APP SHOWS AS "CURRENTLY WEARING" ──
+      // The user closet resolves ONE outfit per rotation GROUP for today, exactly as the
+      // character closet does. Selecting inside a single category here chose a different
+      // outfit than the one displayed — a picture wearing another day's clothes.
+      const ROTATION_GROUPS: Record<string, string[]> = {
+        'Home': ['lounge', 'sleepwear', 'bath'],
+        'Daily Wear': ['daily_casual', 'outdoor', 'school'],
+        'Gym / Workout': ['gym'],
+        'Swimming': ['swimwear'],
+        'Special Occasion': ['nightlife', 'date_night', 'special'],
+        'Employment': ['work'],
+        'Formal': ['formal', 'church'],
+      };
+      const _catOrder = ['lounge', 'sleepwear', 'bath', 'daily_casual', 'outdoor', 'school', 'gym', 'swimwear', 'nightlife', 'date_night', 'special', 'work', 'formal', 'church'];
+      const _groupName = Object.keys(ROTATION_GROUPS).find(g => ROTATION_GROUPS[g].includes(targetCategory)) || null;
+      if (_groupName) {
+        const _groupCats = ROTATION_GROUPS[_groupName];
+        const _groupPool = outfits.filter((o: any) => _groupCats.includes(o.category));
+        const _ov = settings.user_today_category_outfit_overrides;
+        if (_ov?.date && _ov?.overrides && _ov.date === todayStr) {
+          for (const cat of _groupCats) {
+            const overrideId = _ov.overrides[cat];
+            if (!overrideId) continue;
+            const outfit = _groupPool.find((o: any) => o.outfit_id === overrideId);
+            const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
+            if (t) return Response.json({ text: withAlwaysWear(t, wearContext), source: 'today_category_override', category: cat });
+          }
+        }
+        const _numbered = _groupPool
+          .filter((o: any) => o.rotation_number != null && o.rotation_number !== "")
+          .sort((a: any, b: any) => (_catOrder.indexOf(a.category) - _catOrder.indexOf(b.category)) || (Number(a.rotation_number) - Number(b.rotation_number)));
+        if (_numbered.length > 0) {
+          const _seen = new Set<string>();
+          let _dup = false;
+          for (const o of _numbered) {
+            const k = `${o.category}#${Number(o.rotation_number)}`;
+            if (_seen.has(k)) { _dup = true; break; }
+            _seen.add(k);
+          }
+          if (!_dup) {
+            const picked = _numbered[stableIndex % _numbered.length];
+            const t = buildOutfitText(picked) || picked.label?.trim() || null;
+            if (t) {
+              console.log(`[resolveUserOutfitContext] ✅ ROTATION_GROUP "${_groupName}" idx=${stableIndex % _numbered.length}/${_numbered.length} cat="${picked.category}" → "${t.substring(0, 80)}"`);
+              return Response.json({ text: withAlwaysWear(t, wearContext), source: 'rotation_group_today', category: picked.category });
+            }
+          }
+        }
+      }
+
       // P1: today_category_outfit_overrides (date-scoped, ET-authoritative)
       const overrideState = settings.user_today_category_outfit_overrides;
       if (overrideState?.date && overrideState?.overrides && overrideState.date === todayStr) {
