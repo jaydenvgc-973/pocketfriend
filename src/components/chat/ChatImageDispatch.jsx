@@ -64,6 +64,7 @@ export async function dispatchImageGeneration({
   locationMap = {},
   additionalCharacterIds = [], // Co-subject character IDs resolved from prompt
   userIsVisualSubject = false, // true when user's world name detected in prompt — triggers user identity resolution even when subjectType isn't 'user'/'joint'
+  instantMoment = false, // true only for Instant Image — the character's current moment
 }) {
   try {
     // CRITICAL: Resolve housing FIRST — route flag downstream
@@ -124,6 +125,7 @@ export async function dispatchImageGeneration({
     // destination, so the live answer travels with the request instead of letting the
     // image fall back to the saved residence. Only for the sender as subject.
     let authoritativeState;
+    let _resolvedLocations = [];
     if (senderIsSubject) {
       const locations = await getLocations(async () => {
         const r = await base44.functions.invoke('fetchAllLocationsForUser', {});
@@ -132,6 +134,7 @@ export async function dispatchImageGeneration({
       const locMap = (locations || []).length
         ? Object.fromEntries(locations.map(l => [l.id, l]))
         : (locationMap || {});
+      _resolvedLocations = locations || [];
       const scene = buildCharacterInScene(character, locMap) || {};
       authoritativeState = {
         location_id: scene.resolved_current_location_id ?? null,
@@ -142,8 +145,39 @@ export async function dispatchImageGeneration({
       };
     }
 
+    // ── THE MOMENT'S OWN PLACE AND ROOM ────────────────────────────────────────
+    // Where this moment is happening is already resolved above, and the current
+    // narrative names the room inside it. Both are sent with the request, so the
+    // generator uses the established reference images for that exact place and zone
+    // instead of matching words in the prompt or defaulting to whichever zone happens
+    // to be listed first in the building.
+    const _instantLocationId = instantMoment ? (authoritativeState?.location_id || null) : null;
+    const _instantLocRecord = _instantLocationId
+      ? (_resolvedLocations || []).find(l => l.id === _instantLocationId) || null
+      : null;
+    const _instantPromptLower = (imageGenPrompt || '').toLowerCase();
+    const _instantZoneName = (() => {
+      const zones = (_instantLocRecord?.zones || [])
+        .filter(z => z?.zone_name && (z.image_urls || []).length > 0)
+        .sort((a, b) => b.zone_name.length - a.zone_name.length);
+      const named = zones.find(z => {
+        const zn = z.zone_name.toLowerCase().trim();
+        if (!zn) return false;
+        const escaped = zn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(_instantPromptLower);
+      });
+      return named?.zone_name || null;
+    })();
+    if (_instantLocationId) {
+      console.log(`[ChatImageDispatch] Moment place="${_instantLocRecord?.name || _instantLocationId}" zone="${_instantZoneName || 'unmatched — generator resolves'}"`);
+    }
+
     const res = await base44.functions.invoke('generateImageAsync', {
       authoritativeState,
+      // The resolved presence IS this moment's location, and the narrative's own room is
+      // its preferred zone. Neither is a guess, so neither is left to be re-derived.
+      manualLocationId: _instantLocationId || undefined,
+      manualZoneName: _instantZoneName || undefined,
       messageId: targetMsgId,
       prompt: _promptWithState,
       characterReferenceImages: publicCharRefs,

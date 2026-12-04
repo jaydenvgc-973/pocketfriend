@@ -307,7 +307,11 @@ Return ONLY the concise image prompt.
         ? `${nameReferenceKey}${descriptivePrompt}`
         : descriptivePrompt;
 
-      await createImageMessage(boundPrompt, 300, { participants });
+      // instantMoment marks this as the character's CURRENT moment, so the resolved
+      // presence and the narrative's own room are the request's location authority.
+      // A character sending a photo of some other place is not marked and keeps using
+      // the place its prompt describes.
+      await createImageMessage(boundPrompt, 300, { participants, instantMoment: true });
     } catch (err) {
       console.error("[Instant Image] Failed:", err);
     }

@@ -698,6 +698,10 @@ export default function Chat({ chatTypeOverride } = {}) {
         queryClient,
         additionalCharacterIds: resolvedAdditionalCharacterIds,
         userIsVisualSubject: userIsVisualSubjectDetected,
+        // Instant Image depicts the character's current moment, so its resolved presence
+        // and the narrative's room travel with the request. Any other image request is
+        // not marked and keeps using the place its own prompt describes.
+        instantMoment: context.instantMoment === true,
       }), delayMs);
       return imgMsg;
     };
