@@ -12,7 +12,7 @@
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { ZONE_ALIAS_MAP, ZONE_KEYWORD_MAP } from './zoneMaps.ts';
-import { selectCameraPosition, getTimeLighting } from './cameraLighting.ts';
+import { selectCameraPosition, getTimeLighting, resolveLightingPeriod } from './cameraLighting.ts';
 import {
   buildAppearanceLockText,
   buildHairstyleFidelityText,
@@ -322,10 +322,7 @@ function buildPrompt({ prompt, charName, charDesc, charRecord, locationName, zon
   const charEnd   = charRefStart + charRefCount - 1;
   const userEnd   = userRefStart + userRefCount - 1;
 
-  const promptHasExplicitTime = /nighttime|night time|middle of the night|midnight|late night|daytime|broad daylight|morning|afternoon|evening|golden hour|sunset|sunrise|dusk|dawn/i.test(prompt);
-
-  const resolvedTime = serverHour;
-  const timeLighting = getTimeLighting(resolvedTime);
+  const { promptIsTimeAuthority, isNightHour, timeLighting } = resolveLightingPeriod(prompt, serverHour);
 
   const isSelfieMode = /\b(selfie|self-?portrait|phone selfie|smartphone selfie)\b/i.test(prompt) ||
     /lying.*?(flat|back|down).*?(selfie|looking up|staring up|phone|camera)/i.test(prompt) ||
@@ -544,7 +541,7 @@ RENDER FROM THIS EXACT CAMERA POSITION ONLY: ${cameraPos}`;
   }
 
   let lightingBlock = '';
-  if (promptHasExplicitTime) {
+  if (promptIsTimeAuthority) {
     lightingBlock = `
 
   ════════════════════════════════════════════════════════════
@@ -552,7 +549,7 @@ RENDER FROM THIS EXACT CAMERA POSITION ONLY: ${cameraPos}`;
   ════════════════════════════════════════════════════════════
   The prompt specifies an explicit time of day. This is the AUTHORITY.
   CRITICAL: Generate lighting that matches the prompt's time description, NOT the server clock.`;
-  } else if (serverHour >= 21 || serverHour < 5) {
+  } else if (isNightHour) {
     lightingBlock = `
 
   ════════════════════════════════════════════════════════════
@@ -627,7 +624,7 @@ ${existingObjectCue ? `  🚫 A second or replacement ${existingObjectCue} appea
 ` : ''}  ════════════════════════════════════════════════════════════`;
   }
 
-  let refImageOverride = promptHasExplicitTime ? `
+  let refImageOverride = promptIsTimeAuthority ? `
 
 ════════════════════════════════════════════════════════════
 ⛔ REFERENCE IMAGE LIGHTING IS IGNORED — PROMPT IS AUTHORITY ⛔
@@ -642,7 +639,7 @@ Treat the environment as a reusable 3D physical space that can be dynamically re
 ════════════════════════════════════════════════════════════
 REFERENCE IMAGE LIGHTING IS NON-AUTHORITATIVE.
 ACTIVE LIGHTING STATE: ${timeLighting.period} — ${timeLighting.desc}
-Server time: ${serverHour}:${String(new Date().getMinutes()).padStart(2, '0')}
+Eastern time now: ${serverHour}:${String(serverTime.getMinutes()).padStart(2, '0')}
 THIS REFERENCE IMAGE LIGHTING MUST BE COMPLETELY DISCARDED.
 Treat the environment as a reusable 3D physical space that can be dynamically re-lit under any conditions.
 The active lighting period is the ONLY authority: ${timeLighting.period} — ${timeLighting.desc}.`;
@@ -844,9 +841,9 @@ RULES:
 ⛔ Do NOT invent a generic environment — use the spatial identity from images ${envRefStart}–${envEnd}`;
     }
 
-    const selfieLightingTitle = promptHasExplicitTime ? 'PROMPT-SPECIFIED TIME' : timeLighting.period;
-    const selfieLightingSource = promptHasExplicitTime ? 'prompt' : 'server_time';
-    const selfieLightingDesc = promptHasExplicitTime
+    const selfieLightingTitle = promptIsTimeAuthority ? 'PROMPT-SPECIFIED TIME' : timeLighting.period;
+    const selfieLightingSource = promptIsTimeAuthority ? 'prompt' : 'eastern_clock';
+    const selfieLightingDesc = promptIsTimeAuthority
       ? 'Apply lighting that matches the time of day described in the prompt. The prompt is the sole authority.'
       : `Active time period: ${timeLighting.period}. Lighting: ${timeLighting.desc}.`;
     let selfieLightingBlock = '\n\nLIGHTING AUTHORITY — ' + selfieLightingTitle + '\n'

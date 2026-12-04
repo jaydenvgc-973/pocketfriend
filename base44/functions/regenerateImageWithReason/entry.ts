@@ -2100,7 +2100,35 @@ Deno.serve(async (req) => {
 
     let genRes = null;
     let acceptedCameraVars = null;
-    let attemptPrompt = finalPrompt;
+    // ── LIGHTING PERIOD AUTHORITY ─────────────────────────────────────────────
+    // The Eastern clock decides the lighting of the regenerated frame. A vague scene word
+    // ("evening", "late night") is never permission to light a night room with daylight, and
+    // the reference photographs are never a lighting authority: a living room photographed in
+    // daylight still renders dark at 11:56 PM. Only an explicit DAYLIGHT period in the prompt
+    // overrides the clock.
+    const _etHour = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })).getHours();
+    const _promptDaylight = /\b(daytime|broad daylight|daylight|midday|morning|afternoon|sunrise|golden hour|sunset|dusk|dawn)\b/i.test(finalPrompt);
+    const _lightingAuthority = ((_etHour >= 21 || _etHour < 5) && !_promptDaylight)
+      ? `
+
+════════════════════════════════════════════════════════════
+⛔ ABSOLUTE NIGHT MODE — ${_etHour}:00 EASTERN ⛔
+════════════════════════════════════════════════════════════
+IT IS NIGHT. THERE IS NO SUN. THERE IS NO DAYLIGHT.
+⛔ NO SUNLIGHT — NO BRIGHT WINDOWS — NO DAYLIGHT TONES — NO BLUE SKY
+✅ Every window is dark, or shows only night beyond it. Interiors are lit ONLY by lamps,
+   ceiling fixtures or screens, with warm or cool artificial pools of light and real shadows.
+⛔ The reference photographs were taken at some other time of day. Their lighting is NOT the
+   authority — the physical space is. Re-light that same room for night.`
+      : `
+
+════════════════════════════════════════════════════════════
+MANDATORY LIGHTING — ${_etHour}:00 EASTERN
+════════════════════════════════════════════════════════════
+Lighting must match this hour: ${_etHour >= 5 && _etHour < 9 ? 'soft golden sunrise light, long soft shadows' : _etHour >= 9 && _etHour < 15 ? 'bright natural daylight, neutral tones' : _etHour >= 15 && _etHour < 18 ? 'warm golden afternoon light' : _etHour >= 18 && _etHour < 21 ? 'deep golden-orange evening glow, dimming warm light' : 'night interior, artificial light only'}.
+⛔ Do NOT copy lighting from reference images — the reference defines the space only.`;
+
+    let attemptPrompt = finalPrompt + _lightingAuthority;
     const MAX_ATTEMPTS = 3;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {

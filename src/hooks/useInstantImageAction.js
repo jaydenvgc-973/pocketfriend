@@ -58,7 +58,9 @@ export function useInstantImageAction({
         .slice(0, 6)
         .map(msg => msg.content.trim());
 
-      const recentDialogue = allMessages
+      // Recent dialogue, unfiltered for now: a line that asserts a place other than the
+      // character's current presence is removed below, once presence is resolved.
+      const recentDialogueLines = allMessages
         .filter(
           msg =>
             !msg?.is_narrative &&
@@ -66,15 +68,13 @@ export function useInstantImageAction({
             msg.content.trim()
         )
         .slice(-4)
-        .map(msg => {
-          const speaker =
+        .map(msg => ({
+          speaker:
             msg.sender_type === "user"
               ? "User"
-              : (msg.character_name || character.name);
-
-          return `${speaker}: ${msg.content}`;
-        })
-        .join("\n");
+              : (msg.character_name || character.name),
+          content: msg.content.trim(),
+        }));
 
       const genderValue =
         typeof character.gender === "string"
@@ -88,7 +88,20 @@ export function useInstantImageAction({
            Use ${character.name} or gender-neutral language/them if necessary.`;
 
       // ── AUTHORITATIVE SCENE SNAPSHOT (same pathway every surface uses) ─────
-      const characterInScene = buildCharacterInScene(character);
+      // The stored resolved_* fields can lag, and a record can even disagree with itself
+      // (presence "home" while the stored location still names the workplace). The live
+      // resolver needs the real location records to answer, so the same fetch the image
+      // dispatch itself performs is loaded here and passed in — the description and the
+      // image then resolve to one identical place instead of two.
+      const _locations = await base44.functions
+        .invoke('fetchAllLocationsForUser', {})
+        .then(r => r?.data?.locations || r?.locations || [])
+        .catch(() => []);
+      const _locMap = _locations.length
+        ? Object.fromEntries(_locations.map(l => [l.id, l]))
+        : {};
+
+      const characterInScene = buildCharacterInScene(character, _locMap);
       const worldName =
         userSettings?.fictional_world_name ||
         currentUser?.full_name ||
@@ -111,6 +124,26 @@ export function useInstantImageAction({
       });
       const narratives = presenceAuthority.applicableNarratives(candidateNarratives);
       const latestNarrative = narratives[0] || null;
+
+      // The character's own stored descriptive fields are context for this moment only when
+      // they describe the place the character is actually at. An activity, situation note or
+      // micro-narration left over from the workplace describes a moment that has passed, so
+      // it is removed here exactly like a conflicting narrative — it is not passed on for the
+      // description to weigh. Same for a recent line of dialogue that names another place.
+      const activityHere = presenceAuthority.assertsConflictingPlace(characterInScene.current_activity)
+        ? null
+        : characterInScene.current_activity;
+      const situationHere = presenceAuthority.assertsConflictingPlace(character.current_situation)
+        ? null
+        : character.current_situation;
+      const microNarrationHere = presenceAuthority.assertsConflictingPlace(character.daily_micro_narration)
+        ? null
+        : character.daily_micro_narration;
+
+      const recentDialogue = recentDialogueLines
+        .filter(line => !presenceAuthority.assertsConflictingPlace(line.content))
+        .map(line => `${line.speaker}: ${line.content}`)
+        .join("\n");
 
       // ── KNOWN CROSS-ACCOUNT CHARACTERS (existing contact graph) ────────────
       // Registered so identity binding resolves them, and included below only
@@ -155,14 +188,14 @@ export function useInstantImageAction({
         (userSettings?.user_current_location_name || coPresence?.userLocationName)
           ? `USER'S CURRENT LOCATION: ${userSettings?.user_current_location_name || coPresence?.userLocationName}`
           : null,
-        characterInScene.current_activity
-          ? `CURRENT ACTIVITY: ${characterInScene.current_activity}`
+        activityHere
+          ? `CURRENT ACTIVITY: ${activityHere}`
           : null,
-        character.current_situation
-          ? `CURRENT SITUATION: ${character.current_situation}`
+        situationHere
+          ? `CURRENT SITUATION: ${situationHere}`
           : null,
-        character.daily_micro_narration
-          ? `CURRENT MICRO NARRATION: ${character.daily_micro_narration}`
+        microNarrationHere
+          ? `CURRENT MICRO NARRATION: ${microNarrationHere}`
           : null,
         `AUTHORITATIVE LOCATION — the only place this image can take place: ${presenceAuthority.locationName || "unknown"}`,
         `AUTHORITATIVE PRESENCE: ${presenceAuthority.presenceStatus || "unknown"}`,
@@ -219,6 +252,11 @@ There is no applicable narrative in many moments. That is normal and is never pe
 to invent a scenario or reach back for an old one: use the authoritative location, the
 current activity and the character's current state, and depict one concrete ordinary
 thing they are doing there right now.
+
+The character's job, employer and workplace are NOT part of this image unless the
+authoritative presence above says they are at work. Never include a yard, workshop,
+office, site, job tools, work clothing or work tasks that belong to another place —
+even when the character's occupation, an earlier message or a chat entry names it.
 
 The current character is the default primary image subject.
 

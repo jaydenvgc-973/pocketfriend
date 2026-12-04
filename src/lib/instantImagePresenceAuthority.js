@@ -5,11 +5,11 @@
  * authority for WHERE that moment is. A narrative can add context to that moment — what
  * they are doing, which room, who is with them — but it can never move it.
  *
- * A narrative that asserts a different place than the character's presence is not "older
- * context": it describes a moment that has already passed, so it is excluded from the
- * request entirely (not ranked lower, not weighted down). That decision is made from the
- * PLACE the narrative asserts — never from how much time has passed, and never by
- * generating or requiring a new narrative first.
+ * Anything that asserts a different place than the character's presence — a narrative, the
+ * character's stored activity, their situation note, a recent line of dialogue — describes
+ * a moment that has already passed, so it is excluded from the request entirely (not ranked
+ * lower, not weighted down). That decision is made from the PLACE the text asserts — never
+ * from how much time has passed, and never by generating or requiring a new narrative first.
  */
 
 const norm = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
@@ -37,14 +37,21 @@ export function buildInstantImagePresenceAuthority({ character, presenceStatus =
   // who IS at work keeps work narratives, and one who is home does not.
   const conflictTerms = [];
 
+  // The workplace and school NAMES are listed even when the record carries no id for them:
+  // a legacy or service record can name its employer without linking the location, and a
+  // line that names the yard, the office or the campus moves the scene just the same.
   const workId = character?.occupation_location_id || character?.current_work_location_id || null;
+  const workName = norm(character?.occupation_location_name);
   if (status !== 'at_work') {
+    if (workName && workName !== norm(locationName)) conflictTerms.push(workName);
     if (workId && workId !== locationId) conflictTerms.push(norm(character?.occupation_location_name));
     conflictTerms.push('at work', 'at the office', 'at the workplace', 'at their desk', 'on the clock');
   }
 
   const schoolId = character?.education_location_id || character?.current_school_location_id || null;
+  const schoolName = norm(character?.education_location_name);
   if (status !== 'at_school') {
+    if (schoolName && schoolName !== norm(locationName)) conflictTerms.push(schoolName);
     if (schoolId && schoolId !== locationId) conflictTerms.push(norm(character?.education_location_name));
     conflictTerms.push('at school', 'in class', 'in the classroom', 'on campus', 'in a lecture');
   }
@@ -55,11 +62,19 @@ export function buildInstantImagePresenceAuthority({ character, presenceStatus =
 
   const terms = conflictTerms.filter(term => term && term.length >= 3);
 
+  /** True when this text places the character somewhere other than their presence. */
+  function assertsConflictingPlace(text) {
+    const lowered = norm(text);
+    if (!lowered) return false;
+    return terms.some(term => mentions(lowered, term));
+  }
+
   return {
     locationId,
     locationName,
     presenceStatus: status,
     conflictTerms: terms,
+    assertsConflictingPlace,
     /**
      * The narratives that belong to the current moment, newest first. A narrative that
      * asserts a place the character is not at is dropped. An empty result is a valid
@@ -69,9 +84,8 @@ export function buildInstantImagePresenceAuthority({ character, presenceStatus =
       const kept = [];
       let excludedCount = 0;
       for (const text of list || []) {
-        const lowered = norm(text);
-        if (!lowered) continue;
-        if (terms.some(term => mentions(lowered, term))) {
+        if (!norm(text)) continue;
+        if (assertsConflictingPlace(text)) {
           excludedCount += 1;
           continue;
         }

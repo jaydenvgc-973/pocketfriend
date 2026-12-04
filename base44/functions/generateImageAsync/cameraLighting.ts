@@ -53,6 +53,26 @@ export function selectCameraPosition(zoneName, seed = '', prompt = '') {
    return positions[idx];
  }
 
+/**
+ * resolveLightingPeriod — the lighting period authority for one generation.
+ *
+ * The Eastern clock (serverHour is already America/New_York) decides the period. A vague
+ * time word in the prompt ("evening", "late night", "night") is NOT permission to light a
+ * night scene with daylight: at 11:56 PM Eastern the room is dark no matter how the scene
+ * text was worded. Only a prompt that explicitly names a DIFFERENT, daylight period
+ * overrides the clock. Reference images are never a lighting authority.
+ */
+export function resolveLightingPeriod(prompt = '', serverHour = 0) {
+  const promptDeclaresDaylight = /\b(daytime|broad daylight|daylight|midday|morning|afternoon|sunrise|golden hour|sunset|dusk|dawn)\b/i.test(prompt);
+  const promptHasExplicitTime = promptDeclaresDaylight || /\b(nighttime|night time|middle of the night|midnight|late night|evening)\b/i.test(prompt);
+  const isNightHour = serverHour >= 21 || serverHour < 5;
+  return {
+    promptIsTimeAuthority: promptHasExplicitTime && !(isNightHour && !promptDeclaresDaylight),
+    isNightHour,
+    timeLighting: getTimeLighting(serverHour),
+  };
+}
+
 export function getTimeLighting(hour = new Date().getHours()) {
   if (hour >= 5 && hour < 9) return { period: 'EARLY MORNING', desc: 'soft golden sunrise, warm golden hour light, long soft shadows' };
   if (hour >= 9 && hour < 12) return { period: 'MORNING', desc: 'bright natural daylight, neutral tones, moderate shadows' };
