@@ -102,6 +102,25 @@ export function useInstantImageAction({
         : {};
 
       const characterInScene = buildCharacterInScene(character, _locMap);
+
+      // ── THE ACTUAL SPACE INSIDE THAT PLACE ─────────────────────────────────
+      // A property keeps its own name, but the person lives in ONE residence inside it:
+      // 7868 Bahía Pl rather than "Meridian City", Apartment A3 rather than "Gateway House".
+      // That residence is already on the record, so the moment is described from it instead
+      // of from the whole city or building.
+      const _sceneLocRecord = characterInScene.resolved_current_location_id
+        ? _locMap[characterInScene.resolved_current_location_id] || null
+        : null;
+      const _residence = _sceneLocRecord
+        ? (Array.isArray(_sceneLocRecord.residential_units)
+            ? _sceneLocRecord.residential_units.find(u => (u.occupant_character_ids || []).includes(character.id))
+            : null) ||
+          (Array.isArray(_sceneLocRecord.environments)
+            ? _sceneLocRecord.environments.find(e => e?.type === 'residential' && (e.occupant_character_ids || []).includes(character.id))
+            : null)
+        : null;
+      const residenceName = _residence?.unit_name || _residence?.name || null;
+
       const worldName =
         userSettings?.fictional_world_name ||
         currentUser?.full_name ||
@@ -206,6 +225,9 @@ export function useInstantImageAction({
         `CURRENT CHARACTER / PRIMARY SUBJECT: ${character.name}`,
         characterInScene.resolved_current_location_name
           ? `CURRENT LOCATION: ${characterInScene.resolved_current_location_name}`
+          : null,
+        residenceName
+          ? `THE EXACT SPACE THEY ARE IN: ${residenceName} — this is the residence inside that place. Depict them inside it, in the room that fits what they are doing.`
           : null,
         (userSettings?.user_current_location_name || coPresence?.userLocationName)
           ? `USER'S CURRENT LOCATION: ${userSettings?.user_current_location_name || coPresence?.userLocationName}`

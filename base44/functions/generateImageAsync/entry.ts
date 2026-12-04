@@ -13,6 +13,8 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { ZONE_ALIAS_MAP, ZONE_KEYWORD_MAP } from './zoneMaps.ts';
 import { selectCameraPosition, getTimeLighting, resolveLightingPeriod } from './cameraLighting.ts';
+import { resolveResidentialSpaceRefs } from './residentialSpace.ts';
+import { buildParticipantNameReferenceKeyBlock } from './participantNameKey.ts';
 import {
   buildAppearanceLockText,
   buildHairstyleFidelityText,
@@ -23,40 +25,8 @@ import {
   buildSharedAppearanceBlock,
 } from './identityDirectives.ts';
 
-// PARTICIPANT NAME REFERENCE KEY — inlined (Deno sandbox; duplicated in regenerateImageWithReason).
-// user_id = user.id (platform entity ID, not email). Users included only via runtime visual-subject evidence.
-function buildParticipantNameReferenceKeyBlock(participants) {
-  if (!participants || participants.length === 0) return '';
-  const lines = [];
-  lines.push(`[NAME REFERENCE KEY — SELECTED PARTICIPANTS]`);
-  lines.push(`Every name in the scene prompt maps to exactly one visual identity bundle below.`);
-  lines.push(`Do NOT infer any appearance, gender, outfit, or body from a name alone.`);
-  lines.push(`Do NOT assign any subject's attributes to a different subject.`);
-  lines.push(`The unique ID below — never the name — determines whose face, appearance, clothing and accessories belong to this participant.`);
-  lines.push(``);
-  // A prompt name must identify exactly ONE person. When two participants share the same
-  // first name, that single word would map to two identities — and the picture would then be
-  // free to give either one's face or clothing to the other. Those people are named in full.
-  const _firstCounts = new Map();
-  for (const p of participants) {
-    const first = (p.display_name || '').split(/\s+/)[0];
-    _firstCounts.set(first, (_firstCounts.get(first) || 0) + 1);
-  }
-  for (const p of participants) {
-    const displayName = p.display_name || 'Unknown';
-    const first = displayName.split(/\s+/)[0];
-    const promptName = (_firstCounts.get(first) || 0) > 1 ? displayName : (p.matched_prompt_name || first);
-    if (p.participant_type === 'user') {
-      const userIdValue = p.user_id || 'authenticated_user';
-      lines.push(`"${promptName}" = ${displayName} (User ID: ${userIdValue}) — use their visual identity references`);
-    } else {
-      const charIdValue = p.character_id || 'character';
-      lines.push(`"${promptName}" = ${displayName} (Character ID: ${charIdValue}) — use their visual identity references`);
-    }
-  }
-  lines.push(`[END NAME REFERENCE KEY]`);
-  return `\n════════════════════════════════════════════════════════════\n${lines.join('\n')}\n════════════════════════════════════════════════════════════\n`;
-}
+// PARTICIPANT NAME REFERENCE KEY — see ./participantNameKey.ts
+
 
 // ── URL UTILITIES ─────────────────────────────────────────────────────────────
 
@@ -1461,6 +1431,8 @@ Deno.serve(async (req) => {
 
     let envRefs = [];
     let resolvedLocationName=null,resolvedZoneName=null,resolvedLocCategory=null,resolvedLocationId=null;
+    // The residence inside the property this person actually occupies (7868 Bahía Pl, A3).
+    let resolvedSpaceName = null;
     // Hoisted so the single-subject buildPrompt call can reference it when no location resolved.
     let resolvedExistingObjectCue = null;
 
@@ -1630,10 +1602,12 @@ Deno.serve(async (req) => {
           // Zone priority: UI-selected zone > stored generation_context zone > named-zone auto-resolve
           const preferredZone = manualZoneName || message?.generation_context?.zone_name || null;
           // resolvedExistingObjectCue stays null — object cue removed, see ACTIVITY_OBJECT_MAP removal comment
-          const { images, zoneName } = resolveZoneFromLocation(locRecord, promptLower, preferredZone);
+          const _spaceRefs = resolveResidentialSpaceRefs(locRecord, charRecord?.id, promptLower, preferredZone);
+          if (_spaceRefs?.spaceLabel) resolvedSpaceName = _spaceRefs.spaceLabel;
+          const { images, zoneName } = _spaceRefs || resolveZoneFromLocation(locRecord, promptLower, preferredZone);
           envRefs = images;
           resolvedZoneName = zoneName;
-          console.log(`[generateImageAsync] ✓ Location "${locRecord.name}" zone="${zoneName || 'none'}" env_refs=${envRefs.length}`);
+          console.log(`[generateImageAsync] ✓ Location "${locRecord.name}"${resolvedSpaceName ? ` residence="${resolvedSpaceName}"` : ''} zone="${zoneName || 'none'}" env_refs=${envRefs.length}`);
         } else {
           console.warn(`[generateImageAsync] ⚠️ Location ${locationId} not found or access denied — no env refs.`);
         }
@@ -2201,7 +2175,8 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
         charName: isThirdPartyPhoto && !characterId ? 'the described person' : (charRecord?.name || characterName || 'the character'),
         charDesc: isThirdPartyPhoto && !characterId ? '' : charDesc,
         charRecord: isThirdPartyPhoto && !characterId ? null : charRecord,
-        locationName: resolvedLocationName,
+        // The residence is named with the property: "Meridian City → 7868 Bahía Pl → Bedroom (Bahia)".
+        locationName: resolvedSpaceName ? `${resolvedLocationName} → ${resolvedSpaceName}` : resolvedLocationName,
         zoneName: resolvedZoneName,
         locCategory: resolvedLocCategory, envRefCount: ENV_SLOTS,
         charRefCount: CHAR_SLOTS,
@@ -2210,7 +2185,7 @@ ONE COHESIVE SCENE. All ${totalSubjects} subjects are naturally integrated — s
         charRefStart,
         userRefStart,
         serverHour: serverTime.getHours(),
-        serverTime: serverTime.toLocaleTimeString('en-US'),
+        serverTime, // the Date itself — buildPrompt reads its minutes for the Eastern clock line
         subjectType,
         characterId: charRecord?.id || characterId,
         // The resolved world name — the same one the name reference key uses — never the raw
