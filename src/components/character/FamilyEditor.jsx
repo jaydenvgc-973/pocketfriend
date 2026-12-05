@@ -4,6 +4,7 @@ import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { resolveCanonicalPerson } from "@/lib/canonicalPersonResolver";
+import { syncReciprocalFamilyEntries } from "@/lib/familyReciprocity";
 import ImageLightbox from "@/components/ui/ImageLightbox";
 
 /**
@@ -235,6 +236,11 @@ async function syncFamilyToRelationships(character, familyMembers, currentUser) 
   const deduplicatedNonFamily = nonFamily.filter(r =>
     !r.related_character_id || !familyCharIds.has(r.related_character_id)
   );
+
+  // Family is never one-sided: the same connection is recorded on the relative's own
+  // profile, named from their side. Existing levels and history there are preserved.
+  await syncReciprocalFamilyEntries({ character, entries: familyEntries });
+
   return [...deduplicatedNonFamily, ...familyEntries];
 }
 

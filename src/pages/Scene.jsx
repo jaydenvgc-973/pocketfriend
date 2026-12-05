@@ -61,6 +61,7 @@ import { useSharedResidenceParticipants } from "@/hooks/useSharedResidencePresen
 import SharedResidenceConversation from "@/components/scene/SharedResidenceConversation";
 import { useSceneImageGenerator } from "@/hooks/useSceneImageGenerator";
 import { useSceneSpaceImage } from "@/hooks/useSceneSpaceImage";
+import { useSceneRelationshipMoment } from "@/hooks/useSceneRelationshipMoment";
 import { loadSceneResponseContext } from "@/lib/sceneResponseContext";
 import { getVenueNpcDefaults } from "@/lib/sceneVenueNPCs";
 import { usePageContext } from "@/hooks/usePageContext";
@@ -251,6 +252,8 @@ export default function Scene() {
   const courtCharacters = useMemo(() => [...characters, ...(npcRegular || []).filter((c) => c?.is_test_character === true && c.character_type === 'npc_regular' && c.life_status !== 'deceased' && !['deceased', 'deleted', 'soft_deleted', 'merged'].includes(c.status))], [characters, npcRegular]);
 
   const location = locationsData.find((l) => l.id === locationId) || directLocation || null;
+  // A moment two people actually shared here is what moves their relationship meters.
+  const noteRelationshipMoment = useSceneRelationshipMoment({ locationName: location?.name });
 
   // Regular NPCs are present in the world like anyone else, so they appear in Who's Here.
   // They are never auto-added to the cast: being here is not being selected. The
@@ -1817,6 +1820,8 @@ export default function Scene() {
       } else {
         setMessages((prev) => [...prev, { id: `obs_act_${Date.now()}`, sender: "activity", content: activity.content, emoji: action.emoji, is_canon_event: behavior === "immediate", timestamp: new Date().toISOString() }]);
       }
+      // What they actually did together is what moves their relationship meters.
+      noteRelationshipMoment({ people: actors, summary: `${names.join(" and ")} ${action.label.toLowerCase()}${location?.name ? ` at ${location.name}` : ""}.` });
     } finally {
       setTimeout(() => setActionCooldown(false), 600);
     }
@@ -2260,9 +2265,8 @@ export default function Scene() {
       <ImageLightbox src={lightboxSrc} alt={location.name} onClose={() => setLightboxSrc(null)} />
 
       {/* Scene media area — extracted component with collapse/expand (no side effects) */}
+      {/* Observing the characters does not move the user: the view follows the zone, but no "you move" moment is written into their scene. */}
       <SceneMediaArea location={location} locationZones={locationZones} activeZone={activeZone} ride={ride} onZoneChange={(zoneName) => {
-        // Observing the characters does not move the user: the view follows the zone,
-        // but no "you move" moment is written into their scene.
         if (!observeMode) return handleZoneChange(zoneName);
         if (zoneName === (activeZone || locationZones[0]?.zone_name)) return;
         setActiveZone(zoneName);
@@ -2274,8 +2278,7 @@ export default function Scene() {
         onWatchStopped={() => { setWatchContext(null); setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `The watch party ended.`, timestamp: new Date().toISOString() }]); }}
       />
 
-      {/* Character presence strip */}
-      <ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} />
+      {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} />
 
       {/* Chat area */}
       <SceneChatFeed messages={messages} observeMode={observeMode} observeCast={observeCast} activeWorkspace={activeWorkspace} location={location} activeZone={activeZone} traveledWithChars={traveledWithChars} isWorkspaceScene={isWorkspaceScene} homeResidentsPresent={homeResidentsPresent} familyMemberNpcsPresent={familyMemberNpcsPresent} homeResidentsAway={homeResidentsAway} familyMemberNpcsAway={familyMemberNpcsAway} workerCharacters={workerCharacters} unifiedPresenceEntities={unifiedPresenceEntities} characterIds={characterIds} isTyping={isTyping} isObservingTurn={isObservingTurn} settings={settings} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={handleTryOn} onPlayWith={handlePlayWith} onTestVehicle={handleTestVehicle} bottomRef={bottomRef} />

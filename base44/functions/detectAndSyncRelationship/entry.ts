@@ -14,6 +14,7 @@
  * - Does NOT use name matching alone — must confirm via canonical Character record
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { seedRelationshipLevels, reciprocalLabel, designationFor, isFamilyRelationship } from './relationshipSeeds.ts';
 
 Deno.serve(async (req) => {
   try {
@@ -317,6 +318,9 @@ Only include entries with confidence >= 0.6. If no confident matches, return emp
       const senderRels = freshSender.fictional_relationships || [];
       const alreadyLinked = senderRels.some(r => r.related_character_id === matchedChar.id);
 
+      // A connection begins where the relationship actually is — never at a flat 50 — so the
+      // meters mean something and grow from what actually happens between these two people.
+      const seeded = seedRelationshipLevels(det.relationship_type || 'acquaintance', depth);
       if (!alreadyLinked) {
         try {
           await base44.entities.Character.update(character_id, {
@@ -332,6 +336,9 @@ Only include entries with confidence >= 0.6. If no confident matches, return emp
                 source: 'chat_continuity',
                 confidence: det.confidence,
                 detected_at: now,
+                last_interaction_at: now,
+                designation: designationFor(seeded.friendship_level),
+                ...seeded,
               },
             ],
           });
@@ -355,13 +362,21 @@ Only include entries with confidence >= 0.6. If no confident matches, return emp
               {
                 person_name: freshSender.name,
                 related_character_id: character_id,
+                // Family is never one-sided: the other person names the connection back
+                // with the word that is true from their own side ("my sister" → "my brother").
                 relationship_type: det.relationship_type || 'acquaintance',
+                label_from_target_perspective: isFamilyRelationship(det.relationship_type)
+                  ? reciprocalLabel(det.relationship_type, freshSender.gender)
+                  : null,
                 emotional_tone: det.emotional_tone || 'neutral',
                 description: `${freshSender.name} — met via chat`,
                 last_interaction_summary: `${freshSender.name} referenced this connection in conversation`,
                 source: 'chat_continuity_bilateral',
                 confidence: det.confidence,
                 detected_at: now,
+                last_interaction_at: now,
+                designation: designationFor(seeded.friendship_level),
+                ...seeded,
               },
             ],
           });

@@ -101,7 +101,7 @@ export const SPORTS_ACTIVITY_DEFS = [
     emoji: '⚾',
     setting: 'both',
     openOutdoor: true,
-    venueKinds: ['baseball_field', 'sports_complex', 'batting_cage', 'stadium', ...SCHOOL_KINDS, ...GYM_KINDS],
+    venueKinds: ['baseball_field', 'batting_cage', ...FIELD_KINDS, ...SCHOOL_KINDS],
     keywords: ['baseball', 'baseball field', 'baseball diamond', 'softball', 'batting cage', 'dugout', 'backstop', 'diamond'],
   },
   {
@@ -110,7 +110,7 @@ export const SPORTS_ACTIVITY_DEFS = [
     emoji: '⚽',
     setting: 'both',
     openOutdoor: true,
-    venueKinds: ['sports_complex', 'stadium', ...SCHOOL_KINDS, ...GYM_KINDS],
+    venueKinds: [...FIELD_KINDS, ...SCHOOL_KINDS, ...GYM_KINDS, ...COMMUNITY_KINDS],
     keywords: ['soccer', 'soccer field', 'soccer pitch', 'pitch', 'goal', 'goals', 'goalposts', 'field', 'sports field', 'athletic field', 'turf'],
   },
   {
@@ -119,7 +119,7 @@ export const SPORTS_ACTIVITY_DEFS = [
     emoji: '🏈',
     setting: 'both',
     openOutdoor: true,
-    venueKinds: ['sports_complex', 'stadium', ...SCHOOL_KINDS, ...GYM_KINDS],
+    venueKinds: [...FIELD_KINDS, ...SCHOOL_KINDS, ...GYM_KINDS, ...COMMUNITY_KINDS],
     keywords: ['football', 'football field', 'gridiron', 'end zone', 'goalposts', 'goal posts', 'field', 'sports field', 'athletic field', 'practice field'],
   },
 ];
