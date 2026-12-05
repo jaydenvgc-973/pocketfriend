@@ -46,6 +46,7 @@ import PregnancyPanel from "@/components/character/PregnancyPanel";
 import CharacterQuirksPanel from "@/components/character/CharacterQuirksPanel";
 import CharacterClosetPanel from "@/components/character/CharacterClosetPanel";
 import AddPeopleInTheirWorldPanel from "@/components/character/AddPeopleInTheirWorldPanel";
+import { relationshipDesignation } from "@/lib/relationshipDesignation";
 import RelationshipTensionCard from "@/components/character/RelationshipTensionCard";
 import CharacterEducationSection from "@/components/character/CharacterEducationSection";
 import CharacterReligionSection from "@/components/character/CharacterReligionSection";
@@ -1185,7 +1186,7 @@ export default function CharacterProfile() {
                         {linkedChar && <CharacterAvatar character={linkedChar} size="md" />}
                         <div>
                           <p className="text-sm font-medium text-foreground">{rel.person_name}</p>
-                          <p className="text-xs text-primary font-medium capitalize">{rel.relationship_type}</p>
+                          <p className="text-xs text-primary font-medium capitalize">{relationshipDesignation(rel)}</p>
                         </div>
                       </div>
                       {rel.description && (
@@ -1276,7 +1277,7 @@ export default function CharacterProfile() {
                               <div>
                                 <p className="text-sm font-semibold text-foreground">{rel.person_name}</p>
                                 <p className="text-xs text-primary font-medium capitalize">
-                                  {rel.relationship_type}
+                                  {relationshipDesignation(rel)}
                                   {isUserParticipant && <span className="ml-1.5 text-pink-400 text-[10px] border border-pink-400/30 rounded px-1 py-0.5">You</span>}
                                 </p>
                               </div>

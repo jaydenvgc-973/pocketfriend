@@ -2194,6 +2194,7 @@ export default function Scene() {
         payerCharacterId,
       }, isProductCardAction ? (action.item_kind || null) : null, isProductCardAction ? (action.merchandise || null) : null, { purchasePreferences: isProductCardAction ? shoppingVisit.preferences : null, shopper: isProductCardAction ? shopper : null, payerType: offerPayerType, payerCharacterId: offerPayerCharacterId, serviceStaff: action.requires_staff ? resolveActivityStaff(location, action, staffOptions) : null });
       setTimeout(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, staffOptions)); }, 1000);
+      noteRelationshipMoment({ people: actingPeople, summary: `${activityNames.join(" and ")} ${action.label.toLowerCase()}${location?.name ? ` at ${location.name}` : ""}.` });
     } finally { setActionCooldown(false); }
   };
 
@@ -2264,8 +2265,7 @@ export default function Scene() {
 
       <ImageLightbox src={lightboxSrc} alt={location.name} onClose={() => setLightboxSrc(null)} />
 
-      {/* Scene media area — extracted component with collapse/expand (no side effects) */}
-      {/* Observing the characters does not move the user: the view follows the zone, but no "you move" moment is written into their scene. */}
+      {/* Scene media area. Observing the characters does not move the user: the view follows the zone, but no "you move" moment is written into their scene. */}
       <SceneMediaArea location={location} locationZones={locationZones} activeZone={activeZone} ride={ride} onZoneChange={(zoneName) => {
         if (!observeMode) return handleZoneChange(zoneName);
         if (zoneName === (activeZone || locationZones[0]?.zone_name)) return;
