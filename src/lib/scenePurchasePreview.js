@@ -58,6 +58,63 @@ function wornFocus(itemLabel, isOutfit) {
  * @param {string}   [args.merchandiseImageUrl] the product card's own image — the exact merchandise
  * @returns {Promise<string>} the generated image URL
  */
+export async function generateVehicleSeatPreview({
+  vehicleLabel,
+  vehicleImageUrl,
+  interiorImageUrl,
+  occupantKind,
+  characterId,
+  occupantName,
+  userEmail,
+}) {
+  const name = occupantName || "the person";
+
+  let refs = [];
+  let appearanceText = null;
+  if (occupantKind === "character" && characterId) {
+    const resolved = await resolveCharacterVisualRefs(base44, characterId);
+    refs = resolved.refs || [];
+    appearanceText = resolved.appearanceText || null;
+  } else if (occupantKind === "user") {
+    const resolved = await resolveUserVisualRefs(base44, userEmail);
+    refs = resolved.refs || [];
+  }
+  const personRefs = refs.slice(0, 2);
+
+  // The vehicle's own references are the authority for the vehicle: the showroom photograph
+  // is this exact car, and the interior photograph (when one exists) is its cabin.
+  const vehicleRefs = [vehicleImageUrl, interiorImageUrl]
+    .filter((u) => typeof u === "string" && u.trim());
+
+  const refRoles = [
+    personRefs.length > 0
+      ? `The ${personRefs.length === 1 ? "first reference image is" : `first ${personRefs.length} reference images are`} ${name} — used only for ${name}'s face, hair, skin tone and build.`
+      : null,
+    vehicleRefs.length > 0
+      ? `The remaining reference ${vehicleRefs.length === 1 ? "image is" : "images are"} the vehicle being purchased — the exact make, model, colour and interior. It must stay that same vehicle, never a different or generic car.`
+      : null,
+  ].filter(Boolean).join(" ");
+
+  const prompt = [
+    `Photorealistic photograph of ${name} seated inside ${vehicleLabel || "the vehicle"}, in the passenger compartment.`,
+    appearanceText ? `Appearance: ${appearanceText}.` : null,
+    `${name} is the exact person in the reference image — same face, hair, skin tone and build, wearing their own current clothing.`,
+    vehicleRefs.length > 0
+      ? `The vehicle is exactly the one in the reference photographs: identical exterior, colour and interior trim, with its own dashboard, seats, steering wheel and door panels.`
+      : `A believable car interior around them, shown from inside the cabin.`,
+    `Physically correct seating: ${name} sits upright on a seat, body inside the cabin, hands and arms in natural driving or resting positions, seen from inside the vehicle or through its window.`,
+    `⛔ ${name} is never wearing the vehicle, never attached to its exterior, never merged with the bodywork, and never outside the car. No malformed interior, no impossible anatomy.`,
+    "Natural daylight, sharp focus, no text, no watermark.",
+  ].filter(Boolean).join(" ");
+
+  const allRefs = [...personRefs, ...vehicleRefs];
+  const result = await base44.integrations.Core.GenerateImage({
+    prompt,
+    ...(allRefs.length > 0 ? { existing_image_urls: allRefs } : {}),
+  });
+  return result.url;
+}
+
 export async function generateWornPreview({
   itemLabel,
   itemKind,

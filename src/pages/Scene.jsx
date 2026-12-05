@@ -76,6 +76,7 @@ import { buildSceneCircumstances } from "@/lib/sceneCircumstances";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
 import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
+import { sceneDirectedPartners } from "@/lib/sceneDirectedPartners";
 import PregnancyNotificationModal from "@/components/scene/PregnancyNotificationModal";
 import RecordPregnancyModal from "@/components/scene/RecordPregnancyModal";
 import { activityBehaviorFor, activityFeedLine } from "@/lib/sceneActivityBehavior";
@@ -1019,8 +1020,7 @@ export default function Scene() {
   // Who can be paired with this action: an adults-only activity offers only established
   // adults, and never the person acting. Nobody outside the scene is ever substituted in.
   const directedPartnersFor = (action, actorId = null) =>
-    (action?.adults_only ? directedPickableTargets.filter((t) => t.is_adult) : directedPickableTargets)
-      .filter((t) => t.id !== actorId);
+    sceneDirectedPartners({ action, actorId, candidates: action?.adults_only ? directedPickableTargets.filter((t) => t.is_adult) : directedPickableTargets, characters, sceneParticipants, observeCast, observeMode, userParticipant, locationMap });
 
   // In a watched scene the person who starts it is chosen too — the observer never is.
   const directedActorsFor = (action) => observeActors

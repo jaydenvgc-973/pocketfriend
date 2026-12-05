@@ -14,7 +14,7 @@ import {
   buildUserPurchaseEntry,
   appendClosetEntry,
 } from "@/lib/scenePurchaseCloset";
-import { generateWornPreview } from "@/lib/scenePurchasePreview";
+import { generateWornPreview, generateVehicleSeatPreview } from "@/lib/scenePurchasePreview";
 
 /**
  * ProductPurchaseModal — the Buy step of the existing Scenes product card.
@@ -179,6 +179,33 @@ export default function ProductPurchaseModal({
     return () => { cancelled = true; };
   }, [chosenRecipientId, item_label, item_kind, paidPurchase, preview_image_url]);
 
+  // A vehicle is never worn: the confirmation shows the recipient SEATED INSIDE the actual
+  // vehicle being purchased, using the vehicle's own references. Clothing keeps the existing
+  // try-on preview, and a pet keeps its own photograph — nothing about either changes here.
+  const [vehiclePreviewUrl, setVehiclePreviewUrl] = useState(null);
+  useEffect(() => {
+    if (!isOpen || !isVehicle || !chosenRecipientId || paidPurchase) { setVehiclePreviewUrl(null); return; }
+    let cancelled = false;
+    setVehiclePreviewUrl(null);
+    setPreviewError(null);
+    setIsGeneratingPreview(true);
+    const d = item_details || {};
+    generateVehicleSeatPreview({
+      vehicleLabel: item_label || [d.manufacturer || d.make, d.model].filter(Boolean).join(" "),
+      vehicleImageUrl: preview_image_url,
+      interiorImageUrl: d.test_image_url,
+      occupantKind: recipientIsUser || !chosenCharacter ? "user" : "character",
+      characterId: chosenCharacter?.id || null,
+      occupantName: recipientIsUser || !chosenCharacter ? (currentUser?.full_name || "the account holder") : chosenCharacter?.name,
+      userEmail: currentUser?.email,
+    })
+      .then((url) => { if (!cancelled) setVehiclePreviewUrl(url); })
+      .catch(() => { if (!cancelled) setPreviewError("The preview of this vehicle could not be generated — the vehicle photo is shown instead."); })
+      .finally(() => { if (!cancelled) setIsGeneratingPreview(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, isVehicle, chosenRecipientId, item_label, paidPurchase, preview_image_url]);
+
   // The image saved to the closet is the one showing the recipient wearing it. A pet or a
   // vehicle is never worn: its picture is the animal or the vehicle itself, taken from the
   // purchase it came from — never a picture of the person buying it.
@@ -186,6 +213,8 @@ export default function ProductPurchaseModal({
   const entryImageUrl = isProperty
     ? (item_details?.image_url || item_details?.pet_image_url || preview_image_url)
     : (wornImageUrl || preview_image_url);
+  // What the confirmation actually shows. Only the vehicle changes: the recipient inside it.
+  const displayImageUrl = isVehicle ? (vehiclePreviewUrl || preview_image_url) : entryImageUrl;
 
   const reset = () => {
     setError(null);
@@ -372,15 +401,17 @@ export default function ProductPurchaseModal({
               {/* Preview — the recipient wearing what is being bought */}
               <div className="bg-secondary/50 rounded-xl p-3 space-y-2">
                 <div className="w-full h-56 rounded-lg bg-primary/10 flex items-center justify-center overflow-hidden relative">
-                  {entryImageUrl
-                    ? <button type="button" onClick={() => setEnlarged(true)} className="w-full h-full" title="Tap to enlarge"><img src={entryImageUrl} alt={item_label || "Purchase"} className="w-full h-full object-cover" /></button>
+                  {displayImageUrl
+                    ? <button type="button" onClick={() => setEnlarged(true)} className="w-full h-full" title="Tap to enlarge"><img src={displayImageUrl} alt={item_label || "Purchase"} className="w-full h-full object-cover" /></button>
                     : <span className="text-4xl">{isPet ? "🐾" : isVehicle ? "🚗" : "🛍️"}</span>
                   }
                   {isGeneratingPreview && (
                     <div className="absolute inset-0 bg-background/75 flex flex-col items-center justify-center gap-2">
                       <Loader2 className="w-5 h-5 animate-spin text-primary" />
                       <span className="text-[10px] text-muted-foreground">
-                        Showing {recipientIsUser || !chosenCharacter ? "you" : chosenCharacter.name} wearing this…
+                        {isVehicle
+                          ? `Showing ${recipientIsUser || !chosenCharacter ? "you" : chosenCharacter.name} inside this vehicle…`
+                          : `Showing ${recipientIsUser || !chosenCharacter ? "you" : chosenCharacter.name} wearing this…`}
                       </span>
                     </div>
                   )}
@@ -540,8 +571,8 @@ export default function ProductPurchaseModal({
           </motion.div>
         </motion.div>
       )}
-      {enlarged && entryImageUrl && (
-        <ImageLightbox src={entryImageUrl} alt={item_label || "Purchase"} onClose={() => setEnlarged(false)} />
+      {enlarged && displayImageUrl && (
+        <ImageLightbox src={displayImageUrl} alt={item_label || "Purchase"} onClose={() => setEnlarged(false)} />
       )}
     </AnimatePresence>
   );

@@ -23,6 +23,7 @@ import { isOnSiteResidenceZone } from './onsiteResidence.js';
 import { MERCHANDISE_FAMILIES, merchandiseFamiliesForVenue } from './venueMerchandise.js';
 import { resolveZoneVenue } from './venueZoneOptions.js';
 import { zoneHasFireBarrel, zoneHasPortableToilet } from './unhousedLivingSpace.js';
+import { resolveSportsActivities } from './sceneSportsActivities.js';
 
 // ── ACTION CLASSIFICATION HELPER ─────────────────────────────────────────────
 // Adds explicit action_class and is_paid to every action definition.
@@ -1110,6 +1111,18 @@ export function generateLocationActions(location, activeZone = null, hour = 12, 
   const alreadyPresent = new Set(actions.map((a) => a.id));
   const sceneAdditions = classifyAll(sceneExtras).filter((a) => !alreadyPresent.has(a.id));
   if (sceneAdditions.length > 0) actions = [...actions, ...sceneAdditions];
+
+  // ── SPORTS & RECREATION ───────────────────────────────────────────────────
+  // The eight authorized activities, offered wherever this place actually provides them —
+  // a home with a pool table, a sports bar, a community center, a gym, a school, a park.
+  // They are added to the venue's own list and never replace any of it. A confinement
+  // facility keeps only its own activities.
+  if (!isConfinementVenue) {
+    const presentIds = new Set(actions.map((a) => a.id));
+    const sports = classifyAll(resolveSportsActivities(location, zoneVenue, activeZone))
+      .filter((a) => !presentIds.has(a.id));
+    if (sports.length > 0) actions = [...actions, ...sports];
+  }
 
   // Caffeine filter: only restrict within 2 hours of character's scheduled sleep.
   // The old arbitrary 1:00 PM Eastern cutoff has been removed — it was incorrect.

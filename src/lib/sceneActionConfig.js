@@ -42,6 +42,20 @@ export const ACTION_IMAGE_PROMPTS = {
   burglarize:      (loc, who) => `${who} at a ${loc} after forcing entry — a window or door standing open, furtive posture, dim light, photorealistic.`,
   business_work:   (loc, who) => who.includes("empty") ? `Empty office workspace in a ${loc}, no people, photorealistic.` : `${who} working at a desk in a ${loc} office, focused, photorealistic. No other people, no coworkers.`,
   workout:         (loc, who) => `${who} working out with gym equipment, athletic energy, photorealistic`,
+  // ── SPORTS & RECREATION ──
+  // Every one of these shows the activity actually being performed — never someone standing
+  // beside the equipment. The room comes from the place itself, so a home's own game room
+  // stays that game room and is never swapped for a commercial facility.
+  // "Play Pool" is BILLIARDS: a pool table, cues and billiard balls. It is never swimming,
+  // never a swimming pool, and nobody is put in swimwear for it.
+  play_pool:       (loc, who) => `${who} playing billiards at a pool table in ${loc} — leaning over the green felt, cue stick lined up on the cue ball, the other billiard balls on the table, mid-shot, wearing exactly the ordinary clothes they are already dressed in (never swimwear), the room's own furnishings and lighting behind them, photorealistic. They are actively playing, not standing beside the table. No other people.`,
+  bowl:            (loc, who) => `${who} bowling in ${loc} — mid-approach on a wooden lane, a bowling ball in hand at the release, pins standing at the far end of the lane, bowling shoes on, the lanes and seating of this bowling alley behind them, photorealistic. They are actively bowling, not standing beside the lane. No other people.`,
+  play_tennis:     (loc, who) => `${who} playing tennis in ${loc} — racket in hand mid-swing, a tennis ball in play, the net and court markings visible on the ground they are actually standing on, athletic stance and movement, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the court. No other people.`,
+  play_table_tennis:(loc, who) => `${who} playing table tennis in ${loc} — a table tennis table with its net between them, a paddle in hand striking the ball, the table set up in its table tennis configuration (a dedicated table tennis table, or a convertible table fitted with its table tennis top and net), photorealistic. They are actively playing, not standing beside the table. No other people.`,
+  play_volleyball: (loc, who) => `${who} playing volleyball in ${loc} — reaching up to strike the ball over the net, dynamic athletic movement, the court or open ground they are actually playing on, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the net. No other people.`,
+  play_baseball:   (loc, who) => `${who} playing baseball in ${loc} — at the plate with a bat ready to swing, or fielding with a glove, a baseball in play, the field's own ground and markings beneath them, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the equipment. No other people.`,
+  play_soccer:     (loc, who) => `${who} playing soccer in ${loc} — running with the ball at their feet or striking it, goalposts visible at the edge of the ground they are actually on, athletic movement, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the ball. No other people.`,
+  play_football:   (loc, who) => `${who} playing football in ${loc} — carrying the ball, throwing or receiving a pass, athletic movement, the field they are actually playing on beneath them, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the ball. No other people.`,
   lift:            (loc, who) => `${who} lifting weights at the gym, athletic, photorealistic`,
   cardio:          (loc, who) => `${who} on a treadmill or doing cardio at a gym, energetic, photorealistic`,
   spot:            (loc, who) => `${who} spotting someone on the bench press at the gym, photorealistic`,
@@ -319,6 +333,50 @@ export const IN_WORLD_ACTIVITY_TEXT = {
   buy: {
     direction: "the person shopping is looking around this store — nothing has been chosen or purchased yet",
     past: "is looking around the store",
+  },
+  // ── SPORTS & RECREATION ──
+  // The strip's titles never become the characters' vocabulary. Each is described as the
+  // thing actually happening, so a scene is told what is going on — and "Play Pool" is
+  // always billiards, never swimming.
+  play_pool: {
+    direction: "the person is playing billiards at a pool table — cue in hand, taking a shot, the balls on the green felt",
+    past: "is shooting pool at the billiard table",
+    pair: "is playing billiards with",
+  },
+  bowl: {
+    direction: "the person is bowling — taking their approach on the lane and rolling a bowling ball at the pins",
+    past: "is bowling",
+    pair: "is bowling with",
+  },
+  play_tennis: {
+    direction: "the person is playing tennis — racket in hand, hitting the ball across the net on the court they are on",
+    past: "is playing tennis",
+    pair: "is playing tennis with",
+  },
+  play_table_tennis: {
+    direction: "the person is playing table tennis — paddle in hand, hitting the ball across the table's net",
+    past: "is playing table tennis",
+    pair: "is playing table tennis with",
+  },
+  play_volleyball: {
+    direction: "the person is playing volleyball — moving to the ball and sending it over the net",
+    past: "is playing volleyball",
+    pair: "is playing volleyball with",
+  },
+  play_baseball: {
+    direction: "the person is playing baseball — batting or fielding, the ball in play on the field",
+    past: "is playing baseball",
+    pair: "is playing baseball with",
+  },
+  play_soccer: {
+    direction: "the person is playing soccer — working the ball with their feet, moving across the ground they are on",
+    past: "is playing soccer",
+    pair: "is playing soccer with",
+  },
+  play_football: {
+    direction: "the person is playing football — carrying, throwing or catching the ball in play",
+    past: "is playing football",
+    pair: "is playing football with",
   },
 };
 
