@@ -2267,7 +2267,7 @@ export default function Scene() {
         if (zoneName === (activeZone || locationZones[0]?.zone_name)) return;
         setActiveZone(zoneName);
         requestSpaceImage();
-      }} sceneImage={sceneImage} isGeneratingImage={isGeneratingImage} onRefresh={refreshImage} onLightbox={setLightboxSrc}
+      }} sceneImage={sceneImage} isGeneratingImage={isGeneratingImage} onRefresh={refreshTopImage} onLightbox={setLightboxSrc}
         watchVideoActive={watchVideoActive} onToggleWatchVideo={() => { setWatchVideoActive(false); setWatchContext(null); }} watchContext={watchContext} displayName={displayName}
         onWatchStarted={(ctx) => { setWatchContext(ctx); const who = observeMode ? (observeCast.map((c) => c.name).join(" and ") || "They") : displayName; setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `${who} started watching${ctx.title ? ` "${ctx.title}"` : " a video"} together${observeMode ? "" : " with everyone"}.`, timestamp: new Date().toISOString() }]); }}
         onWatchAnalysisComplete={({ linkAnalysisContext, linkData, title }) => { setWatchContext((prev) => ({ ...prev, linkAnalysisContext, title: title || prev?.title })); if (linkData?.title && !title) setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `Now playing: ${linkData.title}.`, timestamp: new Date().toISOString() }]); }}
