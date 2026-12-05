@@ -2094,19 +2094,19 @@ export default function Scene() {
     return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition });
   };
 
-  // Refresh during a ride redraws the car's interior from the vehicle's own references and
-  // the camera its occupants call for — never the room it is parked outside of.
-  const refreshTopImage = useRideRefresh({
-    ride, generateSceneImage, refreshImage,
-    sceneBase: { location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap },
-  });
-
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
   const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
     drawImage: (opts) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, ...opts }),
     location, nextSceneParticipants, currentUser, displayName, observeMode, setMessages, handleNextSceneConfirm });
   // The space-picture guard reads this: a ride suspends every room redraw.
   rideActiveRef.current = ride;
+
+  // Refresh during a ride redraws the car's interior from the vehicle's own references and
+  // the camera its occupants call for — never the room it is parked outside of.
+  const refreshTopImage = useRideRefresh({
+    ride, generateSceneImage, refreshImage,
+    sceneBase: { location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap },
+  });
 
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
