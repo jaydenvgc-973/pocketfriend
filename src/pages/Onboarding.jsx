@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DEFAULT_CHARACTER_DATA, buildSystemPrompt } from "@/lib/defaultCharacter";
+import { issueStarterOutfits } from "@/lib/starterOutfits";
 import { Loader2 } from "lucide-react";
 
 const BG_IMAGE = "https://media.base44.com/images/public/69bfd8da2f47364437a2deaa/162a4b6d0_file_00000000e46471fb9edd54ccd1916ae3.png";
@@ -273,6 +274,11 @@ Return JSON matching this schema exactly:
         owner_email: currentUser?.email,
       });
     }
+
+    // The account holder's own two starter outfits and this new character's, issued and
+    // finished from their own avatars as part of onboarding itself.
+    issueStarterOutfits([currentUser?.id, newChar?.id]);
+
     navigate("/home");
   };
 

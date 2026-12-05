@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
 import { generateRandomName } from "@/lib/namePoolUtils";
+import { issueStarterOutfits } from "@/lib/starterOutfits";
 import ReferencePhotoUploader from "@/components/character/ReferencePhotoUploader";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import BottomNav from "@/components/BottomNav";
@@ -539,6 +540,10 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
         const newChar = res.data.character;
         localStorage.removeItem(DRAFT_KEY);
 
+        // Their two starter outfits, issued and finished from their own avatar as part of
+        // creation itself.
+        if (newChar?.id) issueStarterOutfits([newChar.id]);
+
         // Persist memories to Memory entity
         if (generatedMemories?.memories?.length > 0 && newChar?.id) {
           generatedMemories.memories.forEach(mem => {
@@ -821,6 +826,10 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
       if (res?.data?.success) {
         const newChar = res.data.character;
         localStorage.removeItem(DRAFT_KEY);
+
+        // Their two starter outfits, issued and finished from their own avatar as part of
+        // creation itself.
+        if (newChar?.id) issueStarterOutfits([newChar.id]);
 
         // Persist generated memories to the Memory entity for long-term recall
         if (finalMemories && newChar?.id) {

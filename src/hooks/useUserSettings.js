@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { lfcRead, lfcWrite } from "@/lib/localFirstCache.js";
+import { issueStarterOutfits } from "@/lib/starterOutfits";
 
 async function fetchAndConsolidate(userEmail) {
   if (!userEmail) return null;
@@ -93,7 +94,11 @@ export function useUserSettings(ownerEmailOverride = null) {
       if (freshList[0]?.id) {
         return base44.entities.UserSettings.update(freshList[0].id, data);
       }
-      return base44.entities.UserSettings.create(data);
+      const created = await base44.entities.UserSettings.create(data);
+      // A settings record that did not exist yet means this account holder is new: their two
+      // starter outfits belong to that creation, not to a later sweep.
+      issueStarterOutfits([resolvedEmail]);
+      return created;
     },
     onSuccess: (saved) => {
       // Merge the saved response with the current cache before persisting to localStorage.
