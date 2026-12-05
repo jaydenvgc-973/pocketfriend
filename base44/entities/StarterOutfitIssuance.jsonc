@@ -1,0 +1,74 @@
+{
+  "name": "StarterOutfitIssuance",
+  "type": "object",
+  "description": "Records that a wardrobe was given its automatic starter outfits, so the operation can never run twice for the same person. A person who deliberately deletes their starter outfits is never re-issued another pair \u2014 the record of the issuance is the proof that they were already given them.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "data.owner_email": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "owner_kind": {
+      "type": "string",
+      "enum": [
+        "character",
+        "user"
+      ],
+      "description": "Whether the starter outfits were issued to a character's closet or the account holder's closet.",
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "owner_id": {
+      "type": "string",
+      "description": "The Character id or User id that received the starter outfits."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "Account that owns the closet."
+    },
+    "owner_name": {
+      "type": "string",
+      "description": "Display name at the time of issuance."
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the starter outfits were issued. Presence of this record means they are never issued again."
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When both starter outfits were completed with their avatar-derived clothing, itemized pieces and generated images."
+    },
+    "last_error": {
+      "type": "string",
+      "description": "Why the last completion attempt could not finish (for example, no avatar on file)."
+    }
+  },
+  "required": [
+    "owner_kind",
+    "owner_id",
+    "owner_email",
+    "issued_at"
+  ]
+}

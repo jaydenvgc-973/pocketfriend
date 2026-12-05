@@ -1,4 +1,5 @@
-import { Calendar } from "lucide-react";
+import { useState } from "react";
+import { Calendar, ChevronDown } from "lucide-react";
 import {
   resolveGroupTodaySelection,
   OUTFIT_CATEGORIES,
@@ -82,6 +83,12 @@ function getGroupPreview(groupKey, outfits, rotationEnabled, characterId, dayOfY
 }
 
 export default function RotationSchedulePreview({ character }) {
+  // Display only: each rotation section collapses on its own so the closet items and the
+  // outfit creation controls can be reached without scrolling through both lists.
+  // Collapsing never touches the rotation system, the schedules or what anyone is wearing.
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [tomorrowOpen, setTomorrowOpen] = useState(false);
+
   if (!character) return null;
 
   const closet = character.character_closet || [];
@@ -115,17 +122,27 @@ export default function RotationSchedulePreview({ character }) {
       {/* Today's Rotation */}
       {todayPreviews.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTodayOpen(open => !open)}
+            aria-expanded={todayOpen}
+            className="flex items-center gap-2 w-full text-left"
+          >
             <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-            <p className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider">
+            <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider">
               Today's Rotation
-            </p>
-          </div>
-          <div className="space-y-1">
-            {todayPreviews.map(({ key, emoji, preview }) => (
-              <GroupPreviewRow key={`today-${key}`} groupName={key} emoji={emoji} preview={preview} variant="today" />
-            ))}
-          </div>
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-emerald-400 ml-auto shrink-0 transition-transform ${todayOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {todayOpen && (
+            <div className="space-y-1">
+              {todayPreviews.map(({ key, emoji, preview }) => (
+                <GroupPreviewRow key={`today-${key}`} groupName={key} emoji={emoji} preview={preview} variant="today" />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -137,17 +154,27 @@ export default function RotationSchedulePreview({ character }) {
       {/* Tomorrow's Rotation */}
       {tomorrowPreviews.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTomorrowOpen(open => !open)}
+            aria-expanded={tomorrowOpen}
+            className="flex items-center gap-2 w-full text-left"
+          >
             <Calendar className="w-3.5 h-3.5 text-primary" />
-            <p className="text-[10px] font-semibold text-foreground uppercase tracking-wider">
+            <span className="text-[10px] font-semibold text-foreground uppercase tracking-wider">
               Tomorrow's Rotation Schedule
-            </p>
-          </div>
-          <div className="space-y-1">
-            {tomorrowPreviews.map(({ key, emoji, preview }) => (
-              <GroupPreviewRow key={`tomorrow-${key}`} groupName={key} emoji={emoji} preview={preview} variant="tomorrow" />
-            ))}
-          </div>
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-primary ml-auto shrink-0 transition-transform ${tomorrowOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {tomorrowOpen && (
+            <div className="space-y-1">
+              {tomorrowPreviews.map(({ key, emoji, preview }) => (
+                <GroupPreviewRow key={`tomorrow-${key}`} groupName={key} emoji={emoji} preview={preview} variant="tomorrow" />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
