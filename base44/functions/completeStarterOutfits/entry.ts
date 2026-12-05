@@ -159,20 +159,25 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const isAdmin = user.role === 'admin';
-    const limit = Math.max(1, Math.min(Number(body?.limit) || 2, 4));
-    const onlyId = body?.owner_id || null;
+    const limit = Math.max(1, Math.min(Number(body?.limit) || 2, 60));
+    // A caller may name the exact people it wants finished (a creation path names the one
+    // person it just created); otherwise everyone still pending is eligible.
+    const requested = Array.isArray(body?.owner_ids)
+      ? body.owner_ids.filter(Boolean)
+      : (body?.owner_id ? [body.owner_id] : null);
+    const inScope = (id) => !requested || requested.includes(id);
     const db = base44.asServiceRole;
 
     // ── WHO STILL HAS AN UNFINISHED STARTER OUTFIT ────────────────────────────
     const allCharacters = await db.entities.Character.list('-created_date', 1000);
     const characters = (isAdmin ? allCharacters : allCharacters.filter((c) => c?.owner_email === user.email))
       .filter((c) => (c.character_closet || []).some((o) => needsCompletion(o)))
-      .filter((c) => !onlyId || c.id === onlyId);
+      .filter((c) => inScope(c.id));
 
     const allSettings = await db.entities.UserSettings.list('-created_date', 500);
     const settings = (isAdmin ? allSettings : allSettings.filter((s) => s?.owner_email === user.email))
       .filter((s) => (s.user_closet || []).some((o) => needsCompletion(o)))
-      .filter((s) => !onlyId || s.owner_user_id === onlyId);
+      .filter((s) => inScope(s.owner_user_id || s.owner_email));
 
     const queue = [
       ...characters.map((c) => ({

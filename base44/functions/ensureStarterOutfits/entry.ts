@@ -61,6 +61,12 @@ Deno.serve(async (req) => {
     const isAdmin = user.role === 'admin';
     const db = base44.asServiceRole;
 
+    // A creation path issues for the one person it just created; no caller names a person
+    // outside the account it is allowed to act on.
+    const requested = Array.isArray(body?.owner_ids)
+      ? body.owner_ids.filter(Boolean)
+      : (body?.owner_id ? [body.owner_id] : null);
+
     const issued = await db.entities.StarterOutfitIssuance.list('-created_date', 2000);
     const issuedKeys = new Set(issued.map((r) => `${r.owner_kind}:${r.owner_id}`));
 
@@ -68,7 +74,9 @@ Deno.serve(async (req) => {
     const allSettings = await db.entities.UserSettings.list('-created_date', 500);
     const settings = isAdmin ? allSettings : allSettings.filter((s) => s?.owner_email === user.email);
     const usersToFill = settings.filter(
-      (s) => closetIsEmpty(s.user_closet) && !issuedKeys.has(`user:${s.owner_user_id || s.owner_email}`)
+      (s) => closetIsEmpty(s.user_closet) &&
+        !issuedKeys.has(`user:${s.owner_user_id || s.owner_email}`) &&
+        (!requested || requested.includes(s.owner_user_id || s.owner_email))
     );
 
     // ── CHARACTERS ─────────────────────────────────────────────────────────────
@@ -81,7 +89,8 @@ Deno.serve(async (req) => {
       c.life_status !== 'deceased' &&
       c.character_type === 'active_created_character' &&
       closetIsEmpty(c.character_closet) &&
-      !issuedKeys.has(`character:${c.id}`)
+      !issuedKeys.has(`character:${c.id}`) &&
+      (!requested || requested.includes(c.id))
     );
 
     if (dryRun) {
