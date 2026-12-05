@@ -164,7 +164,12 @@ Deno.serve(async (req) => {
             const n = (r.person_name || '').toLowerCase();
             return n && worldName.toLowerCase().includes(n.split(' ')[0]);
           })
-          .map((r) => r.relationship_type || r.label_from_source_perspective)
+          .map((r) => {
+            const t = String(r.relationship_type || r.label_from_source_perspective || '').trim();
+            if (/^unknown connection$/i.test(t)) return 'family — exact connection not established';
+            if (/^other$/i.test(t)) return 'family member';
+            return t;
+          })
           .filter(Boolean)[0] || null;
 
         // ── AUTHORITATIVE CURRENT LOCATION ─────────────────────────────────

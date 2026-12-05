@@ -1,4 +1,5 @@
 import { resolveCharacterLocation } from "@/lib/locationResolutionEngine";
+import { familyDesignationPhrase } from "@/lib/familyDesignations";
 
 /**
  * coPresenceResolver.js
@@ -87,7 +88,7 @@ export function classifyCharacterAwareness(speakingCharacter, otherCharacters = 
       const rel = (speakingCharacter.fictional_relationships || []).find(r => r.related_character_id === other.id);
       if (rel) {
         relationshipSummary = [
-          rel.relationship_type || 'acquaintance',
+          familyDesignationPhrase(rel.relationship_type || 'acquaintance'),
           rel.description ? rel.description.substring(0, 80) : null,
         ].filter(Boolean).join(' — ');
       }

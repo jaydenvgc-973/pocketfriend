@@ -30,7 +30,7 @@
  */
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
-import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock } from './promptBlocks.ts';
+import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock, familyDesignationPhrase } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
@@ -93,7 +93,7 @@ function buildRelationshipsContext(character) {
       const friendship = Math.round(r.friendship_level ?? 75);
       const trust = Math.round(r.trust_level ?? 50);
       const romantic = Math.round(r.romantic_level ?? 0);
-      section += `\n• ${r.person_name} — ${r.relationship_type}`;
+      section += `\n• ${r.person_name} — ${familyDesignationPhrase(r.relationship_type)}`;
       if (romantic > 50) section += ` (romantic interest)`;
       else if (friendship > 75) section += ` (close to you)`;
       section += `\n`;
@@ -112,7 +112,7 @@ function buildRelationshipsContext(character) {
     section += "PEOPLE IN YOUR WORLD (contacts, NPCs, people from your life):\n";
     section += "════════════════════════════════════\n";
     for (const r of unlinked) {
-      section += `\n• ${r.person_name} — ${r.relationship_type}\n`;
+      section += `\n• ${r.person_name} — ${familyDesignationPhrase(r.relationship_type)}\n`;
       if (r.description) section += `  Who they are: ${r.description}\n`;
       if (r.current_status) section += `  What's going on: ${r.current_status}\n`;
       if (r.emotional_impact) section += `  How you feel about them: ${r.emotional_impact}\n`;
@@ -1698,7 +1698,7 @@ Deno.serve(async (req) => {
 
               if (isKnown && knownRel) {
                 awarenessLevel = 'known';
-                const relType = knownRel.relationship_type || 'acquaintance';
+                const relType = familyDesignationPhrase(knownRel.relationship_type || 'acquaintance');
                 const parts = [relType];
                 if (knownRel.description) parts.push(knownRel.description.substring(0, 80));
                 if (knownRel.last_interaction_summary) parts.push(`last: ${knownRel.last_interaction_summary.substring(0, 60)}`);
@@ -1777,7 +1777,7 @@ Deno.serve(async (req) => {
         const keyRef = r.related_character_id
           ? `id:${r.related_character_id} (${r.person_name || 'unknown'})`
           : `name:${r.person_name || 'unknown'}`;
-        const parts = [`${r.person_name || keyRef} — ${r.relationship_type || 'acquaintance'}`];
+        const parts = [`${r.person_name || keyRef} — ${familyDesignationPhrase(r.relationship_type || 'acquaintance')}`];
         if (r.related_character_id) parts.push(`[linked_id:${r.related_character_id}]`);
         if (r.description) parts.push(`Context: ${r.description}`);
         if (r.current_status) parts.push(`Status: ${r.current_status}`);

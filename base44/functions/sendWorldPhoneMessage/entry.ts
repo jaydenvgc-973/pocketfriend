@@ -577,7 +577,11 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
       const relSummaries = rels.slice(0, 6).map(r => {
         const name = r.person_name || r.display_name;
         if (!name) return null;
-        const relType = r.relationship_type || 'known person';
+        // A designation that is not a title is described, never spoken as one.
+        const rawRelType = String(r.relationship_type || 'known person').trim();
+        const relType = /^unknown connection$/i.test(rawRelType)
+          ? 'family — exact connection not established'
+          : (/^other$/i.test(rawRelType) ? 'family member' : rawRelType);
         const trust = r.trust_level ? ` | trust: ${Math.round(r.trust_level)}/100` : '';
         const friend = r.friendship_level ? ` | friendship: ${Math.round(r.friendship_level)}/100` : '';
         const romantic = r.romantic_level > 0 ? ` | romantic: ${Math.round(r.romantic_level)}/100` : '';
@@ -742,7 +746,10 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
       const wpRelContext = (sender.fictional_relationships || []).find(r =>
         r.related_character_id === recipient.id || r.person_name?.toLowerCase() === recipient.name?.toLowerCase()
       );
-      const wpRelLabel = wpRelContext?.relationship_type || wpRelContext?.label_from_source_perspective || 'known contact';
+      const rawWpRelLabel = String(wpRelContext?.relationship_type || wpRelContext?.label_from_source_perspective || 'known contact').trim();
+      const wpRelLabel = /^unknown connection$/i.test(rawWpRelLabel)
+        ? 'family — exact connection not established'
+        : (/^other$/i.test(rawWpRelLabel) ? 'family member' : rawWpRelLabel);
       const wpRelDetail = wpRelContext?.description
         ? ` (${wpRelContext.description.substring(0, 100)})`
         : wpRelContext?.last_interaction_summary

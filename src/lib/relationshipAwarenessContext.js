@@ -3,6 +3,7 @@
  * Retrieves and formats relationship data for character response generation
  * Ensures characters recognize and can recall people in their world
  */
+import { familyDesignationPhrase } from "@/lib/familyDesignations";
 
 /**
  * Build relationship awareness context from fictional_relationships
@@ -81,7 +82,7 @@ export function formatRelationshipContextForLLM(relationshipContext, characterNa
     parts.push('═══════════════════════════════════');
 
     for (const rel of relationshipContext.charactersTheyKnow) {
-      const relType = rel.relationship_type || 'acquaintance';
+      const relType = familyDesignationPhrase(rel.relationship_type || 'acquaintance');
       const friendship = Math.round(rel.friendship_level || 75);
       const trust = Math.round(rel.trust_level || 50);
       const romantic = Math.round(rel.romantic_level || 0);
@@ -113,7 +114,7 @@ export function formatRelationshipContextForLLM(relationshipContext, characterNa
     parts.push('═══════════════════════════════════');
 
     for (const person of relationshipContext.peopleInTheirWorld) {
-      const relType = person.relationship_type || 'contact';
+      const relType = familyDesignationPhrase(person.relationship_type || 'contact');
 
       parts.push(`\n${person.person_name}: ${relType}`);
       if (person.description) {
@@ -187,7 +188,7 @@ export function buildRelationshipRecallPrompt(personName, relationship) {
   const parts = [];
 
   parts.push(`Recalling ${personName}:`);
-  parts.push(`  Relationship: ${relationship.relationship_type}`);
+  parts.push(`  Relationship: ${familyDesignationPhrase(relationship.relationship_type)}`);
 
   if (relationship.friendship_level !== undefined) {
     parts.push(`  Friendship level: ${Math.round(relationship.friendship_level)}/100`);

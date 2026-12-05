@@ -1,6 +1,7 @@
 // Default Character — Core Profile
 // 31-year-old Latino man, Elmwood Park NJ, works retail in NYC
 import { getWorldContextForPrompt } from "@/lib/worldKnowledge";
+import { familyDesignationPhrase, familyMemberPromptLine } from "@/lib/familyDesignations";
 import { buildReligionPromptContext } from "@/lib/religionUtils";
 import { buildNarrationTriggerBlock } from "@/lib/narrationTriggers";
 import { buildIntimacyNarrationBlock } from "@/lib/intimateTensionNarration";
@@ -136,7 +137,7 @@ function buildRelationshipsContext(character) {
         const friendship = Math.round(r.friendship_level ?? 75);
         const trust = Math.round(r.trust_level ?? 50);
         const romantic = Math.round(r.romantic_level ?? 0);
-        section += `\n• ${r.person_name} — ${r.relationship_type}`;
+        section += `\n• ${r.person_name} — ${familyDesignationPhrase(r.relationship_type)}`;
         if (romantic > 50) section += ` (romantic interest)`;
         else if (friendship > 75) section += ` (close to you)`;
         section += `\n`;
@@ -155,7 +156,7 @@ function buildRelationshipsContext(character) {
       section += "PEOPLE IN YOUR WORLD (contacts, NPCs, people from your life):\n";
       section += "════════════════════════════════════\n";
       for (const r of unlinked) {
-        section += `\n• ${r.person_name} — ${r.relationship_type}\n`;
+        section += `\n• ${r.person_name} — ${familyDesignationPhrase(r.relationship_type)}\n`;
         if (r.description) section += `  Who they are: ${r.description}\n`;
         if (r.current_status) section += `  What's going on: ${r.current_status}\n`;
         if (r.emotional_impact) section += `  How you feel about them: ${r.emotional_impact}\n`;
@@ -215,6 +216,9 @@ function buildFamilySection(character) {
 
   if (members.length > 0) {
     const familyLines = members.map(m => {
+      // A designation that is not a title is described, never spoken as one.
+      const designationLine = familyMemberPromptLine(m.name, m.relationship_type);
+      if (designationLine) return `- ${designationLine}`;
       const term = familialTermMap[m.relationship_type?.toLowerCase()] || `my ${m.relationship_type}`;
       return `- ${m.name} — your ${m.relationship_type}. When talking about them or to them, call them "${term}" (e.g. "Mom told me..." or "I talked to my sister Vanessa"). Use their actual name only when providing context or clarification, not as your default way of referring to them.`;
     }).join('\n');

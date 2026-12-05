@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { resolveCanonicalPerson } from "@/lib/canonicalPersonResolver";
 import { syncReciprocalFamilyEntries } from "@/lib/familyReciprocity";
+import { familyConnectionDescription, familyDesignationLabel } from "@/lib/familyDesignations";
 import ImageLightbox from "@/components/ui/ImageLightbox";
 
 /**
@@ -48,6 +49,8 @@ const RELATIONSHIP_TYPES = [
   "step-mother", "step-father", "step-sister", "step-brother",
   "cousin", "niece", "nephew", "daughter", "son", "spouse",
   "engaged", "significant other", "romantic interest", "other",
+  // A family connection that exists, without a determined relationship. Never a title.
+  "unknown connection",
 ];
 
 // Generate a stable unique ID for a family member (lightweight, no external dep)
@@ -113,7 +116,7 @@ async function syncFamilyToRelationships(character, familyMembers, currentUser) 
             participant_type: 'user',
             user_id: m.user_id || currentUser?.id || null,
             relationship_type: m.relationship_type || 'family',
-            description: `${m.name} is ${character.name}'s ${m.relationship_type || 'family member'} — authenticated user.`,
+            description: `${familyConnectionDescription(character.name, m.name, m.relationship_type || 'family member')} This is the authenticated user.`,
             current_status: 'part of the family',
             emotional_impact: '',
             history_summary: '',
@@ -214,7 +217,7 @@ async function syncFamilyToRelationships(character, familyMembers, currentUser) 
           person_name: m.name,
           related_character_id: linkedCharId || null,
           relationship_type: m.relationship_type || "family",
-          description: `${m.name} is ${character.name}'s ${m.relationship_type || "family member"}.`,
+          description: familyConnectionDescription(character.name, m.name, m.relationship_type || "family member"),
           current_status: "part of the family",
           emotional_impact: "",
           history_summary: "",
@@ -862,7 +865,7 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
                               : <div className="w-6 h-6 rounded-full bg-secondary border border-border flex items-center justify-center flex-shrink-0"><span className="text-[10px] font-bold text-muted-foreground">{fm.name?.[0]}</span></div>
                             }
                             <span className="truncate">{fm.name}</span>
-                            {fm.relationship_type && <span className="text-muted-foreground/60 capitalize flex-shrink-0">{fm.relationship_type}</span>}
+                            {fm.relationship_type && <span className="text-muted-foreground/60 capitalize flex-shrink-0">{familyDesignationLabel(fm.relationship_type)}</span>}
                           </button>
                         ))}
                       </>
@@ -1009,12 +1012,12 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
                     className="bg-secondary text-foreground text-xs rounded-xl px-2 py-1.5 outline-none border border-transparent focus:border-primary/50 capitalize"
                   >
                     {RELATIONSHIP_TYPES.map(type => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type} value={type}>{familyDesignationLabel(type)}</option>
                     ))}
                   </select>
                 )}
                 {readOnly && (
-                  <span className="text-xs text-muted-foreground capitalize">{member.relationship_type}</span>
+                  <span className="text-xs text-muted-foreground capitalize">{familyDesignationLabel(member.relationship_type)}</span>
                 )}
                 <span className="text-[10px] text-pink-400 border border-pink-400/30 rounded px-1.5 py-0.5 flex-shrink-0">You</span>
               </div>
@@ -1044,7 +1047,7 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground font-medium">{member.name}</p>
                   <p className="text-xs text-muted-foreground capitalize">
-                    {member.relationship_type}
+                    {familyDesignationLabel(member.relationship_type)}
                     {(() => {
                       const activeChar = allCharacters.find(c =>
                         c.name?.trim().toLowerCase() === member.name?.trim().toLowerCase()
@@ -1117,7 +1120,7 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
                     className="bg-secondary text-foreground text-sm rounded-xl px-2 py-2 outline-none border border-transparent focus:border-primary/50 capitalize"
                   >
                     {RELATIONSHIP_TYPES.map(type => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type} value={type}>{familyDesignationLabel(type)}</option>
                     ))}
                   </select>
                   {/* Individual member lock */}

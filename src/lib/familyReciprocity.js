@@ -11,6 +11,7 @@
  * never written from this account.
  */
 import { base44 } from '@/api/base44Client';
+import { familyConnectionDescription, isUndeterminedFamilyDesignation } from '@/lib/familyDesignations';
 
 const FEMALE_TO_FEMALE = {
   mother: 'daughter', mom: 'daughter', sister: 'sister', daughter: 'daughter', aunt: 'niece',
@@ -42,6 +43,9 @@ const NEUTRAL = {
 export function reciprocalLabel(relationshipType, otherGender) {
   const type = String(relationshipType || '').trim().toLowerCase();
   const gender = String(otherGender || '').trim().toLowerCase();
+  // A designation that is not a title stays the same on both sides: nothing is invented
+  // about how two people are related just because the connection is recorded.
+  if (isUndeterminedFamilyDesignation(type)) return type;
   if (gender === 'female' && FEMALE_TO_FEMALE[type]) return FEMALE_TO_FEMALE[type];
   if (gender === 'male' && MALE_TO_MALE[type]) return MALE_TO_MALE[type];
   if (gender === 'female' && FEMALE_TO_MALE[type]) return FEMALE_TO_MALE[type];
@@ -72,7 +76,7 @@ export async function syncReciprocalFamilyEntries({ character, entries }) {
       related_character_id: character.id,
       relationship_type: theirWord,
       label_from_target_perspective: entry.relationship_type || 'family',
-      description: `${character.name} is ${other.name || 'their'}'s ${theirWord}.`,
+      description: familyConnectionDescription(other.name || 'their', character.name, theirWord),
       current_status: 'part of the family',
       is_family: true,
       _from_family: true,

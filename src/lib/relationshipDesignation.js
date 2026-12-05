@@ -25,13 +25,15 @@ const FAMILY_TYPES = new Set([
   'aunt', 'uncle', 'niece', 'nephew', 'cousin', 'wife', 'husband', 'spouse',
   'mother-in-law', 'father-in-law', 'sister-in-law', 'brother-in-law',
   'son-in-law', 'daughter-in-law', 'guardian', 'ward',
+  // A family connection with no determined relationship is still family.
+  'unknown connection',
 ]);
 
 /** The designation this connection's Friendship meter earns it. */
 export function relationshipDesignation(rel) {
   const type = String(rel?.relationship_type || '').trim();
   if (rel?.participant_type === 'user' || rel?._is_user === true) return type;
-  if (rel?.is_family === true || FAMILY_TYPES.has(type.toLowerCase())) return type || 'family';
+  if (rel?.is_family === true || rel?._from_family === true || FAMILY_TYPES.has(type.toLowerCase())) return type || 'family';
 
   const friendship = Number(rel?.friendship_level);
   const value = Number.isFinite(friendship) ? friendship : 25;

@@ -6,6 +6,36 @@
  * Moving them keeps the canonical prompt file editable as the prompt grows.
  */
 
+// ── FAMILY DESIGNATIONS THAT ARE NOT TITLES ─────────────────────────────────
+// "other" — the relationship is known, its title is not one of the standard options.
+// "unknown connection" — a family connection exists, the exact relationship is not established.
+// Neither is ever spoken as a family title, and neither grants the character knowledge
+// they do not already have.
+export function isUndeterminedFamilyDesignation(relationshipType) {
+  const t = String(relationshipType || '').trim().toLowerCase();
+  return t === 'other' || t === 'unknown connection';
+}
+
+/** How the connection reads in a facts list — a phrase, never a title. */
+export function familyDesignationPhrase(relationshipType) {
+  const t = String(relationshipType || '').trim().toLowerCase();
+  if (t === 'unknown connection') return 'family — exact connection not established';
+  if (t === 'other') return 'family member';
+  return relationshipType || 'family member';
+}
+
+/** The line a character's own family block uses, or null for a normal title. */
+function familyDesignationLine(name, relationshipType) {
+  const t = String(relationshipType || '').trim().toLowerCase();
+  if (t === 'unknown connection') {
+    return `- ${name} — the family connection between you has not been established, and you do not know how you are related. Never call them a family title and never call them "my unknown connection". Do not announce that you are family unless your own memories and history already establish it; if the connection comes up, speak only of not knowing the exact relationship.`;
+  }
+  if (t === 'other') {
+    return `- ${name} — a family member of yours. The relationship itself is known to you, even though its title is not one of the usual ones. Never call them "my other" or a family title that is not established; refer to them by name or describe the relationship in your own words.`;
+  }
+  return null;
+}
+
 // ── INTERNAL NPC FAMILY TRUTH BLOCK ─────────────────────────────────────────
 // NPC family members stored on the character record are canonical hard facts —
 // NOT memories to be retrieved, NOT deducible information.
@@ -17,7 +47,7 @@ export function buildInternalFamilyTruth(character) {
   const lines = members
     .filter(m => m.age != null || m.name)
     .map(m => {
-      let line = `- ${m.name || 'unnamed'} (${m.relationship_type || 'family member'})`;
+      let line = `- ${m.name || 'unnamed'} (${familyDesignationPhrase(m.relationship_type)})`;
       if (m.age != null) line += `: currently ${m.age} years old`;
       if (m.isNPC === false || m.is_user_relative) line += ' — lives in your household';
       return line;
@@ -65,6 +95,9 @@ export function buildFamilySection(character) {
   };
   if (members.length > 0) {
     const lines = members.map(m => {
+      // A designation that is not a title is described, never spoken as one.
+      const designationLine = familyDesignationLine(m.name, m.relationship_type);
+      if (designationLine) return designationLine;
       const term = familialTermMap[m.relationship_type?.toLowerCase()] || `my ${m.relationship_type}`;
       return `- ${m.name} — your ${m.relationship_type}. When talking about them, call them "${term}" (e.g. "Mom told me..." or "I talked to my sister Vanessa"). Use their actual name only for context.`;
     }).join('\n');
