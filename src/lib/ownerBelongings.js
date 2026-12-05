@@ -13,6 +13,7 @@ export const CAR_VIEWS = [
   { key: "driver_seat", label: "Driver's Seat", hint: "Interior from the driver's position." },
   { key: "back_row", label: "Back Row", hint: "The rear seating area." },
   { key: "front_seats", label: "Front Seats / Windshield", hint: "Front cabin, seats and windshield." },
+  { key: "front_windshield", label: "Front — Through the Windshield", hint: "Interior from the front, looking in through the windshield at the driver and front passenger." },
 ];
 
 export const PET_TYPES = [
@@ -107,6 +108,8 @@ export function carViewPrompt(car, viewKey) {
       return `Photorealistic interior photograph of the rear seating area of the same ${label} — empty back seats, seat fabric and trim exactly matching the supplied references of this vehicle.${tail} No people.`;
     case "front_seats":
       return `Photorealistic interior photograph of the front cabin of the same ${label} seen from the back seat — driver's seat, passenger seat and windshield, trim exactly matching the supplied references of this vehicle.${tail} No people.`;
+    case "front_windshield":
+      return `Photorealistic interior photograph of the same ${label} seen from the FRONT of the vehicle, looking in through the windshield toward the driver's seat and the front passenger seat — the windshield glass and its frame in the foreground, the steering wheel on the correct side, dashboard, centre console, front seats and headrests all visible and oriented exactly as the supplied references of this vehicle show them.${tail} No people, no added text.`;
     default:
       return `Photorealistic automotive photograph of a ${label}, full-body exterior three-quarter view, parked on a neutral street in natural daylight, the whole vehicle in frame, accurate body style and paint.${tail} No people, no added text.`;
   }

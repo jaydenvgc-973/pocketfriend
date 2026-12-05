@@ -18,20 +18,28 @@
  *   fallback — the image is visible in the UI so it must be usable as a reference.
  */
 export async function resolveUserVisualRefs(base44, userEmail, options = {}) {
-  const { sessionCacheRefs = [], selectorAvatarUrl = null } = options;
-
-  if (!userEmail) return { refs: [], missing: true, error: 'User email not available — cannot resolve user identity.' };
+  const { sessionCacheRefs = [], selectorAvatarUrl = null, userId = null } = options;
 
   try {
-    // PRIMARY: User entity — authoritative source for reference_image_urls and generated_avatar_urls.
-    // These fields live on User, NOT on UserSettings. UserSettings is checked as a secondary fallback
-    // only, since some legacy setups may have mirrored data there.
-    const userEntityList = await base44.entities.User.filter(
-      { email: userEmail },
-      null,
-      1
-    ).catch(() => []);
-    const userEntity = userEntityList?.[0] || null;
+    // PRIMARY: the authoritative User record itself, by User ID.
+    // The account holder's own record is read through the authenticated session — the very
+    // record My Profile renders — because listing the User entity is not permitted for every
+    // scope and could come back empty while the finalized avatar plainly exists. An empty
+    // list is not "no avatar".
+    let userEntity = null;
+    try {
+      const me = await base44.auth.me();
+      if (me && (!userEmail || me.email === userEmail) && (!userId || me.id === userId)) userEntity = me;
+    } catch (_) { /* not the signed-in account — fall through to a scoped read */ }
+
+    if (!userEntity) {
+      // The same record, read by the identity that actually owns it: User ID first, then email.
+      const query = userId ? { id: userId } : (userEmail ? { email: userEmail } : null);
+      const userEntityList = query
+        ? await base44.entities.User.filter(query, null, 1).catch(() => [])
+        : [];
+      userEntity = userEntityList?.[0] || null;
+    }
 
     // AVATAR AUTHORITY: the user's current avatar is the ONLY identity reference.
     // Uploaded reference photos exist to create that avatar and are never sent — the
@@ -49,7 +57,7 @@ export async function resolveUserVisualRefs(base44, userEmail, options = {}) {
     );
 
     // Secondary fallback: UserSettings (legacy mirror — only used when User entity has no refs)
-    if (refs.length === 0) {
+    if (refs.length === 0 && userEmail) {
       const settingsList = await base44.entities.UserSettings.filter(
         { owner_email: userEmail },
         null,

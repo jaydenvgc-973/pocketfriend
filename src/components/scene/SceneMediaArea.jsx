@@ -163,7 +163,7 @@ export default function SceneMediaArea({
         <div className="absolute top-2 left-2 z-[200] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/55 text-white text-xs font-medium max-w-[70%]">
           <Car className="w-3 h-3 flex-shrink-0" />
           <span className="truncate">
-            {carLabel(ride.car) || "Car"} → {ride.spaceLabel || ride.destination?.name || "destination"}
+            {carLabel(ride.car) || "Ride"} → {ride.spaceLabel || ride.destination?.name || "destination"}
           </span>
         </div>
       ) : null}

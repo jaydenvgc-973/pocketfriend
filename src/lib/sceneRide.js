@@ -80,7 +80,11 @@ const VIEW_REFERENCE = {
   driver_seat: "driver_seat",
   driver_focus: "driver_seat",
   passenger_seat: "front_seats",
-  interaction: "front_seats",
+  // Two front occupants seen from the front of the cabin are built from the vehicle's own
+  // front-through-the-windshield reference, so the wheel, dashboard and seat orientation
+  // are the vehicle's real geometry rather than a mirrored guess.
+  interaction: "front_windshield",
+  // Looking forward through the glass is the front cabin reference.
   windshield: "front_seats",
   back_row: "back_row",
   exterior: "exterior",
@@ -268,7 +272,7 @@ ACTION — THE SUBJECT OF THIS PICTURE (the reason it exists): ${doing}${done ? 
 
 VEHICLE GEOMETRY (absolute — the camera moves, the car does not):
 - The vehicle is ${owner}'s ${label}${extra ? `, ${extra}` : ""}. ${hasRefs ? `Its body, paint, seats, dashboard, steering wheel, door panels and trim are exactly the vehicle in the supplied reference photographs — same make, model, colours, materials and proportions.` : `Its interior is the ordinary cabin of that exact vehicle, consistent with the written description above.`}
-${hasRefs ? `- The supplied photographs are views of ONE vehicle: the exterior, the driver's position, the front cabin and the rear seating area. The one matching this camera comes first; the rest are beside it so the whole cabin stays consistent. They show where the steering wheel, the dashboard, the windshield, the front seats and the back seats actually are. Keep that exact layout.` : `- Keep one consistent cabin: the same wheel, dashboard, seats and trim in every picture of this ride.`}
+${hasRefs ? `- The supplied photographs are views of ONE vehicle: the exterior, the driver's position, the front cabin, the rear seating area, and the interior seen from the front through the windshield. The one matching this camera comes first; the rest are beside it so the whole cabin stays consistent. They show where the steering wheel, the dashboard, the windshield, the front seats and the back seats actually are. Keep that exact layout.` : `- Keep one consistent cabin: the same wheel, dashboard, seats and trim in every picture of this ride.`}
 - The steering wheel, dashboard and windshield stay where the references show them. No seat moves, turns around, is swapped, added or removed, and the wheel is never mirrored to the other side of the car.
 - Every occupant sits facing forward in their own seat, toward the windshield. A camera placed behind them may still see their faces in three-quarter as they look to the road, the mirrors or each other — but no seat is turned, no body is turned around, and nobody turns to face the lens.
 

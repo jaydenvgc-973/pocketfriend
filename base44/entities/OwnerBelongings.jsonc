@@ -1,7 +1,7 @@
 {
   "name": "OwnerBelongings",
   "type": "object",
-  "description": "Property / Belongings for one owner \u2014 the account holder or one character. Holds the owner's car (with its four consistent visual references) and the owner's pet. One record per owner, keyed by owner_type + owner_id, so the car or pet always belongs to the correct identity.",
+  "description": "Property / Belongings for one owner \u2014 the account holder or one character. Holds the owner's car (with its five consistent visual references) and the owner's pet. One record per owner, keyed by owner_type + owner_id, so the car or pet always belongs to the correct identity.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -67,7 +67,7 @@
         },
         "views": {
           "type": "object",
-          "description": "Four references of the same vehicle. Every view is generated or uploaded against the same car.",
+          "description": "Five references of the same vehicle. Every view is generated or uploaded against the same car, and the Ride image generator uses the view that matches the activity and camera.",
           "properties": {
             "exterior": {
               "type": "string",
@@ -84,6 +84,10 @@
             "front_seats": {
               "type": "string",
               "description": "Front cabin and windshield."
+            },
+            "front_windshield": {
+              "type": "string",
+              "description": "Interior seen from the front of the vehicle, looking in through the windshield toward the driver and front passenger seats \u2014 the perspective used to depict front-seat occupants from the front."
             }
           }
         }

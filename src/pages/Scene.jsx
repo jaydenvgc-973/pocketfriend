@@ -102,6 +102,7 @@ import { loadBelongings, hasPet, buildWalkPetPrompt, petActivityPrompt, petMatch
 import { buildSelfieDescription } from "@/lib/sceneSelfie";
 import { resolvePetAction, drawPetMoment } from "@/lib/scenePetAction";
 import { rideImageRequest } from "@/lib/sceneRide";
+import { useRideRefresh } from "@/hooks/useRideRefresh";
 import { useSceneRide } from "@/hooks/useSceneRide";
 import SceneRideBar from "@/components/scene/SceneRideBar";
 import { useSceneArrest } from "@/hooks/useSceneArrest";
@@ -2092,6 +2093,13 @@ export default function Scene() {
     setShowNextScene(false);
     return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition });
   };
+
+  // Refresh during a ride redraws the car's interior from the vehicle's own references and
+  // the camera its occupants call for — never the room it is parked outside of.
+  const refreshTopImage = useRideRefresh({
+    ride, generateSceneImage, refreshImage,
+    sceneBase: { location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap },
+  });
 
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
   const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
