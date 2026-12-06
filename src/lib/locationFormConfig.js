@@ -9,7 +9,7 @@ export const ZONE_PRESETS = {
   home: ["Living Room", "Kitchen", "Bedroom 1", "Bedroom 2", "Bedroom 3", "Bedroom 4", "Bathroom", "Dining Room", "Hallway", "Backyard", "Basement", "Office"],
   hotel: ["Lobby", "Standard Room", "Suite", "Deluxe Room", "Hallway", "Elevator", "Fitness Center", "Pool Area", "Restaurant", "Parking", "Rooftop"],
   shelter: ["Dormitory", "Common Area", "Intake Desk", "Bathroom", "Dining Hall", "Counseling Room", "Storage", "Entrance"],
-  gym: ["Workout Floor", "Front Desk", "Locker Room", "Bathroom", "Stretching Area", "Cardio Zone", "Weight Room", "Pool", "Sauna"],
+  gym: ["Workout Floor", "Front Desk", "Locker Room", "Bathroom", "Stretching Area", "Cardio Zone", "Weight Room", "Pool", "Sauna", "Gymnasium", "Paved Courts"],
   workplace: ["Office", "Office 1", "Office 2", "Admin Office", "Manager Office", "Staff Office", "Break Room", "Conference Room", "Reception", "Hallway", "Parking"],
   social: ["Main Floor", "Bar Area", "VIP Section", "Outdoor Patio", "Entrance", "Bathroom"],
   food_drink: ["Dining Area", "Counter / Bar", "Outdoor Seating", "Bathroom", "Entrance"],

@@ -159,6 +159,62 @@ export default function ChatHeader({
       setIsGeneratingRightNow(false);
     }
   };
+  // Start / End Workday from the chat drawer. Both go through the same canonical presence
+  // writer the scene commands use: a label is never changed on its own, nobody is sent
+  // anywhere by ending a shift, and a refusal is reported as a refusal.
+  const postWorkdayNote = async (text) => {
+    const note = {
+      id: `wd_${Date.now()}`,
+      sender_type: "character",
+      character_id: characterId,
+      character_name: character?.name,
+      content: text,
+      is_narrative: true,
+      is_read: true,
+      timestamp: new Date().toISOString(),
+    };
+    if (setMessages) setMessages((prev) => [...prev, note]);
+    if (conversationId) {
+      await base44.entities.Message.create({
+        conversation_id: conversationId,
+        sender_type: "character",
+        character_id: characterId,
+        character_name: character?.name,
+        content: text,
+        is_narrative: true,
+        is_read: true,
+        timestamp: note.timestamp,
+      }).catch(() => {});
+    }
+  };
+
+  const runWorkday = async (mode) => {
+    if (!character?.id) return;
+    const workplaceId = character.current_work_location_id || character.occupation_location_id || null;
+    if (mode === "start" && !workplaceId) {
+      await postWorkdayNote(`${character.name} has no workplace assigned.`);
+      return;
+    }
+    let data = {};
+    try {
+      const res = await base44.functions.invoke("enforceCharacterLocationPresence", {
+        character_id: character.id,
+        owner_email: character.owner_email || userSettings?.owner_email,
+        requested_presence_status: mode === "start" ? "at_work" : "visiting",
+        requested_location_id: mode === "start" ? workplaceId : character.resolved_current_location_id,
+        requested_source_reason: mode === "start" ? "user_directed_start_workday" : "user_directed_end_workday",
+        requested_authority: "ChatCommand",
+      });
+      data = res?.data || {};
+    } catch (err) {
+      data = { disposition: "error", reason: err?.message };
+    }
+    const ok = ["accepted", "no_change"].includes(data.disposition);
+    await postWorkdayNote(ok
+      ? (mode === "start" ? `${character.name} starts their workday.` : `${character.name} finishes their workday.`)
+      : `${character.name} could not ${mode === "start" ? "start" : "end"} their workday${data.reason ? ` (${String(data.reason).replace(/_/g, " ")})` : ""}.`);
+  };
+
   return (
     <>
       <BackfillNarrativesWrapper conversationId={conversationId} characterId={characterId} character={character} />
@@ -216,6 +272,8 @@ export default function ChatHeader({
           housing_change: !!character,
           location_share: !!character && !!conversationId,
           instant_image: !!character && !!conversationId,
+          start_workday: !!character,
+          end_workday: !!character,
         }}
         onSelect={(id) => {
           if (id === "media") onMediaGalleryToggle();
@@ -233,6 +291,8 @@ export default function ChatHeader({
           if (id === "alarm") setShowAlarm(true);
           if (id === "right_now") handleRightNow();
           if (id === "action_narration") triggerActionNarration();
+          if (id === "start_workday") runWorkday("start");
+          if (id === "end_workday") runWorkday("end");
         }}
       />
       <AlarmTool

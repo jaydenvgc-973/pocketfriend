@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MoreVertical, Image, Gamepad2, Sparkles, Wrench, Globe, BookOpen, DollarSign, Grid3x3, ShoppingBag, X, Radio, PersonStanding, Home, Navigation, AlarmClock, Camera, Truck } from "lucide-react";
+import { MoreVertical, Image, Gamepad2, Sparkles, Wrench, Globe, BookOpen, DollarSign, Grid3x3, ShoppingBag, X, Radio, PersonStanding, Home, Navigation, AlarmClock, Camera, Truck, Briefcase, Clock } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
 const topLevelItems = [
@@ -22,6 +22,9 @@ const appsDrawerItems = [
   { id: "housing_change", icon: Home,         label: "Log Housing Change" },
   { id: "location_share", icon: Navigation,   label: "Share Location" },
   { id: "alarm",          icon: AlarmClock,   label: "Alarm" },
+  // The workday commands belong in the chat drawer too, not only inside a scene.
+  { id: "start_workday",  icon: Briefcase,    label: "Start Workday" },
+  { id: "end_workday",    icon: Clock,        label: "End Workday" },
 ];
 
 export default function ChatActionsMenu({ visible = {}, onSelect }) {

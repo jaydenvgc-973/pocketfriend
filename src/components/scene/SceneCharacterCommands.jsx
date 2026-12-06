@@ -50,7 +50,10 @@ const easternNow = () => {
 export const isAssignmentActiveNow = (job, now = easternNow()) => {
   if (!job?.start_time || !job?.end_time) return false;
   const days = Array.isArray(job.schedule_days) ? job.schedule_days : [];
-  const dayMatches = (d) => days.length === 0 || days.includes(d);
+  // NULL MEANS NO WORK. A shift that records no working day is not a schedule, so no
+  // assignment is ever treated as running now because its days are missing.
+  if (days.length === 0) return false;
+  const dayMatches = (d) => days.includes(d);
   const toMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
   const start = toMin(job.start_time);
   const end = toMin(job.end_time);
@@ -200,6 +203,11 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
     if (command === "home") {
       return { label: "Go Home", emoji: "🏠", heading: "Go Home — who?", hint: "Who is going home now.", targets: people, unavailable: null, confirmLabel: "Go Home" };
     }
+    if (command === "endwork") {
+      // Finishing a workday only takes someone off the clock. It never sends them home and
+      // it never starts a shift, so the same selector asks who is done for the day.
+      return { label: "End Workday", emoji: "🕔", heading: "End Workday — who?", hint: "Who is finishing their workday now. They stay where they are, off the clock.", targets: people, unavailable: null, confirmLabel: "End Workday" };
+    }
     // Go to Work — everyone stays listed. Someone with no employment says so; someone
     // already on shift is shown as Working; someone standing at their workplace can start.
     return {
@@ -249,6 +257,21 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
           lines.push(ACCEPTED.includes(data.disposition)
             ? `${person.name} heads home.`
             : `${person.name} cannot go home right now${data.reason ? ` (${String(data.reason).replace(/_/g, " ")})` : ""}.`);
+        } else if (type === "endwork") {
+          // Off the clock, still where they are — ended through the same canonical presence
+          // writer. Nobody is sent home and no new shift is begun.
+          const res = await base44.functions.invoke("enforceCharacterLocationPresence", {
+            character_id: person.id,
+            owner_email: currentUser?.email,
+            requested_presence_status: "visiting",
+            requested_location_id: person.resolved_current_location_id,
+            requested_source_reason: "user_directed_end_workday",
+            requested_authority: "SceneActivity",
+          });
+          const data = res?.data || {};
+          lines.push(ACCEPTED.includes(data.disposition)
+            ? `${person.name} finishes their workday.`
+            : `${person.name} could not end their workday${data.reason ? ` (${String(data.reason).replace(/_/g, " ")})` : ""}.`);
         } else if (type === "work") {
           const workplace = resolveCommandWorkplace(person, locationMap);
           if (!workplace) { lines.push(`${person.name} has no assigned employment.`); continue; }

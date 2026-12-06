@@ -154,6 +154,9 @@ export default function SceneActionStrip({
     general: [
       { type: "home", label: "Go Home", emoji: "🏠" },
       { type: "work", label: "Go to Work", emoji: "💼" },
+      // Ending a workday is the other half of going to work: it takes someone off the
+      // clock without moving them and without starting a new shift.
+      { type: "endwork", label: "End Workday", emoji: "🕔" },
     ],
   };
 
