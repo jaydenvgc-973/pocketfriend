@@ -274,7 +274,7 @@ export default function SceneActionStrip({
       // so the user is never allowed to pick it and then be rejected.
       const blocked = actionCooldown || !canPair;
       return (
-        <button key={directed.id} onClick={() => handleDirectedSelect(directed)} disabled={blocked} title={canPair ? `${directed.label} — choose who` : directed.adults_only ? "Not available — only for adults, and not between these people" : "No one else is here to choose"} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${blocked ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
+        <button key={directed.id} onClick={() => handleDirectedSelect(directed)} disabled={blocked} title={canPair ? `${directed.label} — choose who` : directed.adults_only ? "Not available for the people here" : "No one else is here to choose"} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${blocked ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
           <span className="text-base leading-none">{directed.emoji}</span>
           <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">{directed.label}</span>
         </button>
