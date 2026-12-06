@@ -5,7 +5,7 @@ import { X, Plus, Trash2, Check, Link, AlertTriangle, Cake, Moon } from "lucide-
 import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import { EditableTextField, EditableSelectField, EditableEthnicityField } from "@/components/character/ProfileFieldEditor";
-import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
+import { calculateBirthdateForAge, resolveAgeYears, ageFromBirthday, zodiacSignFromDate } from "@/lib/zodiacUtils";
 
 const NEEDS_DEF = [
   { label: "Hunger",    key: "hunger_value",        dbKey: "hunger",    emoji: "🍽️" },
@@ -616,47 +616,60 @@ function CharacterPickerDropdown({ characters, onSelect }) {
 const ZODIAC_SIGNS = ["aries","taurus","gemini","cancer","leo","virgo","libra","scorpio","sagittarius","capricorn","aquarius","pisces"];
 const ZODIAC_EMOJI = { aries:"♈", taurus:"♉", gemini:"♊", cancer:"♋", leo:"♌", virgo:"♍", libra:"♎", scorpio:"♏", sagittarius:"♐", capricorn:"♑", aquarius:"♒", pisces:"♓" };
 
+// The same age ranges Create Character offers, used here only as an optional input for
+// generating a birthday. Selecting one never replaces a saved numeric age.
+const AGE_RANGE_OPTIONS = ["Early 20s", "Mid 20s", "Late 20s", "Early 30s", "Mid 30s", "Late 30s", "40s+"];
+
 function BirthdayZodiacEditor({ character }) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Optional, and never written over the character's own age.
+  const [ageRange, setAgeRange] = useState('');
 
   const currentBirthday = character.birthday || '';
-  const currentZodiac = character.zodiac_sign || '';
+  const currentZodiac = String(character.zodiac_sign || '').toLowerCase();
 
-  const handleBirthdayChange = async (e) => {
-    const val = e.target.value;
+  // The age this character actually is: from the birthday when one is recorded, otherwise
+  // the age already saved on the record. A birthday is never required to have an age.
+  const age = currentBirthday ? ageFromBirthday(currentBirthday) : resolveAgeYears(character.age, null);
+  // What a birthday can be generated from: the range the user chose for this generation,
+  // otherwise the character's own saved exact age, otherwise the record's own range.
+  const generationAge = ageRange ? { ageRange } : { age: character.age, ageRange: character.age_range };
+  const autoAge = ageRange ? resolveAgeYears(null, ageRange) : resolveAgeYears(character.age, character.age_range);
+
+  const save = async (update) => {
     setIsSaving(true);
     try {
-      await base44.entities.Character.update(character.id, { birthday: val || null });
-      queryClient.invalidateQueries({ queryKey: ['character', character.id] });
-      setSaved(true); setTimeout(() => setSaved(false), 2000);
-    } finally { setIsSaving(false); }
-  };
-
-  const handleZodiacSelect = async (sign) => {
-    setIsSaving(true);
-    try {
-      const birthdate = calculateBirthdateFromZodiac(sign, character.age_range);
-      const update = { zodiac_sign: sign };
-      if (birthdate && !currentBirthday) update.birthday = birthdate;
       await base44.entities.Character.update(character.id, update);
       queryClient.invalidateQueries({ queryKey: ['character', character.id] });
       setSaved(true); setTimeout(() => setSaved(false), 2000);
     } finally { setIsSaving(false); }
   };
 
+  const handleBirthdayChange = async (e) => {
+    const val = e.target.value;
+    // A birthday entered by hand decides the age and the sign; the range is left unselected.
+    setAgeRange('');
+    if (!val) { await save({ birthday: null }); return; }
+    const sign = zodiacSignFromDate(val);
+    await save({ birthday: val, ...(sign ? { zodiac_sign: sign } : {}) });
+  };
+
+  const handleZodiacSelect = async (sign) => {
+    const update = { zodiac_sign: sign };
+    if (!currentBirthday) {
+      const birthdate = calculateBirthdateForAge({ zodiacSign: sign, age: character.age, ageRange: ageRange || character.age_range });
+      if (birthdate) update.birthday = birthdate;
+    }
+    await save(update);
+  };
+
   const handleAutoGenerate = async () => {
-    if (!currentZodiac && !character.age_range) return;
-    const sign = currentZodiac || 'leo';
-    const birthdate = calculateBirthdateFromZodiac(sign, character.age_range);
+    if (!currentZodiac) return;
+    const birthdate = calculateBirthdateForAge({ zodiacSign: currentZodiac, age: character.age, ageRange: ageRange || character.age_range });
     if (!birthdate) return;
-    setIsSaving(true);
-    try {
-      await base44.entities.Character.update(character.id, { birthday: birthdate });
-      queryClient.invalidateQueries({ queryKey: ['character', character.id] });
-      setSaved(true); setTimeout(() => setSaved(false), 2000);
-    } finally { setIsSaving(false); }
+    await save({ birthday: birthdate });
   };
 
   return (
@@ -669,6 +682,9 @@ function BirthdayZodiacEditor({ character }) {
         {isSaving && !saved && <span className="text-[10px] text-muted-foreground">Saving…</span>}
       </div>
       <div className="space-y-2">
+        <p className="text-[10px] text-muted-foreground">
+          Age: <span className="text-foreground font-medium">{age !== null ? `${age}` : '—'}</span>
+        </p>
         <div>
           <p className="text-[10px] text-muted-foreground mb-1">Birthday</p>
           <div className="flex gap-2">
@@ -678,16 +694,32 @@ function BirthdayZodiacEditor({ character }) {
               onChange={handleBirthdayChange}
               className="flex-1 h-9 px-3 rounded-lg bg-secondary border border-border text-foreground text-sm outline-none focus:border-primary/50"
             />
-            {!currentBirthday && character.age_range && (
+            {!currentBirthday && (
               <button
                 onClick={handleAutoGenerate}
-                disabled={isSaving}
+                disabled={isSaving || !currentZodiac || autoAge === null}
+                title={!currentZodiac
+                  ? "Choose a zodiac sign first"
+                  : autoAge === null ? "Choose an age range first" : "Generate a birthday from the age and zodiac sign"}
                 className="px-2 py-1 rounded-lg bg-primary/10 text-primary text-[10px] font-medium hover:bg-primary/20 transition-colors disabled:opacity-50"
               >
                 Auto
               </button>
             )}
           </div>
+        </div>
+        <div>
+          <p className="text-[10px] text-muted-foreground mb-1">Age range (optional)</p>
+          <select
+            value={ageRange}
+            onChange={(e) => setAgeRange(e.target.value)}
+            className="w-full h-9 px-3 rounded-lg bg-secondary border border-border text-foreground text-sm outline-none focus:border-primary/50"
+          >
+            <option value="">Not selected</option>
+            {AGE_RANGE_OPTIONS.map((range) => (
+              <option key={range} value={range}>{range}</option>
+            ))}
+          </select>
         </div>
         <div>
           <p className="text-[10px] text-muted-foreground mb-1.5">Zodiac Sign</p>

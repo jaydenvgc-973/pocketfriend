@@ -268,12 +268,13 @@ export default function SceneActionStrip({
     if (action.directed) {
       const directed = action.directed;
       const canPair = directedAvailable(directed);
-      // An adults-only activity stays reachable so its picker can open; whether the
-      // interaction can actually happen is decided by who is here, never by graying the
-      // button out or by offering someone from outside the scene.
-      const blocked = actionCooldown || (!canPair && !directed.adults_only);
+      // Nothing is selectable without an eligible pair — an adults-only activity included.
+      // An underage participant, a prohibited family pairing or someone asleep leaves the
+      // activity grayed out BEFORE it can be chosen, exactly as Kiss and Flirt With behave,
+      // so the user is never allowed to pick it and then be rejected.
+      const blocked = actionCooldown || !canPair;
       return (
-        <button key={directed.id} onClick={() => handleDirectedSelect(directed)} disabled={blocked} title={canPair ? `${directed.label} — choose who` : directed.adults_only ? "Only for adults — two adults need to be here" : "No one else is here to choose"} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${blocked ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
+        <button key={directed.id} onClick={() => handleDirectedSelect(directed)} disabled={blocked} title={canPair ? `${directed.label} — choose who` : directed.adults_only ? "Not available — only for adults, and not between these people" : "No one else is here to choose"} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${blocked ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
           <span className="text-base leading-none">{directed.emoji}</span>
           <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">{directed.label}</span>
         </button>

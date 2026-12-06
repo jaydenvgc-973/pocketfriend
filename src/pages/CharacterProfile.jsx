@@ -20,7 +20,7 @@ import { buildDuplicatePayload } from "@/lib/duplicateCharacter";
 import { EditableTextField, EditableSelectField, EditableEthnicityField, NonEditableField } from "@/components/character/ProfileFieldEditor";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
-import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
+import { calculateBirthdateForAge } from "@/lib/zodiacUtils";
 import { getReciprocalRole, getRelationshipLabel } from "@/lib/relationshipUtils";
 import { resolveEmployerIdentity } from "@/lib/employerIdentity";
 import ProfileTroubleshootingPanel from "@/components/character/ProfileTroubleshootingPanel";
@@ -373,7 +373,13 @@ export default function CharacterProfile() {
 
   const zodiacSign = character?.birthday ? getZodiacSign(character.birthday) : (character?.zodiac_sign || null);
   const zodiacData = zodiacSign ? ZODIAC_SIGNS[zodiacSign] : null;
-  const age = character?.birthday ? calculateAge(character.birthday) : null;
+  // A recorded birthday gives the current age. Without one, the character's saved age is
+  // their age — an existing character never needs a birthday to have an age.
+  const age = character?.birthday
+    ? calculateAge(character.birthday)
+    : (Number.isFinite(Number(character?.age)) && character?.age !== '' && character?.age !== null && character?.age !== undefined
+      ? Math.floor(Number(character.age))
+      : null);
 
   const handleConvertNPC = useCallback((rel) => {
     setPromotingNPC({ rel, sourceCharacter: character });
@@ -426,14 +432,13 @@ export default function CharacterProfile() {
     
     setIsSavingZodiac(true);
     try {
-      const birthdate = calculateBirthdateFromZodiac(sign, character.age_range);
-      if (birthdate) {
-        await base44.entities.Character.update(character.id, {
-          birthday: birthdate,
-          zodiac_sign: sign
-        });
-        refetch();
-      }
+      // The sign is always recorded. A birthday is only generated when the character's own
+      // saved age (or their age range) can support one.
+      const birthdate = calculateBirthdateForAge({ zodiacSign: sign, age: character.age, ageRange: character.age_range });
+      const update = { zodiac_sign: sign };
+      if (birthdate && !character.birthday) update.birthday = birthdate;
+      await base44.entities.Character.update(character.id, update);
+      refetch();
     } catch (error) {
       console.error("Failed to set zodiac and birthdate:", error);
     } finally {

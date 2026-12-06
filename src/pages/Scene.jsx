@@ -75,6 +75,7 @@ import { resolveSceneRole, isEmployedAtLocation } from "@/lib/sceneRoleResolver"
 import { isSelectableParticipantAtZone, isIncarceratedCharacter, isJailOrPrison } from "@/lib/jailSceneRules";
 import { buildSceneCircumstances } from "@/lib/sceneCircumstances";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
+import { sceneRecipientTargets } from "@/lib/sceneRecipientTargets";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
 import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
 import { sceneDirectedPartners } from "@/lib/sceneDirectedPartners";
@@ -1038,21 +1039,10 @@ export default function Scene() {
   // A shakedown, a search, a warning, an escort involves ONE person who is actually
   // here. The facility's temporary Inmate counts — they are a person of this place, so a
   // confined character always has someone for the interaction.
-  const recipientTargets = useMemo(() => {
-    const seen = new Set();
-    return sceneParticipants
-      .filter((p) => {
-        if (!p || !p.id || p.isUser) return false;
-        if (p.id === currentUser?.id) return false;
-        if (String(p.id).startsWith("npc_owner_")) return false;
-        if (p.life_status === "deceased" || p.status === "deceased") return false;
-        if (isInfantCharacter(p)) return false;
-        if (seen.has(p.id)) return false;
-        seen.add(p.id);
-        return true;
-      })
-      .map((p) => ({ id: p.id, name: p.name || p.display_name, avatar_url: p.avatar_url }));
-  }, [sceneParticipants.map((p) => p.id).join(","), currentUser?.id]);
+  const recipientTargets = useMemo(
+    () => sceneRecipientTargets({ sceneParticipants, currentUserId: currentUser?.id }),
+    [sceneParticipants.map((p) => p.id).join(","), currentUser?.id]
+  );
 
   // The chosen person is the one it happens to. The action updates the top image to show
   // it, moves the scene when the action is an escort, and the chosen person answers
@@ -1881,8 +1871,10 @@ export default function Scene() {
     // Only someone here can start it, and only toward someone else who is here.
     const actors = directedActorsFor(directed);
     if (actors.length === 0) {
+      // The strip only offers this when an eligible pair exists, so this is never reported
+      // as an age rejection — a prohibited family pairing is not an age problem.
       setMessages((prev) => [...prev, { id: `obs_nopair_${Date.now()}`, sender: "narrative", content: directed.adults_only
-        ? "That is only for adults, and no two adults are here for it."
+        ? "That isn't something the people here can do together."
         : "No one else is here to try that with yet — pick someone from Who's Here.", timestamp: new Date().toISOString() }]);
       return;
     }
