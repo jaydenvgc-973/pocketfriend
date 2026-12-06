@@ -49,7 +49,7 @@ export default function Home() {
     queryKey: ["user"],
     queryFn: () => base44.auth.me(),
     staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: false
   });
 
   // Refresh character data on every Home navigation so stale cards don't persist.
@@ -73,9 +73,9 @@ export default function Home() {
   // Passing [] while settings is still loading causes the bootstrap guard to run its
   // first recovery pass without anchor knowledge, self-lock recoveryFiredRef, and then
   // ignore anchors permanently even after settings loads with real IDs.
-  const anchorCharacterIds = (!isSettingsLoading && userSettings?.home_anchor_character_ids?.length)
-    ? userSettings.home_anchor_character_ids
-    : [];
+  const anchorCharacterIds = !isSettingsLoading && userSettings?.home_anchor_character_ids?.length ?
+  userSettings.home_anchor_character_ids :
+  [];
 
   const {
     allCharacters,
@@ -84,7 +84,7 @@ export default function Home() {
     isInitialLoading: isLoading,
     isRefreshing,
     isFinancialLoading,
-    financialIndex,
+    financialIndex
   } = useOwnedCharacters(currentUser, userSettings?.default_character_id || null, anchorCharacterIds);
 
   // Shared stable location hook — deletion-safe LKG, single source of truth
@@ -121,7 +121,7 @@ export default function Home() {
   // CRITICAL FIX: never gate on locationsData.length > 0 — an account with zero locations
   // is a valid state and must still render the homepage. Gating on length causes infinite spinner.
   const isLocationMapReady = !isLocationsLoading;
-  const locationMap = isLocationMapReady ? Object.fromEntries((locationsData || []).map(l => [l.id, l])) : {};
+  const locationMap = isLocationMapReady ? Object.fromEntries((locationsData || []).map((l) => [l.id, l])) : {};
 
 
 
@@ -139,16 +139,16 @@ export default function Home() {
 
   const deleteMutation = useMutation({
     mutationFn: async ({ id, cause, closeness }) => {
-      const activeOthers = characters.filter(c => c.id !== id && c.status !== "deleted");
-      const departed = characters.find(c => c.id === id);
+      const activeOthers = characters.filter((c) => c.id !== id && c.status !== "deleted");
+      const departed = characters.find((c) => c.id === id);
       if (departed) {
-        await Promise.all(activeOthers.map(c =>
-          base44.entities.Character.update(c.id, {
-            departed_characters: [
-              ...(c.departed_characters || []),
-              { name: departed.name, cause, relationship_closeness: closeness }
-            ]
-          })
+        await Promise.all(activeOthers.map((c) =>
+        base44.entities.Character.update(c.id, {
+          departed_characters: [
+          ...(c.departed_characters || []),
+          { name: departed.name, cause, relationship_closeness: closeness }]
+
+        })
         ));
       }
       return base44.entities.Character.delete(id);
@@ -158,23 +158,23 @@ export default function Home() {
       // Surgical cache remove — avoids full 300-record re-fetch just for a delete
       queryClient.setQueryData(["characters", currentUser?.email], (prev) => {
         if (!Array.isArray(prev)) return prev;
-        return prev.filter(c => c.id !== id);
+        return prev.filter((c) => c.id !== id);
       });
-    },
+    }
   });
 
   const moveAwayMutation = useMutation({
     mutationFn: async (id) => {
-      const activeOthers = characters.filter(c => c.id !== id && c.status !== "deleted" && c.status !== "moved_away");
-      const mover = characters.find(c => c.id === id);
+      const activeOthers = characters.filter((c) => c.id !== id && c.status !== "deleted" && c.status !== "moved_away");
+      const mover = characters.find((c) => c.id === id);
       if (mover) {
-        await Promise.all(activeOthers.map(c =>
-          base44.entities.Character.update(c.id, {
-            departed_characters: [
-              ...(c.departed_characters || []),
-              { name: mover.name, cause: "moved_away", relationship_closeness: "acquaintance" }
-            ]
-          })
+        await Promise.all(activeOthers.map((c) =>
+        base44.entities.Character.update(c.id, {
+          departed_characters: [
+          ...(c.departed_characters || []),
+          { name: mover.name, cause: "moved_away", relationship_closeness: "acquaintance" }]
+
+        })
         ));
       }
       return base44.entities.Character.update(id, { status: "moved_away" });
@@ -183,9 +183,9 @@ export default function Home() {
       // Surgical cache patch — mark moved_away without re-fetching
       queryClient.setQueryData(["characters", currentUser?.email], (prev) => {
         if (!Array.isArray(prev)) return prev;
-        return prev.map(c => c.id === id ? { ...c, status: "moved_away" } : c);
+        return prev.map((c) => c.id === id ? { ...c, status: "moved_away" } : c);
       });
-    },
+    }
   });
 
   const moveBackMutation = useMutation({
@@ -196,9 +196,9 @@ export default function Home() {
       // Surgical cache patch — restore active without re-fetching
       queryClient.setQueryData(["characters", currentUser?.email], (prev) => {
         if (!Array.isArray(prev)) return prev;
-        return prev.map(c => c.id === id ? { ...c, status: "active" } : c);
+        return prev.map((c) => c.id === id ? { ...c, status: "active" } : c);
       });
-    },
+    }
   });
 
   useEffect(() => {
@@ -229,10 +229,10 @@ export default function Home() {
       queryClient.removeQueries({ queryKey: ["homeUnread", email] });
       // Force immediate authoritative refetch of all authority sources
       await Promise.all([
-        queryClient.refetchQueries({ queryKey: ["characters", email] }),
-        queryClient.refetchQueries({ queryKey: ["locationReferences", email] }),
-        queryClient.refetchQueries({ queryKey: ["travelSessions", email] }),
-      ]);
+      queryClient.refetchQueries({ queryKey: ["characters", email] }),
+      queryClient.refetchQueries({ queryKey: ["locationReferences", email] }),
+      queryClient.refetchQueries({ queryKey: ["travelSessions", email] })]
+      );
     } finally {
       setIsSyncing(false);
     }
@@ -261,51 +261,51 @@ export default function Home() {
     const defaultId = userSettings?.default_character_id;
     if (!defaultId || staleDefaultClearedRef.current) return;
     if (!userSettings?.id || allCharacters.length === 0) return;
-    const exists = allCharacters.some(c => c.id === defaultId);
+    const exists = allCharacters.some((c) => c.id === defaultId);
     if (!exists) {
       staleDefaultClearedRef.current = true;
       console.log(`[Home] Stale default_character_id=${defaultId} — clearing from UserSettings`);
       base44.entities.UserSettings.update(userSettings.id, { default_character_id: null }).catch(() => {});
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userSettings?.default_character_id, userSettings?.id, allCharacters.length]);
 
-  const defaultChar = allCharacters.find(c => c.is_default);
-  const customChars = allCharacters.filter(c => !c.is_default && c.status !== "deleted" && c.status !== "soft_deleted" && c.status !== "merged");
-  
+  const defaultChar = allCharacters.find((c) => c.is_default);
+  const customChars = allCharacters.filter((c) => !c.is_default && c.status !== "deleted" && c.status !== "soft_deleted" && c.status !== "merged");
+
   // Use unified resolver to get homepage-eligible characters from the full merged pool
   const { activeCharacters } = getCharactersForHomepage(customChars, currentUser?.id, currentUser?.email);
-  
+
   // HOMEPAGE CARD ELIGIBILITY — STRICT RULE, NO FALLBACKS:
   // Standard homepage cards are generated only from records whose canonical
   // character_type is exactly "active_created_character". No other type is eligible.
   // Profile data, memories, relationships, finance records, or contact links do not
   // confer homepage eligibility. Vick uses VickServiceCard exclusively and does not
   // pass through this filter.
-  const activeCustomChars = activeCharacters
-    .filter(c =>
-      c.character_type === "active_created_character" &&
-      (c.status === "active" || !c.status) &&
-      !c.exclude_from_homepage
-    )
-    .sort((a, b) => {
-      const aAnchorIdx = anchorCharacterIds.indexOf(a.id);
-      const bAnchorIdx = anchorCharacterIds.indexOf(b.id);
-      // Both are anchors — sort by their declared priority order
-      if (aAnchorIdx !== -1 && bAnchorIdx !== -1) return aAnchorIdx - bAnchorIdx;
-      // Only a is an anchor — a comes first
-      if (aAnchorIdx !== -1) return -1;
-      // Only b is an anchor — b comes first
-      if (bAnchorIdx !== -1) return 1;
-      // Neither is an anchor — alphabetical
-      const nameA = (a.display_name || a.name || '').toLowerCase();
-      const nameB = (b.display_name || b.name || '').toLowerCase();
-      return nameA.localeCompare(nameB);
-    });
-  const movedAwayChars = customChars.filter(c => c.status === "moved_away" && c.character_type === "active_created_character");
+  const activeCustomChars = activeCharacters.
+  filter((c) =>
+  c.character_type === "active_created_character" && (
+  c.status === "active" || !c.status) &&
+  !c.exclude_from_homepage
+  ).
+  sort((a, b) => {
+    const aAnchorIdx = anchorCharacterIds.indexOf(a.id);
+    const bAnchorIdx = anchorCharacterIds.indexOf(b.id);
+    // Both are anchors — sort by their declared priority order
+    if (aAnchorIdx !== -1 && bAnchorIdx !== -1) return aAnchorIdx - bAnchorIdx;
+    // Only a is an anchor — a comes first
+    if (aAnchorIdx !== -1) return -1;
+    // Only b is an anchor — b comes first
+    if (bAnchorIdx !== -1) return 1;
+    // Neither is an anchor — alphabetical
+    const nameA = (a.display_name || a.name || '').toLowerCase();
+    const nameB = (b.display_name || b.name || '').toLowerCase();
+    return nameA.localeCompare(nameB);
+  });
+  const movedAwayChars = customChars.filter((c) => c.status === "moved_away" && c.character_type === "active_created_character");
   // Deceased characters awaiting record deletion stay reachable from here so their
   // profile (cause of death, deletion timing) remains accessible during the window.
-  const deceasedChars = customChars.filter(c => c.status === "deceased");
+  const deceasedChars = customChars.filter((c) => c.status === "deceased");
   const canCreate = true;
   const canMoveBack = movedAwayChars.length > 0;
   const showPerformanceWarning = activeCustomChars.length >= 7;
@@ -320,20 +320,20 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-background">
       <AnimatePresence>
-        {pendingDelete && (
-          <DeleteCharacterDialog
-            character={pendingDelete}
-            onConfirm={({ cause, closeness }) => deleteMutation.mutate({ id: pendingDelete.id, cause, closeness })}
-            onCancel={() => setPendingDelete(null)}
-          />
-        )}
+        {pendingDelete &&
+        <DeleteCharacterDialog
+          character={pendingDelete}
+          onConfirm={({ cause, closeness }) => deleteMutation.mutate({ id: pendingDelete.id, cause, closeness })}
+          onCancel={() => setPendingDelete(null)} />
+
+        }
       </AnimatePresence>
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3">
         <div className="max-w-lg mx-auto">
           {/* The header never widens the page: the title gives way (truncating) and the
-              controls keep their own space, so every control stays reachable on a phone. */}
+               controls keep their own space, so every control stays reachable on a phone. */}
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h1 className="min-w-0 truncate text-xl font-bold text-foreground">Pocketfriend</h1>
+            <h1 className="min-w-0 truncate text-xl font-bold text-foreground">DigiSideLife</h1>
             <div className="flex items-center gap-1.5 flex-shrink-0">
               <Link to="/groups">
                 <Button variant="ghost" size="icon" className="rounded-full text-muted-foreground hover:text-foreground">
@@ -344,15 +344,15 @@ export default function Home() {
                 onClick={handleRefreshSync}
                 disabled={isSyncing}
                 className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                title="Re-sync — discard stale cache and reload authoritative character state"
-              >
+                title="Re-sync — discard stale cache and reload authoritative character state">
+                
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
               </button>
               <button
                 onClick={() => setShowTroubleshooting(true)}
                 className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-                title="Troubleshoot Home page"
-              >
+                title="Troubleshoot Home page">
+                
                 <Wrench className="w-4 h-4" />
               </button>
               <Link to="/settings">
@@ -365,86 +365,86 @@ export default function Home() {
         </div>
       </div>
 
-      {isInitialLoading && allCharacters.length === 0 && (
-        <div className="max-w-lg mx-auto px-6 py-6 flex items-center justify-center min-h-[200px]">
+      {isInitialLoading && allCharacters.length === 0 &&
+      <div className="max-w-lg mx-auto px-6 py-6 flex items-center justify-center min-h-[200px]">
           <div className="w-8 h-8 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
         </div>
-      )}
+      }
 
-      {(!isInitialLoading || allCharacters.length > 0) && (
-        <div className="max-w-lg mx-auto px-6 py-6 pb-32 space-y-6">
+      {(!isInitialLoading || allCharacters.length > 0) &&
+      <div className="max-w-lg mx-auto px-6 py-6 pb-32 space-y-6">
 
-          {currentUser && (
-            <UserCard
-              user={currentUser}
-              settings={userSettings || {}}
-              settingsId={userSettings?.id}
-              settingsLoading={isSettingsLoading}
-              settingsError={isSettingsError}
-              locations={locationsData}
-              isLocationsLoading={isLocationsLoading}
-              isLocationsError={isLocationsError}
-            />
-          )}
-          {defaultChar && (
-            <div>
+          {currentUser &&
+        <UserCard
+          user={currentUser}
+          settings={userSettings || {}}
+          settingsId={userSettings?.id}
+          settingsLoading={isSettingsLoading}
+          settingsError={isSettingsError}
+          locations={locationsData}
+          isLocationsLoading={isLocationsLoading}
+          isLocationsError={isLocationsError} />
+
+        }
+          {defaultChar &&
+        <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Your character</p>
               <CharacterCard character={defaultChar} locationMap={locationMap} locationData={{}} financialRecord={financialIndex[defaultChar.id] || null} isFinancialLoading={isFinancialLoading} unreadCounts={getUnreadForCharacter(defaultChar.id)} />
             </div>
-          )}
-          {(defaultChar && activeCustomChars.length >= 1) || activeCustomChars.length >= 2 ? (
-            <CharacterInteractionSimulator
-              currentUser={currentUser}
-              userSettings={userSettings}
-              characters={[
-                ...(defaultChar ? [defaultChar] : []),
-                ...activeCustomChars,
-                ...allCharacters.filter(c =>
-                  ['npc_fictitious', 'npc_family_member', 'npc_regular', 'npc_world_service'].includes(c.character_type) &&
-                  c.status === 'active' &&
-                  !c.diagnostic_only &&
-                  !c.exclude_from_roster
-                ),
-              ]}
-            />
-          ) : null}
+        }
+          {defaultChar && activeCustomChars.length >= 1 || activeCustomChars.length >= 2 ?
+        <CharacterInteractionSimulator
+          currentUser={currentUser}
+          userSettings={userSettings}
+          characters={[
+          ...(defaultChar ? [defaultChar] : []),
+          ...activeCustomChars,
+          ...allCharacters.filter((c) =>
+          ['npc_fictitious', 'npc_family_member', 'npc_regular', 'npc_world_service'].includes(c.character_type) &&
+          c.status === 'active' &&
+          !c.diagnostic_only &&
+          !c.exclude_from_roster
+          )]
+          } /> :
 
-          {currentUser && (
-            <CommunityEventsStrip
-              currentUser={currentUser}
-              characters={[
-                ...(defaultChar ? [defaultChar] : []),
-                ...activeCustomChars,
-              ]}
-              allCharacters={allCharacters}
-            />
-          )}
+        null}
+
+          {currentUser &&
+        <CommunityEventsStrip
+          currentUser={currentUser}
+          characters={[
+          ...(defaultChar ? [defaultChar] : []),
+          ...activeCustomChars]
+          }
+          allCharacters={allCharacters} />
+
+        }
 
           <WeeklyPublicationCard />
           
-          {currentUser?.email && (
-            <VickServiceCard ownerEmail={currentUser.email} locationMap={locationMap} />
-          )}
+          {currentUser?.email &&
+        <VickServiceCard ownerEmail={currentUser.email} locationMap={locationMap} />
+        }
 
           <div>
-            {showPerformanceWarning && (
-              <div className="mb-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
+            {showPerformanceWarning &&
+          <div className="mb-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
                 <p className="text-xs font-medium text-amber-600 mb-1">⚠️ Performance Notice</p>
                 <p className="text-xs text-amber-600/80">You have {activeCustomChars.length} custom characters. The app may slow down with many active characters. Performance depends on your device.</p>
               </div>
-            )}
+          }
             <div className="flex items-center justify-between mb-3">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Custom characters ({verifiedActiveCustomChars.length})</p>
-              {canCreate && (
-                <Link to="/create">
+              {canCreate &&
+            <Link to="/create">
                   <motion.button whileTap={{ scale: 0.95 }} className="flex items-center gap-1.5 text-xs text-primary font-medium">
                     <Plus className="w-3.5 h-3.5" /> Create
                   </motion.button>
                 </Link>
-              )}
+            }
             </div>
-            {activeCustomChars.length === 0 && movedAwayChars.length === 0 && deceasedChars.length === 0 ? (
-              <Link to="/create">
+            {activeCustomChars.length === 0 && movedAwayChars.length === 0 && deceasedChars.length === 0 ?
+          <Link to="/create">
                 <motion.div whileTap={{ scale: 0.98 }} className="border-2 border-dashed border-border rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary/30 transition-colors">
                   <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-3">
                     <Plus className="w-5 h-5 text-primary" />
@@ -452,35 +452,35 @@ export default function Home() {
                   <p className="text-sm font-medium text-foreground">Create a character</p>
                   <p className="text-xs text-muted-foreground mt-1">Build someone with their own story</p>
                 </motion.div>
-              </Link>
-            ) : (
-              <div className="grid gap-3">
-                {verifiedActiveCustomChars.map(c => (
-                  <CharacterCard key={c.id} character={c}
-                    onDelete={(id) => setPendingDelete(characters.find(ch => ch.id === id))}
-                    onMoveAway={(id) => moveAwayMutation.mutate(id)}
-                    locationMap={locationMap}
-                    locationData={{}}
-                    financialRecord={financialIndex[c.id] || null}
-                    isFinancialLoading={isFinancialLoading}
-                    unreadCounts={getUnreadForCharacter(c.id)}
-                  />
-                ))}
-                {movedAwayChars.map(c => (
-                  <CharacterCard key={c.id} character={c} onMoveAway={() => moveBackMutation.mutate(c.id)} locationMap={locationMap} locationData={{}} financialRecord={financialIndex[c.id] || null} isFinancialLoading={isFinancialLoading} unreadCounts={getUnreadForCharacter(c.id)} />
-                ))}
-                {deceasedChars.map(c => (
-                  <Link key={c.id} to={`/profile/${c.id}`} className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-border bg-card">
+              </Link> :
+
+          <div className="grid gap-3">
+                {verifiedActiveCustomChars.map((c) =>
+            <CharacterCard key={c.id} character={c}
+            onDelete={(id) => setPendingDelete(characters.find((ch) => ch.id === id))}
+            onMoveAway={(id) => moveAwayMutation.mutate(id)}
+            locationMap={locationMap}
+            locationData={{}}
+            financialRecord={financialIndex[c.id] || null}
+            isFinancialLoading={isFinancialLoading}
+            unreadCounts={getUnreadForCharacter(c.id)} />
+
+            )}
+                {movedAwayChars.map((c) =>
+            <CharacterCard key={c.id} character={c} onMoveAway={() => moveBackMutation.mutate(c.id)} locationMap={locationMap} locationData={{}} financialRecord={financialIndex[c.id] || null} isFinancialLoading={isFinancialLoading} unreadCounts={getUnreadForCharacter(c.id)} />
+            )}
+                {deceasedChars.map((c) =>
+            <Link key={c.id} to={`/profile/${c.id}`} className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-border bg-card">
                     <span className="text-sm text-foreground truncate">{c.display_name || c.name}</span>
                     <span className="text-[11px] text-muted-foreground text-right flex-shrink-0">
-                      Deceased{isDeletionCompleted(c)
-                        ? " · record removed"
-                        : c.death_deletion_scheduled_at
-                          ? ` · deletion due ${new Date(c.death_deletion_scheduled_at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true })} Eastern`
-                          : ""}
+                      Deceased{isDeletionCompleted(c) ?
+                " · record removed" :
+                c.death_deletion_scheduled_at ?
+                ` · deletion due ${new Date(c.death_deletion_scheduled_at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true })} Eastern` :
+                ""}
                     </span>
                   </Link>
-                ))}
+            )}
                 <Link to="/create">
                   <motion.div whileTap={{ scale: 0.98 }} className="border-2 border-dashed border-border rounded-2xl p-6 flex items-center justify-center cursor-pointer hover:border-primary/30 transition-colors">
                     <Plus className="w-4 h-4 text-muted-foreground mr-2" />
@@ -491,194 +491,194 @@ export default function Home() {
                   <NPCContactPanel />
                 </div>
               </div>
-            )}
+          }
           </div>
         </div>
-      )}
+      }
 
       <DailyAchievementReminder />
 
       {/* Lifecycle event popups — session-gated, idempotent */}
-      {graduationEvents.length > 0 && (
-        <GraduationEventModal
-          events={graduationEvents}
-          onDismiss={() => setGraduationEvents([])}
-        />
-      )}
-      {pendingReleases.length > 0 && graduationEvents.length === 0 && (
-        <IncarcerationReleaseModal
-          releases={pendingReleases}
-          onDismiss={() => setPendingReleases([])}
-        />
-      )}
+      {graduationEvents.length > 0 &&
+      <GraduationEventModal
+        events={graduationEvents}
+        onDismiss={() => setGraduationEvents([])} />
+
+      }
+      {pendingReleases.length > 0 && graduationEvents.length === 0 &&
+      <IncarcerationReleaseModal
+        releases={pendingReleases}
+        onDismiss={() => setPendingReleases([])} />
+
+      }
 
       <TroubleshootingPanelHome
         isOpen={showTroubleshooting}
         onClose={() => setShowTroubleshooting(false)}
-        ownerEmail={currentUser?.email}
-      />
+        ownerEmail={currentUser?.email} />
+      
       {/* Carry on without me: the character continues their own plan alone. They move to the
-          invited place only if they are not already there, through the established
-          updateCharacterLocation writer (which owns every movement restriction). The User's
-          location, page and scene state are never touched. */}
-      {invitations && (
-        <InviteOutModal
-          invitations={invitations}
-          onAccept={async (invite) => {
-            // Gathering Room invitation: enter through the established entry function,
-            // then open the actual Gathering Room — never the Scenes page.
-            if (invite.isGatheringRoom) {
-              const clearInvite = () => {
-                const remaining = invitations.filter(i => i.characterId !== invite.characterId);
-                setInvitations(remaining.length > 0 ? remaining : null);
-                if (settings[0]?.id) {
-                  base44.entities.UserSettings.update(settings[0].id, {
-                    pending_character_invites: remaining,
-                  }).catch(() => {});
-                }
-                return remaining;
-              };
-              try {
-                await base44.functions.invoke('admitToGatheringRoom', {
-                  gathering_room_id: invite.gatheringRoomId,
-                  character_ids: [invite.characterId],
-                });
-              } catch (err) {
-                const data = err?.response?.data || err?.data || {};
-                if (data.error === 'already_in_room') {
-                  clearInvite();
-                  navigate(`/gathering-room/${invite.gatheringRoomId}`);
-                  return;
-                }
-                alert(data.message || data.error || `Could not enter ${invite.locationName}.`);
+           invited place only if they are not already there, through the established
+           updateCharacterLocation writer (which owns every movement restriction). The User's
+           location, page and scene state are never touched. */}
+      {invitations &&
+      <InviteOutModal
+        invitations={invitations}
+        onAccept={async (invite) => {
+          // Gathering Room invitation: enter through the established entry function,
+          // then open the actual Gathering Room — never the Scenes page.
+          if (invite.isGatheringRoom) {
+            const clearInvite = () => {
+              const remaining = invitations.filter((i) => i.characterId !== invite.characterId);
+              setInvitations(remaining.length > 0 ? remaining : null);
+              if (settings[0]?.id) {
+                base44.entities.UserSettings.update(settings[0].id, {
+                  pending_character_invites: remaining
+                }).catch(() => {});
+              }
+              return remaining;
+            };
+            try {
+              await base44.functions.invoke('admitToGatheringRoom', {
+                gathering_room_id: invite.gatheringRoomId,
+                character_ids: [invite.characterId]
+              });
+            } catch (err) {
+              const data = err?.response?.data || err?.data || {};
+              if (data.error === 'already_in_room') {
+                clearInvite();
+                navigate(`/gathering-room/${invite.gatheringRoomId}`);
                 return;
               }
-              clearInvite();
-              navigate(`/gathering-room/${invite.gatheringRoomId}`);
+              alert(data.message || data.error || `Could not enter ${invite.locationName}.`);
               return;
             }
+            clearInvite();
+            navigate(`/gathering-room/${invite.gatheringRoomId}`);
+            return;
+          }
 
-            base44.functions.invoke('recordCharacterInviteAccepted', {
-              characterId: invite.characterId,
-              locationId: invite.locationId,
-              inviteType: invite.inviteType,
+          base44.functions.invoke('recordCharacterInviteAccepted', {
+            characterId: invite.characterId,
+            locationId: invite.locationId,
+            inviteType: invite.inviteType
+          }).catch(() => {});
+
+          const remaining = invitations.filter((i) => i.characterId !== invite.characterId);
+          setInvitations(remaining.length > 0 ? remaining : null);
+
+          const charIds = invite.characterIds ? invite.characterIds.join(",") : invite.characterId;
+          navigate(`/scene?locationId=${invite.locationId}&characterIds=${charIds}`);
+        }}
+        onMaybeLater={(inv) => {
+          // Character goes anyway — user just isn't joining
+          // Maybe later / Decline never authorize Gathering Room entry.
+          if (!inv.isGatheringRoom) {
+            base44.functions.invoke('recordCharacterInviteDeclined', {
+              characterId: inv.characterId,
+              locationId: inv.locationId
             }).catch(() => {});
-
-            const remaining = invitations.filter(i => i.characterId !== invite.characterId);
-            setInvitations(remaining.length > 0 ? remaining : null);
-            
-            const charIds = invite.characterIds ? invite.characterIds.join(",") : invite.characterId;
-            navigate(`/scene?locationId=${invite.locationId}&characterIds=${charIds}`);
-          }}
-          onMaybeLater={(inv) => {
-            // Character goes anyway — user just isn't joining
-            // Maybe later / Decline never authorize Gathering Room entry.
-            if (!inv.isGatheringRoom) {
-              base44.functions.invoke('recordCharacterInviteDeclined', {
-                characterId: inv.characterId,
-                locationId: inv.locationId,
-              }).catch(() => {});
-            }
-            const remaining = invitations.filter(i => i.characterId !== inv.characterId);
-            setInvitations(remaining.length > 0 ? remaining : null);
-          }}
-          onCarryOn={async (inv) => {
-            if (carryOnBusy) return;
-            setCarryOnBusy(true);
-            try {
-              // Gathering Room invitation: this selection authorizes this one entry.
-              // The character becomes a real participant through the existing entry
-              // function; the user is not admitted and stays exactly where they are.
-              if (inv.isGatheringRoom) {
-                // Already inside the room: this selection only resolves the invitation.
-                // The character is left exactly as they are — never removed, re-added or
-                // reset — so no entry call is made for them.
-                if (!inv.characterAlreadyPresent) {
-                  try {
-                    await base44.functions.invoke('admitToGatheringRoom', {
-                      gathering_room_id: inv.gatheringRoomId,
-                      character_ids: [inv.characterId],
-                      character_only: true,
-                    });
-                  } catch (err) {
-                    const data = err?.response?.data || err?.data || {};
-                    throw new Error(data.message || data.error || err?.message || 'the entry was not confirmed');
-                  }
-                }
-                const remaining = invitations.filter(i => i.characterId !== inv.characterId);
-                setInvitations(remaining.length > 0 ? remaining : null);
-                if (settings[0]?.id) {
-                  await base44.entities.UserSettings.update(settings[0].id, {
-                    pending_character_invites: remaining,
-                  }).catch(() => {});
-                  queryClient.invalidateQueries({ queryKey: ["userSettings"] });
-                }
-                queryClient.invalidateQueries({ queryKey: ["gatheringRooms"] });
-                queryClient.invalidateQueries({ queryKey: ["myActiveGatheringRoomSession"] });
-                // The character's authoritative location changed through the entry
-                // function — refresh the roster the same way Travel entry does.
-                queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
-                return;
-              }
-
-              const char = allCharacters.find(c => c.id === inv.characterId);
-              const alreadyThere = char && (
-                char.resolved_current_location_id === inv.locationId ||
-                (!char.resolved_current_location_id && char.resolved_current_location_name === inv.locationName)
-              );
-              if (!alreadyThere) {
-                const res = await base44.functions.invoke("updateCharacterLocation", {
-                  characterId: inv.characterId,
-                  locationId: inv.locationId,
-                  locationName: inv.locationName,
-                  presenceStatus: "visiting",
-                  locationType: "visit",
-                  sourceReason: "invite_carry_on_without_user",
-                });
-                const result = res?.data || res;
-                if (result?.success === false) {
-                  throw new Error(result?.reason || result?.error || "Move was not confirmed");
+          }
+          const remaining = invitations.filter((i) => i.characterId !== inv.characterId);
+          setInvitations(remaining.length > 0 ? remaining : null);
+        }}
+        onCarryOn={async (inv) => {
+          if (carryOnBusy) return;
+          setCarryOnBusy(true);
+          try {
+            // Gathering Room invitation: this selection authorizes this one entry.
+            // The character becomes a real participant through the existing entry
+            // function; the user is not admitted and stays exactly where they are.
+            if (inv.isGatheringRoom) {
+              // Already inside the room: this selection only resolves the invitation.
+              // The character is left exactly as they are — never removed, re-added or
+              // reset — so no entry call is made for them.
+              if (!inv.characterAlreadyPresent) {
+                try {
+                  await base44.functions.invoke('admitToGatheringRoom', {
+                    gathering_room_id: inv.gatheringRoomId,
+                    character_ids: [inv.characterId],
+                    character_only: true
+                  });
+                } catch (err) {
+                  const data = err?.response?.data || err?.data || {};
+                  throw new Error(data.message || data.error || err?.message || 'the entry was not confirmed');
                 }
               }
-              // Resolve through the existing invitation lifecycle so it does not reappear.
-              const remaining = invitations.filter(i => i.characterId !== inv.characterId);
+              const remaining = invitations.filter((i) => i.characterId !== inv.characterId);
               setInvitations(remaining.length > 0 ? remaining : null);
               if (settings[0]?.id) {
                 await base44.entities.UserSettings.update(settings[0].id, {
-                  pending_character_invites: remaining,
+                  pending_character_invites: remaining
                 }).catch(() => {});
                 queryClient.invalidateQueries({ queryKey: ["userSettings"] });
               }
-            } catch (err) {
-              alert(`Could not let ${inv.characterName} carry on: ${err?.message || "the move was not confirmed"}.`);
-            } finally {
-              setCarryOnBusy(false);
+              queryClient.invalidateQueries({ queryKey: ["gatheringRooms"] });
+              queryClient.invalidateQueries({ queryKey: ["myActiveGatheringRoomSession"] });
+              // The character's authoritative location changed through the entry
+              // function — refresh the roster the same way Travel entry does.
+              queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
+              return;
             }
-          }}
-          busy={carryOnBusy}
-          onDecline={(inv) => {
-            // Character still goes — user declined the invite but the character had their own plan
-            // Maybe later / Decline never authorize Gathering Room entry.
-            if (!inv.isGatheringRoom) {
-              base44.functions.invoke('recordCharacterInviteDeclined', {
+
+            const char = allCharacters.find((c) => c.id === inv.characterId);
+            const alreadyThere = char && (
+            char.resolved_current_location_id === inv.locationId ||
+            !char.resolved_current_location_id && char.resolved_current_location_name === inv.locationName);
+
+            if (!alreadyThere) {
+              const res = await base44.functions.invoke("updateCharacterLocation", {
                 characterId: inv.characterId,
                 locationId: inv.locationId,
-              }).catch(() => {});
+                locationName: inv.locationName,
+                presenceStatus: "visiting",
+                locationType: "visit",
+                sourceReason: "invite_carry_on_without_user"
+              });
+              const result = res?.data || res;
+              if (result?.success === false) {
+                throw new Error(result?.reason || result?.error || "Move was not confirmed");
+              }
             }
-            const remaining = invitations.filter(i => i.characterId !== inv.characterId);
+            // Resolve through the existing invitation lifecycle so it does not reappear.
+            const remaining = invitations.filter((i) => i.characterId !== inv.characterId);
             setInvitations(remaining.length > 0 ? remaining : null);
-          }}
-          onClose={() => {
             if (settings[0]?.id) {
-              base44.entities.UserSettings.update(settings[0].id, {
-                pending_character_invites: [],
+              await base44.entities.UserSettings.update(settings[0].id, {
+                pending_character_invites: remaining
               }).catch(() => {});
+              queryClient.invalidateQueries({ queryKey: ["userSettings"] });
             }
-            setInvitations(null);
-          }}
-        />
-      )}
+          } catch (err) {
+            alert(`Could not let ${inv.characterName} carry on: ${err?.message || "the move was not confirmed"}.`);
+          } finally {
+            setCarryOnBusy(false);
+          }
+        }}
+        busy={carryOnBusy}
+        onDecline={(inv) => {
+          // Character still goes — user declined the invite but the character had their own plan
+          // Maybe later / Decline never authorize Gathering Room entry.
+          if (!inv.isGatheringRoom) {
+            base44.functions.invoke('recordCharacterInviteDeclined', {
+              characterId: inv.characterId,
+              locationId: inv.locationId
+            }).catch(() => {});
+          }
+          const remaining = invitations.filter((i) => i.characterId !== inv.characterId);
+          setInvitations(remaining.length > 0 ? remaining : null);
+        }}
+        onClose={() => {
+          if (settings[0]?.id) {
+            base44.entities.UserSettings.update(settings[0].id, {
+              pending_character_invites: []
+            }).catch(() => {});
+          }
+          setInvitations(null);
+        }} />
+
+      }
       <BottomNav />
-    </div>
-  );
+    </div>);
+
 }
