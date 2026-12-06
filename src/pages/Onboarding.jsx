@@ -48,26 +48,26 @@ export default function Onboarding() {
 
   // Rotating atmospheric loading phrases
   const loadingPhrases = [
-    "Getting your world ready…",
-    "Preparing your characters…",
-    "Loading your world…",
-    "Syncing conversations…",
-    "Almost ready…",
-  ];
+  "Getting your world ready…",
+  "Preparing your characters…",
+  "Loading your world…",
+  "Syncing conversations…",
+  "Almost ready…"];
+
   const [phraseIndex, setPhraseIndex] = useState(0);
 
   const { data: currentUser } = useQuery({
     queryKey: ['user'],
     queryFn: () => base44.auth.me(),
     staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: false
   });
 
   // Rotate phrases while loading
   useEffect(() => {
     if (!isCheckingAccount) return;
     const interval = setInterval(() => {
-      setPhraseIndex(i => (i + 1) % loadingPhrases.length);
+      setPhraseIndex((i) => (i + 1) % loadingPhrases.length);
     }, 2000);
     return () => clearInterval(interval);
   }, [isCheckingAccount]);
@@ -117,13 +117,13 @@ export default function Onboarding() {
         }
 
         // STEP 3: Classify account — onboarding needed or returning user?
-        const qualifying = (characters || []).filter(c =>
-          c.status !== 'deleted' && c.status !== 'soft_deleted' && c.status !== 'merged' &&
-          (
-            c.character_type === "active_created_character" ||
-            c.character_type === "npc_fictitious" ||
-            c.character_type === "NPC_fictitious"
-          )
+        const qualifying = (characters || []).filter((c) =>
+        c.status !== 'deleted' && c.status !== 'soft_deleted' && c.status !== 'merged' && (
+
+        c.character_type === "active_created_character" ||
+        c.character_type === "npc_fictitious" ||
+        c.character_type === "NPC_fictitious")
+
         );
 
         if (qualifying.length === 0) {
@@ -246,7 +246,7 @@ Return JSON matching this schema exactly:
       romantic_level: 0,
       attraction_level: 0,
       chosen_family_level: 100,
-      owner_email: currentUser?.email,
+      owner_email: currentUser?.email
     };
 
     const promptText = buildSystemPrompt(data);
@@ -271,7 +271,7 @@ Return JSON matching this schema exactly:
     } else {
       await base44.entities.UserSettings.create({
         has_completed_onboarding: true,
-        owner_email: currentUser?.email,
+        owner_email: currentUser?.email
       });
     }
 
@@ -291,45 +291,45 @@ Return JSON matching this schema exactly:
         backgroundImage: `url(${BG_IMAGE})`,
         backgroundSize: "cover",
         backgroundPosition: "center top",
-        backgroundRepeat: "no-repeat",
-      }}
-    >
+        backgroundRepeat: "no-repeat"
+      }}>
+      
       {/* Dark gradient overlay at bottom for legibility */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
 
       {/* Content panel pinned to bottom */}
       <div className="relative z-10 w-full max-w-sm px-6 pb-16 pt-8">
         <AnimatePresence mode="wait">
-          {step === 0 && (
-            <motion.div
-              key="intro"
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.4 }}
-              className="text-center space-y-5"
-            >
+          {step === 0 &&
+          <motion.div
+            key="intro"
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            transition={{ duration: 0.4 }}
+            className="text-center space-y-5">
+            
               {/* Logo / brand */}
               <div className="space-y-2">
-                <h1 className="text-3xl font-bold text-white tracking-tight">Pocketfriend</h1>
+                <h1 className="text-3xl font-bold text-white tracking-tight">DigiSideLife</h1>
                 <p className="text-white/70 text-sm leading-relaxed">
                   A character that feels real.<br />Built to push back, not just agree.
                 </p>
               </div>
 
               {/* ── State: Loading / preloading Home foundation ── */}
-              {isLoading && (
-                <div className="flex flex-col items-center gap-3">
+              {isLoading &&
+            <div className="flex flex-col items-center gap-3">
                   <div className="w-full h-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center gap-2">
                     <Loader2 className="w-4 h-4 text-white/60 animate-spin" />
                     <motion.span
-                      key={phraseIndex}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.6 }}
-                      className="text-white/60 text-sm"
-                    >
+                  key={phraseIndex}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.6 }}
+                  className="text-white/60 text-sm">
+                  
                       {loadingPhrases[phraseIndex]}
                     </motion.span>
                   </div>
@@ -337,95 +337,95 @@ Return JSON matching this schema exactly:
                     Go to homepage →
                   </Link>
                 </div>
-              )}
+            }
 
               {/* ── State: Readiness check failed ── */}
-              {!isLoading && readinessError && (
-                <div className="flex flex-col items-center gap-3">
+              {!isLoading && readinessError &&
+            <div className="flex flex-col items-center gap-3">
                   <Link
-                    to="/home"
-                    className="block w-full h-12 rounded-xl bg-white text-center font-semibold text-base leading-[48px] text-gray-900 hover:bg-white/90 transition-colors shadow-lg"
-                  >
+                to="/home"
+                className="block w-full h-12 rounded-xl bg-white text-center font-semibold text-base leading-[48px] text-gray-900 hover:bg-white/90 transition-colors shadow-lg">
+                
                     Go to homepage →
                   </Link>
                   <p className="text-xs text-white/50">Having trouble loading? Tap above to continue.</p>
                 </div>
-              )}
+            }
 
               {/* ── State: Returning user — Home is preloaded and ready ── */}
-              {!isLoading && !readinessError && homeReady && (
-                <div className="space-y-3">
+              {!isLoading && !readinessError && homeReady &&
+            <div className="space-y-3">
                   <Link
-                    to="/home"
-                    className="block w-full h-12 rounded-xl bg-primary text-center font-semibold text-base leading-[48px] text-white hover:bg-primary/90 transition-colors shadow-lg shadow-primary/30"
-                  >
+                to="/home"
+                className="block w-full h-12 rounded-xl bg-primary text-center font-semibold text-base leading-[48px] text-white hover:bg-primary/90 transition-colors shadow-lg shadow-primary/30">
+                
                     Enter →
                   </Link>
                   <p className="text-xs text-white/40 text-center">Your world is ready</p>
                 </div>
-              )}
+            }
 
               {/* ── State: Empty account — first-time onboarding ── */}
-              {!isLoading && !readinessError && isTrulyEmptyAccount && (
-                <div className="space-y-3">
+              {!isLoading && !readinessError && isTrulyEmptyAccount &&
+            <div className="space-y-3">
                   <Button
-                    onClick={() => setStep(1)}
-                    className="w-full h-12 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-base shadow-lg shadow-primary/30"
-                  >
+                onClick={() => setStep(1)}
+                className="w-full h-12 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold text-base shadow-lg shadow-primary/30">
+                
                     Get started
                   </Button>
                   <Link to="/home" className="block text-center text-xs text-white/40 hover:text-white/70 transition-colors">
                     Go to homepage →
                   </Link>
                 </div>
-              )}
+            }
             </motion.div>
-          )}
+          }
 
-          {step === 1 && (
-            <motion.div
-              key="name"
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.4 }}
-              className="space-y-5"
-            >
+          {step === 1 &&
+          <motion.div
+            key="name"
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            transition={{ duration: 0.4 }}
+            className="space-y-5">
+            
               <div>
                 <h2 className="text-xl font-bold text-white">Name your character</h2>
                 <p className="text-white/60 text-sm mt-1">What do you want to call them?</p>
               </div>
               <Input
-                value={characterName}
-                onChange={e => setCharacterName(e.target.value)}
-                placeholder="e.g. Kelvin"
-                className="h-12 rounded-xl text-base bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-primary"
-                onKeyDown={e => e.key === "Enter" && characterName.trim() && handleCreate()}
-              />
+              value={characterName}
+              onChange={(e) => setCharacterName(e.target.value)}
+              placeholder="e.g. Kelvin"
+              className="h-12 rounded-xl text-base bg-white/10 border-white/20 text-white placeholder:text-white/40 focus:border-primary"
+              onKeyDown={(e) => e.key === "Enter" && characterName.trim() && handleCreate()} />
+            
               <Button
-                onClick={handleCreate}
-                disabled={!characterName.trim() || isSubmitting}
-                className="w-full h-12 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold shadow-lg shadow-primary/30"
-              >
-                {isSubmitting ? (
-                  <span className="flex items-center gap-2">
+              onClick={handleCreate}
+              disabled={!characterName.trim() || isSubmitting}
+              className="w-full h-12 rounded-xl bg-primary hover:bg-primary/90 text-white font-semibold shadow-lg shadow-primary/30">
+              
+                {isSubmitting ?
+              <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Building your character…
-                  </span>
-                ) : (
-                  "Create character"
-                )}
+                  </span> :
+
+              "Create character"
+              }
               </Button>
               <button
-                onClick={() => setStep(0)}
-                className="w-full text-center text-xs text-white/40 hover:text-white/70 transition-colors"
-              >
+              onClick={() => setStep(0)}
+              className="w-full text-center text-xs text-white/40 hover:text-white/70 transition-colors">
+              
                 ← Back
               </button>
             </motion.div>
-          )}
+          }
         </AnimatePresence>
       </div>
-    </div>
-  );
+    </div>);
+
 }
