@@ -707,9 +707,15 @@ export default function CharacterProfile() {
               <div className="flex items-center gap-2 mb-4">
                 <User className="w-4 h-4 text-primary" />
                 <p className="text-xs text-primary font-semibold uppercase tracking-wider">Main Identity</p>
-                {ageLabel && (
-                  <span className="text-xs text-muted-foreground ml-2">• {ageLabel}</span>
-                )}
+              </div>
+
+              {/* Age is a field of Main Identity itself, beside the other identity facts: the
+                  exact age when it is known (a recorded birthday or the character's saved age),
+                  the recorded age range when that is all the record holds, and an honest dash
+                  when the record carries no age at all. */}
+              <div className="mb-4 text-xs">
+                <p className="text-muted-foreground uppercase tracking-wider mb-1">Age</p>
+                <p className="text-foreground font-medium">{ageLabel || "—"}</p>
               </div>
 
               <div className="grid grid-cols-5 gap-4 text-xs">
