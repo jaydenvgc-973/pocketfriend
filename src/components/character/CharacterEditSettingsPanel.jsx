@@ -683,7 +683,7 @@ function BirthdayZodiacEditor({ character }) {
       </div>
       <div className="space-y-2">
         <p className="text-[10px] text-muted-foreground">
-          Age: <span className="text-foreground font-medium">{age !== null ? `${age}` : '—'}</span>
+          Age: <span className="text-foreground font-medium">{age !== null ? `${age}` : (character.age_range || '—')}</span>
         </p>
         <div>
           <p className="text-[10px] text-muted-foreground mb-1">Birthday</p>

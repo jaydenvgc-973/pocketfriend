@@ -373,13 +373,17 @@ export default function CharacterProfile() {
 
   const zodiacSign = character?.birthday ? getZodiacSign(character.birthday) : (character?.zodiac_sign || null);
   const zodiacData = zodiacSign ? ZODIAC_SIGNS[zodiacSign] : null;
-  // A recorded birthday gives the current age. Without one, the character's saved age is
-  // their age — an existing character never needs a birthday to have an age.
-  const age = character?.birthday
-    ? calculateAge(character.birthday)
-    : (Number.isFinite(Number(character?.age)) && character?.age !== '' && character?.age !== null && character?.age !== undefined
-      ? Math.floor(Number(character.age))
-      : null);
+  // A recorded birthday gives the current age. Without one — or with one that cannot be read
+  // as a date — the character's saved age is their age: an existing character never needs a
+  // birthday to have an age. When neither an exact age nor a readable birthday exists, the age
+  // the character was created with (their age range) is what they have, and it is shown in this
+  // same place. Nothing is invented and an appearance age is never presented as their age.
+  const birthdayAge = character?.birthday ? calculateAge(character.birthday) : null;
+  const savedAge = Number.isFinite(Number(character?.age)) && character?.age !== '' && character?.age !== null && character?.age !== undefined
+    ? Math.floor(Number(character.age))
+    : null;
+  const age = Number.isFinite(birthdayAge) ? birthdayAge : savedAge;
+  const ageLabel = age !== null ? `${age} years old` : (character?.age_range || null);
 
   const handleConvertNPC = useCallback((rel) => {
     setPromotingNPC({ rel, sourceCharacter: character });
@@ -703,8 +707,8 @@ export default function CharacterProfile() {
               <div className="flex items-center gap-2 mb-4">
                 <User className="w-4 h-4 text-primary" />
                 <p className="text-xs text-primary font-semibold uppercase tracking-wider">Main Identity</p>
-                {age !== null && (
-                  <span className="text-xs text-muted-foreground ml-2">• {age} years old</span>
+                {ageLabel && (
+                  <span className="text-xs text-muted-foreground ml-2">• {ageLabel}</span>
                 )}
               </div>
 
