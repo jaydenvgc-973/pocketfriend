@@ -38,7 +38,9 @@ export function isLocationOpen(location, currentTime = new Date()) {
   const todayEntries = daySpecific.filter(h => h.day_of_week === dayOfWeek);
 
   if (todayEntries.length > 0) {
-    return todayEntries.some(h => isInWindowLH(currentMinutes, h.open_time, h.close_time));
+    // A day explicitly marked Closed is closed for the whole day.
+    if (todayEntries.every(h => h.closed === true)) return false;
+    return todayEntries.some(h => h.closed !== true && isInWindowLH(currentMinutes, h.open_time, h.close_time));
   }
 
   if (daySpecific.length > 0 && todayEntries.length === 0) {
@@ -47,7 +49,8 @@ export function isLocationOpen(location, currentTime = new Date()) {
 
   // Day-agnostic entries apply every day
   if (dayAgnostic.length > 0) {
-    return dayAgnostic.some(h => isInWindowLH(currentMinutes, h.open_time, h.close_time));
+    if (dayAgnostic.every(h => h.closed === true)) return false;
+    return dayAgnostic.some(h => h.closed !== true && isInWindowLH(currentMinutes, h.open_time, h.close_time));
   }
 
   return null;
@@ -61,9 +64,9 @@ export function isLocationOpen(location, currentTime = new Date()) {
  * already-configured hours apply to the space a character is actually in.
  */
 export function getSpaceOperatingHours(location, workplace) {
-  if (Array.isArray(workplace?.operating_hours) && workplace.operating_hours.length > 0) {
-    return workplace.operating_hours;
-  }
+  // A workspace's hours are its own. The property being open never opens the workspace,
+  // and the property's hours are never substituted for the workspace's own.
+  if (workplace) return Array.isArray(workplace.operating_hours) ? workplace.operating_hours : [];
   return Array.isArray(location?.operating_hours) ? location.operating_hours : [];
 }
 

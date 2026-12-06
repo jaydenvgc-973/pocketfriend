@@ -62,8 +62,10 @@ export function isLocationActiveNow(location) {
   const todayEntries = daySpecificEntries.filter(w => w.day_of_week === currentDay);
 
   if (todayEntries.length > 0) {
+    // A day explicitly marked Closed is closed for the whole day.
+    if (todayEntries.every(w => w.closed === true)) return false;
     // There are hours defined specifically for today — use them
-    return todayEntries.some(w => isInWindow(currentMinutes, w.open_time, w.close_time));
+    return todayEntries.some(w => w.closed !== true && isInWindow(currentMinutes, w.open_time, w.close_time));
   }
 
   if (daySpecificEntries.length > 0 && todayEntries.length === 0) {
@@ -73,7 +75,8 @@ export function isLocationActiveNow(location) {
 
   // Only day-agnostic entries exist (no day_of_week) — apply to every day
   if (dayAgnosticEntries.length > 0) {
-    return dayAgnosticEntries.some(w => isInWindow(currentMinutes, w.open_time, w.close_time));
+    if (dayAgnosticEntries.every(w => w.closed === true)) return false;
+    return dayAgnosticEntries.some(w => w.closed !== true && isInWindow(currentMinutes, w.open_time, w.close_time));
   }
 
   return null; // No usable entries — unknown
@@ -100,10 +103,11 @@ export function isCharacterOnShift(characterId, location) {
   const currentMinutes = getLocalMinutes();
   const currentDay = getLocalDay();
 
-  // CRITICAL: Only use stored shift.days. If no days are stored, do NOT default to Mon-Fri.
-  // A missing days array means the shift applies any day (always-active shift).
-  // Defaulting to Mon-Fri would fabricate a schedule for night/weekend workers.
-  if (shift.days?.length > 0 && !shift.days.includes(currentDay)) return false;
+  // A DAY THE USER DID NOT SELECT IS NOT A WORK DAY.
+  // No stored days means no selected work day at all — never "every day", never Mon–Fri,
+  // and never inherited from a workspace's operating hours. Employment is not a schedule.
+  if (!Array.isArray(shift.days) || shift.days.length === 0) return false;
+  if (!shift.days.includes(currentDay)) return false;
 
   return isInWindow(currentMinutes, shift.start, shift.end);
 }
@@ -173,10 +177,10 @@ export function isCharacterAtWork(character, workplaceLocation = null) {
   const currentMinutes = getLocalMinutes();
   const currentDay = getLocalDay();
 
-  // CRITICAL: Only check days if they are explicitly stored. If work_days is empty/missing,
-  // do NOT default to Mon-Fri. A character with stored start/end but no days stored
-  // means "we know the hours but not which days" — treat as unknown days (skip day check).
-  if (workDays?.length > 0 && !workDays.includes(currentDay)) return false;
+  // NULL MEANS NO WORK. Stored hours without a selected working day are not a schedule:
+  // the character has no shift today, so they are not at work and no shift is invented.
+  if (!Array.isArray(workDays) || workDays.length === 0) return false;
+  if (!workDays.includes(currentDay)) return false;
 
   // Is a work day AND within work hours — return true
   return isInWindow(currentMinutes, workStart, workEnd);

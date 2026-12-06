@@ -9,7 +9,7 @@ const DAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const EVERY_DAY = 'every';
 
 const keyOf = (day) => (day === null || day === undefined ? EVERY_DAY : day);
-const groupKeyOf = (h) => `${keyOf(h.day_of_week)}|${h.open_time}|${h.close_time}|${h.note || ''}`;
+const groupKeyOf = (h) => `${keyOf(h.day_of_week)}|${h.open_time}|${h.close_time}|${h.note || ''}|${h.closed === true}`;
 
 const dayLabel = (days) => {
   if (days.includes(EVERY_DAY)) return 'Every day';
@@ -19,7 +19,7 @@ const dayLabel = (days) => {
     .join(', ');
 };
 
-const emptyDraft = () => ({ days: [], open: '09:00', close: '17:00', note: '' });
+const emptyDraft = () => ({ days: [], open: '09:00', close: '17:00', note: '', closed: false });
 
 /**
  * Hours of operation.
@@ -40,7 +40,7 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
     list.forEach(h => {
       const key = groupKeyOf(h);
       if (!map.has(key)) {
-        map.set(key, { key, open_time: h.open_time, close_time: h.close_time, note: h.note || '', days: [] });
+        map.set(key, { key, open_time: h.open_time, close_time: h.close_time, note: h.note || '', closed: h.closed === true, days: [] });
       }
       map.get(key).days.push(keyOf(h.day_of_week));
     });
@@ -70,6 +70,8 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
       open_time: draft.open,
       close_time: draft.close,
       note: draft.note.trim(),
+      // A Closed day is saved in the same operating-hours configuration; no second system.
+      ...(draft.closed ? { closed: true } : {}),
     }));
     onChange([...kept, ...added]);
     setDraft(null);
@@ -81,6 +83,7 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
       open: group.open_time || '09:00',
       close: group.close_time || '17:00',
       note: group.note || '',
+      closed: group.closed === true,
     });
   };
 
@@ -111,7 +114,7 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
             <span className="text-xs flex-1">
               {dayLabel(group.days)}
               <span className="text-muted-foreground ml-2">
-                {toDisplay12h(group.open_time)} – {toDisplay12h(group.close_time)}
+                {group.closed ? 'Closed' : `${toDisplay12h(group.open_time)} – ${toDisplay12h(group.close_time)}`}
               </span>
               {group.note && <span className="text-muted-foreground/60 ml-2">({group.note})</span>}
             </span>
@@ -177,6 +180,25 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
             </p>
           </div>
 
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDraft({ ...draft, closed: !draft.closed })}
+              className={`px-2.5 h-7 rounded-full text-[10px] font-medium border transition-colors ${
+                draft.closed
+                  ? 'bg-destructive text-destructive-foreground border-destructive'
+                  : 'bg-card border-border text-muted-foreground hover:border-primary/40'
+              }`}
+            >
+              Closed
+            </button>
+            <span className="text-[10px] text-muted-foreground">
+              {draft.closed
+                ? 'This day is closed. No opening or closing time applies.'
+                : 'Mark this day closed instead of setting hours.'}
+            </span>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
               <label className="text-[10px] text-muted-foreground uppercase tracking-wider">Opens</label>
@@ -184,6 +206,7 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
                 type="time"
                 value={draft.open}
                 onChange={e => setDraft({ ...draft, open: e.target.value })}
+                disabled={draft.closed}
                 className="h-8 text-xs"
               />
             </div>
@@ -193,6 +216,7 @@ export default function LocationHoursEditor({ hours = [], onChange, label = 'Hou
                 type="time"
                 value={draft.close}
                 onChange={e => setDraft({ ...draft, close: e.target.value })}
+                disabled={draft.closed}
                 className="h-8 text-xs"
               />
             </div>
