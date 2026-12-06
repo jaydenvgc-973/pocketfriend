@@ -73,7 +73,7 @@ import { buildWatchContextLabel } from "@/lib/videoEmbedSanitizer";
 import { isVickServicioCharacter } from "@/lib/vickDiagnosticIntentCheck";
 import { resolveSceneRole, isEmployedAtLocation } from "@/lib/sceneRoleResolver";
 import { isSelectableParticipantAtZone, isIncarceratedCharacter, isJailOrPrison } from "@/lib/jailSceneRules";
-import { buildSceneCircumstances } from "@/lib/sceneCircumstances";
+import { buildSceneCircumstances, describeSceneEnvironmentLine } from "@/lib/sceneCircumstances";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { sceneRecipientTargets } from "@/lib/sceneRecipientTargets";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
@@ -1588,13 +1588,17 @@ export default function Scene() {
         homeResidentIds,
         locationsById: locationMap,
         ride,
+        // The space the scene is actually in — the residence, the workplace, or one
+        // configured environment — so the parent property never describes this moment.
+        spaceId: activeUnitId || null,
+        zoneName: activeZone || null,
       });
 
       // The scene stays in the selected space; the rest of the property is elsewhere.
       const unitBoundary = buildUnitBoundaryBlock(sceneUnitScope);
 
       const responses = await base44.integrations.Core.InvokeLLM({
-        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name} (${location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
+        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: activeUnitId, zoneName: activeZone }) || location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
         response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } }, spontaneous_actions: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, description: { type: "string" }, emoji: { type: "string" }, ongoing: { type: "boolean" } } } } } }
       });
 
@@ -1953,6 +1957,8 @@ export default function Scene() {
           onShiftAtLocationIds: onShiftIds,
           homeResidentIds,
           locationsById: locationMap,
+          spaceId: activeUnitId || null,
+          zoneName: activeZone || null,
         }),
         recentContext: messages.slice(-6).map((m) => m.content).filter(Boolean).join('\n'),
       });

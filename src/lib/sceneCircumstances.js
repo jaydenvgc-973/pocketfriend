@@ -20,8 +20,150 @@ import { isJailOrPrison, isIncarceratedCharacter } from '@/lib/jailSceneRules';
 import { buildRideContextBlock } from '@/lib/sceneRide';
 import { buildLocationAuthorityBlock } from '@/lib/locationAuthority';
 import { resolveEmployerIdentity } from '@/lib/employerIdentity';
+import { getUnitById } from '@/lib/residentialUnits';
+import { getWorkplaceById } from '@/lib/locationWorkspaces';
+import { getOnSiteResidence, isOnSiteResidenceZone } from '@/lib/onsiteResidence';
 
 const nameOf = (p) => p?.name || p?.display_name || null;
+
+/**
+ * WHICH SPACE THIS MOMENT IS IN — and what that space actually is.
+ *
+ * A property is not its spaces. A residence configured inside a business property (the
+ * Places page keeps these in `environments`, `residential_units` and `workplaces`) is a
+ * home: the business that operates elsewhere in the same building is a different place,
+ * and its description, staff and opening hours never describe this moment.
+ *
+ * Read only from what Places already stores. Never inferred from a room's name, a
+ * character's job, a personality, or the parent property's category.
+ */
+export function resolveSceneEnvironment(location, { spaceId = null, zoneName = null } = {}) {
+  if (!location) return null;
+  const parentName = location.name || 'this place';
+  const base = {
+    parentName,
+    parentCategory: location.category || null,
+    name: parentName,
+    kind: 'place',
+    isResidence: false,
+    isWorkplace: false,
+    occupantIds: [],
+  };
+
+  // One business inside the property — a workplace space.
+  const workplace = getWorkplaceById(location, spaceId);
+  if (workplace) {
+    return {
+      ...base,
+      kind: 'workplace',
+      isWorkplace: true,
+      name: workplace.name || parentName,
+      label: `${workplace.name || 'a workplace'} — a workplace inside ${parentName}`,
+      businessType: workplace.business_type || null,
+    };
+  }
+
+  // One configured residence of the property — an apartment, a house, a living space.
+  const unit = getUnitById(location, spaceId);
+  if (unit) {
+    const unhoused = unit.living_space_kind === 'unhoused_living_space';
+    return {
+      ...base,
+      kind: unhoused ? 'unhoused living space' : 'residence',
+      isResidence: true,
+      name: unit.unit_name || parentName,
+      label: `${unit.unit_name || 'a residence'} — ${unhoused ? 'a living space' : 'a residence'} inside ${parentName}`,
+      occupantIds: unit.occupant_character_ids || [],
+      residenceType: unit.residence_type || null,
+    };
+  }
+
+  // One configured environment of the property, as the user classified it.
+  const environment = (location.environments || []).find((e) => e?.id && e.id === spaceId) || null;
+  if (environment) {
+    const type = environment.type || 'operational';
+    return {
+      ...base,
+      kind: type,
+      isResidence: type === 'residential',
+      isWorkplace: type === 'operational',
+      name: environment.name || parentName,
+      label: `${environment.name || 'this space'} — ${type === 'residential' ? 'a residence' : type === 'operational' ? 'an operational space' : `a ${type} space`} inside ${parentName}`,
+      occupantIds: environment.occupant_character_ids || [],
+      environmentType: type,
+    };
+  }
+
+  // A zone the user assigned to the property's own on-site residence.
+  const residence = getOnSiteResidence(location);
+  if (residence && isOnSiteResidenceZone(location, zoneName)) {
+    return {
+      ...base,
+      kind: 'residence',
+      isResidence: true,
+      name: residence.name || parentName,
+      label: `${residence.name || 'the residence'} — a residence inside ${parentName}`,
+      occupantIds: residence.occupant_character_ids || [],
+      onSiteResidence: residence,
+    };
+  }
+
+  // No space chosen: the property itself is the scene. A home stays a home.
+  const isHome = ['home', 'hotel', 'shelter'].includes(base.parentCategory || '');
+  return {
+    ...base,
+    kind: isHome ? 'residence' : 'place',
+    isResidence: isHome,
+    occupantIds: [
+      ...(location.resident_character_ids || []),
+      ...(location.residents || []).map((r) => r?.character_id).filter(Boolean),
+    ],
+  };
+}
+
+/** The setting a scene prompt opens with, in one phrase. */
+export function describeSceneEnvironmentLine(location, opts = {}) {
+  const environment = resolveSceneEnvironment(location, opts);
+  if (!environment) return '';
+  if (environment.isResidence) return 'a residence — a home';
+  if (environment.isWorkplace) return 'a workplace';
+  return String(environment.parentCategory || '').replace(/_/g, ' ');
+}
+
+/**
+ * What the selected space IS, and what that means for the people in it. This is the block
+ * that keeps a parent property's business identity from describing a residence — and keeps
+ * presence from becoming employment.
+ */
+export function buildSceneEnvironmentBlock({ location, environment }) {
+  if (!location || !environment) return '';
+
+  if (environment.isResidence) {
+    const parent = environment.parentName;
+    const insideParent = environment.name !== parent ? ` inside ${parent}` : '';
+    return `=== THE PLACE THIS MOMENT IS IN ===
+This moment happens inside ${environment.name}${insideParent} — a home.
+- A home is not an operational workspace. Any business that operates elsewhere in ${parent} — its work, its customers, its opening hours, its staff and the description of its operations — is not this home and does not describe this moment. ${parent} is only where this home stands.
+- Every room of this home belongs to the home. A room that could also exist in a business (an office, a study, a studio, a workshop, a front desk) is still part of the home: its name never turns this residence into a workplace.
+- Living or staying here never puts anyone on duty. A person works only when their own scheduled shift is actually running; otherwise they are home and off the clock, whatever their job is, whoever employs them, and however much their work matters to them.
+- Anyone here who does not live in this home is a guest of the people who do. A guest is never staff: no duties, no serving, no shift, no workplace authority, and no employment simply because they are standing in this home. If a guest lends a hand, that is a favour between people, not a job.
+- Work can still be part of this moment. Someone may talk about their job, check something for work, or choose to do a work-related task here — that is their own choice or responsibility, and it changes neither their shift nor what this home is.
+- The relationships between these people are already established above. Relatives, partners, friends and housemates stay exactly that here: a shared employer, a shared business or a shared shift never replaces what they are to each other.
+- A guest is part of this moment, not an audience for it. The people who live here include them the way these particular people would, in their own words and their own manner — never with a scripted welcome, a formal greeting, or the manner of serving a customer.
+- Nobody is described as at work, on shift, opening up, closing down, taking inventory or serving customers in this home unless something established above actually says so.`;
+  }
+
+  if (environment.isWorkplace) {
+    return `=== THE PLACE THIS MOMENT IS IN ===
+This moment happens inside ${environment.name}, a workplace inside ${environment.parentName}.
+- This is an operational setting: the people working here are the ones whose own shift is running now, and they work from their real job, routine and responsibilities.
+- Living in ${environment.parentName} never puts anyone on duty inside ${environment.name}. A resident who is not on shift is a visitor or a customer here, exactly like anyone else.
+- A person who is present without working here is never staff: no duties, no serving, no shift, no workplace authority, and no employment because they are standing in the room.
+- This is a working place, not a residence: nobody lives here and nobody treats it as home.`;
+  }
+
+  return '';
+}
 
 function jobTitleAt(person, location) {
   return location?.worker_job_titles?.[person?.id]
@@ -123,7 +265,7 @@ function elsewhereFacts(person, location, locationsById) {
  * One person's established standing in this place.
  * @returns {string|null} a sentence describing why they are here
  */
-export function describePersonHere({ person, location, onShiftAtLocationIds = null, homeResidentIds = null, locationsById = null }) {
+export function describePersonHere({ person, location, onShiftAtLocationIds = null, homeResidentIds = null, locationsById = null, environment = null }) {
   const name = nameOf(person);
   if (!name || !location) return null;
 
@@ -141,12 +283,28 @@ export function describePersonHere({ person, location, onShiftAtLocationIds = nu
   const classNow = enrolledHere && classInSession(person, location);
   const residentHere = livesHere(person, location, homeResidentIds);
 
+  // Whether this person lives in THIS home, when the scene is inside one residence of a
+  // property. Everyone else in the room is a guest of the people who actually live here —
+  // including a resident of another residence of the same property.
+  const residenceOccupants = new Set(environment?.occupantIds || []);
+  const livesInThisHome = environment?.isResidence
+    ? (residenceOccupants.size > 0 ? residenceOccupants.has(person.id) : residentHere)
+    : null;
+  const guestOfHome = environment?.isResidence === true && livesInThisHome === false;
+
   if (status === 'hospitalized') {
     text.push(`${name} is a PATIENT here, receiving care.`);
   } else if (['incarcerated', 'confined', 'house_arrest'].includes(status)) {
     text.push(`${name} is CONFINED here.`);
   } else if (caregiverOnDuty && !onShift && !classNow) {
     text.push(`${name} is the TEMPORARY CAREGIVER for the household they were assigned to, here on duty: they are looking after the children of that household until an adult who actually LIVES IN THAT HOUSEHOLD comes back. Adults in other apartments of the same building do not supervise those children, and do not end this. Any child at home with them is being cared for, not left alone. Being here is their job right now — they are not a guest, not a visitor, and not someone who wandered in, and an adult who only stops by to visit does not end their responsibility. If asked why they are here, that is the answer.`);
+  } else if (guestOfHome && !onShift && !classNow) {
+    // Someone who does not live in this home is a guest of the people who do — never
+    // staff, never an employee of the business elsewhere on the property, and never part
+    // of the household.
+    const elsewhere = elsewhereFacts(person, location, locationsById);
+    if (elsewhere.length > 0) text.push(...elsewhere);
+    text.push(`${name} is a GUEST here — visiting the people who live in this home. A guest is never staff: no duties, no shift, no workplace authority, and no employment simply because they are standing in this home. They are here as themselves, because of the people they came to see.`);
   } else if (residentHere && !onShift && !classNow) {
     // A campus residence is still a home. Living on school property does not mean
     // attending class while at home.
@@ -189,8 +347,12 @@ export function describePersonHere({ person, location, onShiftAtLocationIds = nu
 /**
  * The scene-wide block: who is here, why, and how that must shape what they say.
  */
-export function buildSceneCircumstances({ location, participants = [], backgroundPeople = [], onShiftAtLocationIds = null, homeResidentIds = null, locationsById = null, ride = null }) {
+export function buildSceneCircumstances({ location, participants = [], backgroundPeople = [], onShiftAtLocationIds = null, homeResidentIds = null, locationsById = null, ride = null, spaceId = null, zoneName = null }) {
   if (!location) return '';
+  // Which space of the property this moment is actually in — a residence, a workplace, or
+  // one configured environment. It decides what the place IS before anyone is described.
+  const environment = resolveSceneEnvironment(location, { spaceId, zoneName });
+  const environmentBlock = buildSceneEnvironmentBlock({ location, environment });
   // A ride is a fact about this scene like any other: the car, its owner, and where it is
   // going come from the owner's own vehicle record and go into the same block.
   const rideBlock = ride ? buildRideContextBlock(ride) : '';
@@ -204,7 +366,7 @@ export function buildSceneCircumstances({ location, participants = [], backgroun
     // by the role they hold here, never as an established character.
     if (person.isNpc === true || String(person.id).startsWith('npc_')) continue;
     seen.add(person.id);
-    const described = describePersonHere({ person, location, onShiftAtLocationIds, homeResidentIds, locationsById });
+    const described = describePersonHere({ person, location, onShiftAtLocationIds, homeResidentIds, locationsById, environment });
     if (described) lines.push(`- ${described}`);
   }
 
@@ -228,7 +390,7 @@ export function buildSceneCircumstances({ location, participants = [], backgroun
   // Both scene pathways (user present and observed) get it from here.
   const authorityBlock = buildLocationAuthorityBlock(location);
 
-  if (lines.length === 0 && background.length === 0 && !jailVisitorRule && !rideBlock && !authorityBlock) return '';
+  if (lines.length === 0 && background.length === 0 && !jailVisitorRule && !rideBlock && !authorityBlock && !environmentBlock) return '';
 
   const backgroundLine = background.length > 0
     ? `\n- The other people here hold the roles this place actually gives them: ${background.map((b) => `${b.name} (${String(b.role).toLowerCase()})`).join(', ')}. They speak and behave from that role — a bartender works the bar, a teacher teaches the room, a receptionist handles check-in — and they are never confused with, or stood in for by, the established people above.`
@@ -242,7 +404,7 @@ export function buildSceneCircumstances({ location, participants = [], backgroun
     ? `\n- ${confinedBackground.map((b) => b.name).join(', ')} ${confinedBackground.length === 1 ? 'is an INMATE' : 'are INMATES'} of this facility: serving time here, living by its rules, with no freedom to walk out. They are never a visitor and never staff.`
     : '';
 
-  return `=== WHO IS HERE, AND WHY (ALREADY TRUE — NEVER REDISCOVERED) ===
+  return `${environmentBlock ? `${environmentBlock}\n\n` : ''}=== WHO IS HERE, AND WHY (ALREADY TRUE — NEVER REDISCOVERED) ===
 ${lines.join('\n')}${backgroundLine}${confinedBackgroundLine}
 
 HOW THIS SHAPES WHAT THEY SAY:

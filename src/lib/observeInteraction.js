@@ -16,7 +16,7 @@
 import { base44 } from '@/api/base44Client';
 import { filterDashes } from '@/lib/dashFilter';
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from '@/lib/sceneBackgroundResponse';
-import { buildSceneCircumstances } from '@/lib/sceneCircumstances';
+import { buildSceneCircumstances, describeSceneEnvironmentLine } from '@/lib/sceneCircumstances';
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
 import { buildProgressionContract, buildAutonomyContract } from '@/lib/sceneProgression';
@@ -261,6 +261,10 @@ ${spokenBy.name} (character ID ${spokenBy.id}) just said this out loud, in this 
     location,
     participants: cast,
     backgroundPeople: voiceContext.map((n) => ({ id: n.id, name: n.name, role: n.role })),
+    // The space being watched — a residence or a workplace inside the property — decides
+    // what the place is, never the parent property's business identity.
+    spaceId: unitScope?.unitId || null,
+    zoneName: activeZone || null,
   });
 
   const silentRule = silent.length > 0
@@ -288,7 +292,7 @@ THE ACCOUNT HOLDER, ${holder}, IS NOT IN THIS SCENE:
 - When one person here speaks to another, the name used is the other person's name, the one standing there. ${holder}'s name is never used as the person being spoken to, and never replaces anyone in this scene.
 - ${holder} may be talked about in the third person, as someone who is somewhere else. That is the only way ${holder} appears in this moment.` : '';
 
-  const prompt = `You are writing a scene that takes place between the characters themselves at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${location.category}).
+  const prompt = `You are writing a scene that takes place between the characters themselves at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: unitScope?.unitId, zoneName: activeZone }) || location.category}).
 
 THE OBSERVER IS NOT PRESENT — NON-NEGOTIABLE:
 - Nobody is watching this. There is no observer in the room, nearby, or at the edge of it.
