@@ -100,6 +100,8 @@ import SceneActionStrip from "@/components/scene/SceneActionStrip";
 import LifeNeedsPopover from "@/components/chat/LifeNeedsPopover";
 
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
+import HotelCheckInModal from "@/components/scene/HotelCheckInModal";
+import useSceneHotelCheckIn from "@/hooks/useSceneHotelCheckIn";
 import SceneRideFlow from "@/components/scene/SceneRideFlow";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import { runNextSceneTransition } from "@/lib/sceneNextScene";
@@ -972,6 +974,8 @@ export default function Scene() {
       isUser: true,
     }];
   }, [observeMode, currentUser?.id, currentUser?.avatar_url, displayName, userPresentActors.map((c) => c.id).join(',')]);
+  // The existing Check In / Check Out activities, connected to this hotel's real rooms.
+  const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, activeZone, setMessages });
 
   // ── THE PLACE IS POPULATED ──
   // A public venue keeps its ordinary people — its staff and its patrons — whether the
@@ -2099,16 +2103,11 @@ export default function Scene() {
   const { arrestTargets: arrestTargetsFor, handleArrest } = useSceneArrest({ base44, queryClient, currentUser, locationsData, setMessages, setArrestPicker, setArrestTransition });
   const arrestTargets = arrestTargetsFor(crimeCast);
   const nextSceneParticipants = (observeMode ? observeCast : [...traveledWithChars, ...selectedNpcs, ...extraNpcs])
-    .filter((c, i, arr) => c?.id && arr.findIndex((x) => x.id === c.id) === i)
-    .filter((c) => !c.isNpc && !String(c.id).startsWith("npc_") && c.id !== currentUser?.id)
+    .filter((c, i, arr) => c?.id && arr.findIndex((x) => x.id === c.id) === i && !c.isNpc && !String(c.id).startsWith("npc_") && c.id !== currentUser?.id)
     .map((c) => ({ id: c.id, name: c.name || c.display_name, avatar_url: c.avatar_url }));
 
-  // The transition itself lives in sceneNextScene.js — the modal only decides where the
-  // scene goes next; confirming it is what moves people and opens the destination.
-  const handleNextSceneConfirm = (payload) => {
-    setShowNextScene(false);
-    return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition });
-  };
+  // The transition lives in sceneNextScene.js; confirming the modal is what moves people.
+  const handleNextSceneConfirm = (payload) => { setShowNextScene(false); return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition }); };
 
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
   const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
@@ -2127,6 +2126,9 @@ export default function Scene() {
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
   const handleAction = async (action, actors = null) => {
+    // Check In and Check Out are real accommodation events, not narrative flavour.
+    if (action?.id === 'hotel_checkin') { hotelCheckIn.openCheckIn(); return; }
+    if (action?.id === 'hotel_checkout') { await hotelCheckIn.checkOut(); return; }
     // WALK A PET walks the animal registered on the walker's own profile. An actor without
     // one is told exactly that, and the activity does not happen — no invented animal, no
     // picture, and no effect for something nobody did.
@@ -2345,6 +2347,7 @@ export default function Scene() {
         onStayOvernight={isOvernightEligibleLocation(location, activeUnit) ? () => setShowStayOvernight(true) : null}
       />
       {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
+      {hotelCheckIn.show && hotelCheckIn.hotelWorkplace && (<HotelCheckInModal location={location} workplace={hotelCheckIn.hotelWorkplace} candidates={hotelCheckIn.candidates} onConfirm={hotelCheckIn.confirm} onClose={hotelCheckIn.close} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
 
       {/* Go to Sleep / Wake Up / Go Home / Go to Work — asks who, then runs the existing
           sleep, presence and workplace authority for exactly those people. */}

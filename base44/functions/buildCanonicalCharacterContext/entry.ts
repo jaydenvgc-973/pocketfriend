@@ -5,11 +5,8 @@
  * CANONICAL CHARACTER CONTEXT SERVICE — SINGLE SOURCE OF TRUTH
  * ════════════════════════════════════════════════════════════════
  *
- * Every system that generates character speech, narration, dialogue, relationship
- * interpretation, social reasoning, or summaries MUST call this function.
- *
- * This IS the full character. Not an audit helper. Not a supplement.
- * ONE character. ONE ID. ONE truth. ONE memory well. ONE voice.
+ * Every system that generates character speech, narration, dialogue or summaries MUST call this function.
+ * This IS the full character. ONE character. ONE ID. ONE truth. ONE memory well. ONE voice.
  *
  * Usage (from any backend function via base44.functions.invoke):
  *   const ctx = await base44.functions.invoke('buildCanonicalCharacterContext', {
@@ -32,6 +29,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock, familyDesignationPhrase } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
+import { hotelAccommodationBlock } from './hotelAccommodation.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
@@ -2202,7 +2200,8 @@ Deno.serve(async (req) => {
       (character.display_name && character.display_name.toLowerCase().includes('vick servicio')) ||
       (character.primary_name && character.primary_name.toLowerCase().includes('vick servicio'));
 
-    let finalSystemPrompt = systemPrompt;
+    // The hotel's real rooms and who is staying in them, so its staff never invent a room.
+    let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place);
 
     // ── MARKETING / PROMOTION CAPABILITY INJECTION ──────────────────────────
     // Injects behavioral instructions for active Marketing/Promotion traits AND

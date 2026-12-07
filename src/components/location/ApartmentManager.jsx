@@ -90,6 +90,16 @@ export default function ApartmentManager({
   const [assignMenuUnitId, setAssignMenuUnitId] = useState(null);
   // Which residence's optional room descriptions are open. Purely a display choice.
   const [roomsOpenUnitId, setRoomsOpenUnitId] = useState(null);
+  // Which individual living spaces are folded down. One residence at a time, purely a
+  // display choice: folding one never touches another, and nothing about a residence's
+  // configuration, occupants or contents is changed by it.
+  const [collapsedUnitIds, setCollapsedUnitIds] = useState(() => new Set());
+  const toggleUnitCollapsed = (unitId) => setCollapsedUnitIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(unitId)) next.delete(unitId);
+    else next.add(unitId);
+    return next;
+  });
 
   const units = residentialUnits || [];
 
@@ -273,11 +283,26 @@ export default function ApartmentManager({
             const showAssignMenu = assignMenuUnitId === unit.unit_id;
             const available = getAvailableForUnit(unit.unit_id);
             const locked = lockFor(unit.unit_id);
+            const collapsed = collapsedUnitIds.has(unit.unit_id);
 
             return (
-              <div key={unit.unit_id} className="rounded-lg bg-card border border-border p-2.5 space-y-2">
-                {/* Unit header */}
+              <div key={unit.unit_id} className={`rounded-lg bg-card border border-border p-2.5 space-y-2 ${collapsed ? "[&>*:not(:first-child)]:hidden" : ""}`}>
+                {/* Unit header — always visible, and the control that folds this one
+                    residence down without affecting the section or any other residence. */}
                 <div className="flex items-center gap-2">
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => toggleUnitCollapsed(unit.unit_id)}
+                      aria-expanded={!collapsed}
+                      title={collapsed ? `Expand ${unit.unit_name}` : `Collapse ${unit.unit_name}`}
+                      className="p-0.5 -ml-0.5 text-muted-foreground hover:text-primary transition-colors rounded-lg flex-shrink-0"
+                    >
+                      {collapsed
+                        ? <ChevronRight className="w-3.5 h-3.5" />
+                        : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
                   {isEditing ? (
                     <>
                       <input

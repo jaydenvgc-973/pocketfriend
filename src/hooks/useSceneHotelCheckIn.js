@@ -1,0 +1,185 @@
+import { useMemo, useState } from "react";
+import {
+  hotelWorkplaceFor,
+  hotelRoomsWithAvailability,
+  buildCheckInPlan,
+  buildReleasePlan,
+  expiredGuests,
+  checkInLine,
+} from "@/lib/hotelStay";
+
+/**
+ * useSceneHotelCheckIn — the existing Check In and Check Out activities, connected to the
+ * hotel's real accommodations.
+ *
+ * Checking in establishes an actual stay in the exact room chosen, configures each
+ * character's existing Vacation Mode (destination, that room as the Vacation Home, and the
+ * established one-day-later vacation duration), and records the user's own stay without
+ * giving them character Life Needs. Checking out releases only the people who actually
+ * check out, and only their own stay.
+ */
+export default function useSceneHotelCheckIn({
+  base44,
+  queryClient,
+  currentUser,
+  location,
+  locationsData = [],
+  characters = [],
+  activityActors = [],
+  activeZone = null,
+  setMessages,
+}) {
+  const [show, setShow] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const hotelWorkplace = useMemo(
+    () => hotelWorkplaceFor(location, activeZone),
+    [location?.id, (location?.workplaces || []).map((w) => w.workplace_id).join(","), activeZone]
+  );
+
+  // Who may check in: the people actually here, the user included.
+  const candidates = useMemo(
+    () => (activityActors || [])
+      .filter((p) => p?.id && (p.isUser || !p.isNpc))
+      .map((p) => ({ id: p.id, name: p.name || p.display_name || "Guest", isUser: !!p.isUser })),
+    [activityActors.map((p) => p.id).join(",")]
+  );
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["locations"] });
+    queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
+    queryClient.invalidateQueries({ queryKey: ["userSettings", currentUser?.email] });
+  };
+
+  /** Releases any stay whose own check-out instant has already passed. */
+  const releaseExpired = async () => {
+    const expired = expiredGuests(location);
+    if (expired.length === 0) return;
+    const plan = buildReleasePlan({ location, guestIds: expired.map((s) => s.id) });
+    await base44.entities.LocationReference.update(location.id, plan.locationPatch);
+  };
+
+  const openCheckIn = async () => {
+    setError(null);
+    setShow(true);
+    try {
+      await releaseExpired();
+      refresh();
+    } catch {
+      // Availability is still shown from the real record; nothing is invented.
+    }
+  };
+
+  const close = () => {
+    if (saving) return;
+    setShow(false);
+    setError(null);
+  };
+
+  const confirm = async ({ unit, nights, participants }) => {
+    if (!hotelWorkplace || !unit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      // Re-check the room's real condition at the moment of confirmation.
+      const rooms = hotelRoomsWithAvailability(location, hotelWorkplace);
+      const room = rooms.find((r) => r.unit.unit_id === unit.unit_id);
+      if (!room || !room.available) {
+        setError("That room is no longer available.");
+        return;
+      }
+      if (participants.length > room.free) {
+        setError(`Only ${room.free} space left in ${room.unit.unit_name}.`);
+        return;
+      }
+
+      const plan = buildCheckInPlan({
+        location,
+        workplace: hotelWorkplace,
+        unit: room.unit,
+        nights,
+        participants,
+        allLocations: locationsData,
+      });
+
+      await base44.entities.LocationReference.update(location.id, plan.locationPatch);
+
+      // Each character keeps their own existing Vacation Mode record — activated, with the
+      // destination and the exact room, and the established one-day-later duration.
+      for (const id of plan.characterIds) {
+        const char = characters.find((c) => c.id === id) || activityActors.find((p) => p.id === id);
+        const existingIds = Array.isArray(char?.vacation_location_ids) ? char.vacation_location_ids : [];
+        await base44.entities.Character.update(id, {
+          vacation_mode: true,
+          vacation_location_ids: [...new Set([...existingIds, plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))],
+          vacation_home_location_id: plan.vacation.homeLocationId,
+          vacation_home_unit_id: plan.vacation.unitId,
+        });
+      }
+
+      // The user's own stay and presence — command-driven, no Life Needs, no automation.
+      if (plan.userStay && currentUser?.email) {
+        const patch = {
+          user_hotel_stay: plan.userStay,
+          user_current_location_id: location.id,
+          user_current_location_name: location.name,
+          user_presence_status: "present",
+          user_presence_updated_at: new Date().toISOString(),
+        };
+        const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
+        if (rows[0]) await base44.entities.UserSettings.update(rows[0].id, patch);
+        else await base44.entities.UserSettings.create({ owner_email: currentUser.email, owner_user_id: currentUser.id, ...patch });
+      }
+
+      const names = participants.map((p) => (p.isUser ? "You" : p.name)).filter(Boolean);
+      setMessages?.((prev) => [...prev, {
+        id: `${Date.now()}_checkin`,
+        sender: "narrative",
+        content: `${checkInLine(plan, names)} ${nights} ${nights === 1 ? "night" : "nights"}, until ${new Date(plan.checkOutAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}.`,
+        timestamp: new Date().toISOString(),
+      }]);
+
+      refresh();
+      setShow(false);
+    } catch (e) {
+      setError(e?.message || "Could not check in.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Check Out — only the people actually checking out lose their own accommodation. */
+  const checkOut = async () => {
+    if (!location) return;
+    const people = (activityActors || []).filter((p) => p?.id);
+    const ids = people.map((p) => p.id);
+    if (ids.length === 0) return;
+    const plan = buildReleasePlan({ location, guestIds: ids });
+    if (plan.released.length === 0) {
+      setMessages?.((prev) => [...prev, {
+        id: `${Date.now()}_checkout_none`,
+        sender: "narrative",
+        content: "No one here is checked in to this hotel.",
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
+    await base44.entities.LocationReference.update(location.id, plan.locationPatch);
+    const userReleased = plan.released.some((s) => s.kind === "user");
+    if (userReleased && currentUser?.email) {
+      const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
+      if (rows[0]) await base44.entities.UserSettings.update(rows[0].id, { user_hotel_stay: null });
+    }
+    const names = plan.released.map((s) => (s.kind === "user" ? "You" : s.name)).filter(Boolean);
+    setMessages?.((prev) => [...prev, {
+      id: `${Date.now()}_checkout`,
+      sender: "narrative",
+      content: `${names.join(", ")} checked out.`,
+      timestamp: new Date().toISOString(),
+    }]);
+    refresh();
+  };
+
+  return { show, openCheckIn, close, confirm, checkOut, saving, error, hotelWorkplace, candidates };
+}
