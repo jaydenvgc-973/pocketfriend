@@ -5,6 +5,7 @@ import { X, MapPin, Search, Check, CornerDownRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildNextSceneDestinations, filterNextSceneDestinations } from "@/lib/nextSceneDestinations";
+import { isMethodBlockedAtDestination, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 import { getUnitKind } from "@/lib/residentialUnits";
 
 /**
@@ -30,6 +31,12 @@ export default function NextSceneModal({
   // "Ride", seats at most four people, and always carries the vehicle's owner.
   rideMode = false,
   requiredTravelerIds = [],
+  // Where this scene is, and how the journey is being made. A Destination boundary is
+  // crossed by plane or Next Scene only, so the destinations this journey cannot reach stay
+  // listed but cannot be chosen. The plain Next Scene transition carries no method and is
+  // never restricted.
+  originLocation = null,
+  transportMethod = null,
 }) {
   const [query, setQuery] = useState("");
   const [destinationId, setDestinationId] = useState("");
@@ -85,7 +92,13 @@ export default function NextSceneModal({
   };
   // Sending needs someone to send; going alone and watching alone are both valid.
   const needsTravelers = mode === "send";
-  const canConfirm = !!destinationId && (!needsTravelers || travelerIds.length > 0);
+  // A Destination is entered or left by plane or Next Scene. Ground transport cannot cross
+  // that boundary, so those destinations stay visible and cannot be chosen — and Confirm
+  // refuses them as well, so the restriction is not only a visual state.
+  const blockedDestination = (loc) => isMethodBlockedAtDestination(transportMethod, originLocation, loc, locations);
+  const anyBlocked = filtered.some(({ location: loc }) => blockedDestination(loc));
+  const destinationBlocked = !!destination && blockedDestination(destination);
+  const canConfirm = !!destinationId && !destinationBlocked && (!needsTravelers || travelerIds.length > 0);
 
   return createPortal(
     <div className="fixed inset-0 z-[195] flex items-end sm:items-center justify-center bg-black/70 p-4" onClick={onClose}>
@@ -116,11 +129,14 @@ export default function NextSceneModal({
               <p className="px-3 py-3 text-[11px] text-muted-foreground">No location matches that.</p>
             ) : filtered.map(({ location: loc, children }) => {
               const parentPicked = destinationId === loc.id && !spaceKey;
+              const locBlocked = blockedDestination(loc);
               return (
                 <div key={loc.id}>
                   <button
-                    onClick={() => selectDestination(loc, null)}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${parentPicked ? "bg-primary/10" : "hover:bg-secondary"}`}
+                    onClick={() => { if (locBlocked) return; selectDestination(loc, null); }}
+                    disabled={locBlocked}
+                    title={locBlocked ? DESTINATION_BLOCK_REASON : undefined}
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${locBlocked ? "opacity-40 cursor-not-allowed" : parentPicked ? "bg-primary/10" : "hover:bg-secondary"}`}
                   >
                     <MapPin className={`w-3.5 h-3.5 flex-shrink-0 ${parentPicked ? "text-primary" : "text-muted-foreground"}`} />
                     <span className={`flex-1 min-w-0 text-xs truncate ${parentPicked ? "text-primary font-medium" : "text-foreground"}`}>{loc.name}</span>
@@ -132,8 +148,9 @@ export default function NextSceneModal({
                     return (
                       <button
                         key={space.key}
-                        onClick={() => selectDestination(loc, space)}
-                        className={`w-full flex items-center gap-2 pl-7 pr-3 py-1.5 text-left transition-colors ${spacePicked ? "bg-primary/10" : "hover:bg-secondary"}`}
+                        onClick={() => { if (locBlocked) return; selectDestination(loc, space); }}
+                        disabled={locBlocked}
+                        className={`w-full flex items-center gap-2 pl-7 pr-3 py-1.5 text-left transition-colors ${locBlocked ? "opacity-40 cursor-not-allowed" : spacePicked ? "bg-primary/10" : "hover:bg-secondary"}`}
                       >
                         <CornerDownRight className={`w-3 h-3 flex-shrink-0 ${spacePicked ? "text-primary" : "text-muted-foreground/70"}`} />
                         <span className={`flex-1 min-w-0 text-xs truncate ${spacePicked ? "text-primary font-medium" : "text-foreground/90"}`}>{space.name}</span>
@@ -146,6 +163,9 @@ export default function NextSceneModal({
               );
             })}
           </div>
+          {anyBlocked && (
+            <p className="text-[10px] text-amber-500 leading-relaxed">{DESTINATION_BLOCK_REASON} Those destinations stay listed but cannot be chosen for this journey.</p>
+          )}
 
           {zones.length > 1 && (
             <div className="space-y-1">

@@ -1,50 +1,62 @@
 /**
- * destinationTransport.js
+ * destinationTransport.js — the Destination boundary rule for Scenes transitions.
  *
- * A Destination location (LocationReference.location_type === 'destination') is reached by
- * plane or through Next Scene. Ground transport from outside it — a personal vehicle, taxi,
- * bus, train or walking — is not a way to enter a destination, so those methods are refused
- * for the entry itself. This never affects travel between places already inside the
- * destination, and it never affects an ordinary location that carries no Destination
- * designation.
+ * A Destination (LocationReference.location_type === 'destination') is crossed by plane or
+ * through Next Scene. A personal vehicle, taxi, bus, train or walking is not a way to cross
+ * a Destination boundary — in either direction, and between two Destinations. Ordinary
+ * travel between places inside the same Destination is never restricted: a hotel guest may
+ * still take a taxi to a restaurant, the beach or the airport.
  *
- * The same rule is read by the Travel page (to leave the destination visible but disabled)
- * and by the travel guards (so the refusal is real, not only visual).
+ * This file is a rule, not an interface. It is read by the Scenes transition (the
+ * destination list and the confirmed ride) and by the Travel page's existing Vacation Mode
+ * eligibility check.
  */
 
-export const TRANSPORT_METHODS = [
-  { id: 'plane', label: 'Plane', emoji: '✈️' },
-  { id: 'next_scene', label: 'Next Scene', emoji: '🎬' },
-  { id: 'personal_vehicle', label: 'Personal Vehicle', emoji: '🚗' },
-  { id: 'taxi', label: 'Taxi', emoji: '🚕' },
-  { id: 'bus', label: 'Bus', emoji: '🚌' },
-  { id: 'train', label: 'Train', emoji: '🚆' },
-  { id: 'walking', label: 'Walking', emoji: '🚶' },
-];
+export const DESTINATION_CROSSING_METHODS = new Set(['plane', 'next_scene']);
 
-// Only these two methods enter a Destination from outside it.
-export const DESTINATION_ENTRY_METHODS = new Set(['plane', 'next_scene']);
+export const DESTINATION_BLOCK_REASON = 'A Destination is reached by plane or Next Scene only.';
 
 export const isDestinationLocation = (location) => location?.location_type === 'destination';
 
 /**
- * Is this travel an ENTRY into a destination from outside it?
- * originLocationId is where the traveller currently is; when they are already inside the
- * destination, local transport between its own places stays available.
+ * The Destination a place belongs to: the place itself when it carries the designation,
+ * otherwise the Destination whose name is that place's own saved City.
  */
-export function isDestinationEntry(location, originLocationId = null) {
-  if (!isDestinationLocation(location)) return false;
-  if (originLocationId && originLocationId === location.id) return false;
-  return true;
+export function destinationOf(place, locations = []) {
+  if (!place) return null;
+  if (isDestinationLocation(place)) return place;
+  const city = String(place.city || '').trim().toLowerCase();
+  if (!city) return null;
+  return (locations || []).find(
+    (l) => isDestinationLocation(l) && String(l.name || '').trim().toLowerCase() === city
+  ) || null;
+}
+
+/** True when this transition crosses a Destination boundary, in either direction. */
+export function crossesDestinationBoundary(origin, destination, locations = []) {
+  const from = destinationOf(origin, locations);
+  const to = destinationOf(destination, locations);
+  if (!from && !to) return false;
+  return (from?.id || null) !== (to?.id || null);
 }
 
 /**
- * True when the chosen transport method cannot enter this destination.
- * A Destination stays visible in the list; it is only disabled.
+ * True when the chosen method cannot make this transition.
+ * `next_scene` is the plain scene transition, so it is always permitted.
  */
-export function isDestinationBlocked(location, method, originLocationId = null) {
-  if (!isDestinationEntry(location, originLocationId)) return false;
-  return !DESTINATION_ENTRY_METHODS.has(method || 'plane');
+export function isMethodBlockedAtDestination(methodId, origin, destination, locations = []) {
+  if (!crossesDestinationBoundary(origin, destination, locations)) return false;
+  return !DESTINATION_CROSSING_METHODS.has(methodId || 'next_scene');
 }
 
-export const DESTINATION_BLOCK_REASON = 'A Destination is reached by plane or Next Scene only.';
+/**
+ * Existing Vacation Mode eligibility: Vacation Mode must be on for this character, and this
+ * exact Destination must be part of their own vacation configuration. Vacation Mode alone
+ * never authorizes every Destination.
+ */
+export function isVacationEligibleForDestination(character, destination) {
+  if (!character || !destination?.id) return false;
+  if (character.vacation_mode !== true) return false;
+  const ids = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
+  return ids.includes(destination.id) || character.vacation_home_location_id === destination.id;
+}

@@ -640,12 +640,6 @@ export function isLocationEmpty(location, characters = []) {
 export function canCharacterTravelToLocation(character, location, currentTime = new Date(), transportMethod = 'plane') {
   if (!character) return { allowed: false, reason: 'Invalid character' };
 
-  // A Destination is entered by plane or Next Scene only. Ground transport to it is
-  // refused by the travel guard itself, never only by the list's disabled styling.
-  if (location?.location_type === 'destination' && !['plane', 'next_scene'].includes(transportMethod)) {
-    return { allowed: false, reason: 'A Destination is reached by plane or Next Scene only' };
-  }
-
   const age = resolveCharacterAge(character);
 
   // Under 5: cannot leave home

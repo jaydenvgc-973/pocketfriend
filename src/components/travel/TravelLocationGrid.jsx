@@ -3,7 +3,6 @@ import { isLocationActiveNow } from "@/lib/workScheduleUtils";
 import { getPresenceAtLocation } from "@/lib/travelPresenceResolver";
 import { isSharedResidencyLocation } from "@/lib/sharedResidency";
 import { spaceCity } from "@/lib/residentialCity";
-import { isDestinationBlocked, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 
 const CATEGORY_EMOJIS = {
   home: "🏠", workplace: "💼", school: "🏫", gym: "🏋️", grocery: "🛒",
@@ -18,8 +17,6 @@ export default function TravelLocationGrid({
   characters = [],
   presenceEntities = [], // UNIFIED: pass normalized presence entities from parent
   sharedOccupancyById = {}, // residents of each shared residence, keyed by its own id
-  transportMethod = null, // chosen transport: a Destination is disabled for ground transport
-  originLocationId = null,
 }) {
   if (locations.length === 0) return null;
 
@@ -43,9 +40,6 @@ export default function TravelLocationGrid({
         const city = spaceCity(loc);
         const openStatus = isLocationActiveNow(loc); // true = open, false = closed, null = no hours
         const isClosed = openStatus === false;
-        // A Destination stays in the list but is disabled for ground transport. Changing
-        // the method to Plane or Next Scene makes it selectable again.
-        const destinationBlocked = isDestinationBlocked(loc, transportMethod, originLocationId);
 
         // UNIFIED: presence entities from Character records
         const presentEntities = getPresenceAtLocation(loc, presenceEntities);
@@ -69,13 +63,9 @@ export default function TravelLocationGrid({
         return (
           <button
             key={loc.id}
-            onClick={() => { if (destinationBlocked) return; onSelect(isSelected ? null : loc); }}
-            disabled={destinationBlocked}
-            title={destinationBlocked ? DESTINATION_BLOCK_REASON : undefined}
+            onClick={() => onSelect(isSelected ? null : loc)}
             className={`relative rounded-2xl overflow-hidden aspect-square border-2 transition-all ${
-              destinationBlocked
-                ? "opacity-40 cursor-not-allowed border-transparent"
-                : isSelected
+              isSelected
                 ? "border-primary shadow-lg shadow-primary/20"
                 : isSharedResidency
                   ? "border-purple-500/40 shadow-sm shadow-purple-500/10"

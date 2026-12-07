@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { buildRideNarrative, rideSeating, rideViewForAction, rideImageRequest, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
 import { buildTransportNarrative, transportStageImageRequest } from "@/lib/sceneTransport";
+import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
 
 /**
@@ -64,6 +65,15 @@ export function useSceneRide({
     const car = owner?.car || null;
     const destination = payload?.destination || null;
     const transport = payload?.transport || null;
+
+    // A Destination boundary is crossed by plane or Next Scene only. The destination list
+    // already refuses it; this makes the refusal real for the confirmed journey too, so an
+    // incompatible method can never execute the transition.
+    const methodId = transport ? transport.id : "personal_vehicle";
+    if (destination?.id && isMethodBlockedAtDestination(methodId, location, destination)) {
+      setMessages((prev) => [...prev, { id: `destination_block_${Date.now()}`, sender: "narrative", content: `${destination.name} is a Destination. It is reached by plane or Next Scene only, so this journey cannot go there by ${transport ? transport.label.toLowerCase() : "car"}.`, timestamp: new Date().toISOString() }]);
+      return;
+    }
 
     // TRANSPORTATION — the same journey with a different vehicle. The riders, the chosen
     // destination and the existing transition are unchanged; the hub's own zones supply the
