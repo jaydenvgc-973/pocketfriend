@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { sweepHotelStays } from './hotelStaySweep.ts';
 
 // ── INLINE RESOLVER (identical logic to Phase 4A enforceCharacterLocationPresence) ──
 
@@ -812,6 +813,19 @@ Deno.serve(async (req) => {
       const locationMap = {};
       for (const loc of locations) {
         locationMap[loc.id] = loc;
+      }
+
+      // Hotel accommodations end at their own check-out instant, and the existing Vacation
+      // Mode ends one day later. Nobody is sent home by this sweep.
+      if (!dry_run) {
+        try {
+          const hotelSweep = await sweepHotelStays(base44, owner_email, locations, ownerChars);
+          if (hotelSweep.released_guests || hotelSweep.vacations_ended || hotelSweep.vacation_homes_cleared) {
+            results.push({ owner_email, action: 'hotel_stay_sweep', ...hotelSweep });
+          }
+        } catch (err) {
+          results.push({ owner_email, action: 'hotel_stay_sweep_error', error: err.message });
+        }
       }
 
       // Process each character serially

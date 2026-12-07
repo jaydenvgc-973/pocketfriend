@@ -14,7 +14,9 @@ import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
 import TravelLocationGrid from "@/components/travel/TravelLocationGrid";
 import DestinationTravelModal from "@/components/travel/DestinationTravelModal";
+import CheckedInReminderModal from "@/components/travel/CheckedInReminderModal";
 import { isDestinationLocation, isVacationEligibleForDestination, destinationOf } from "@/lib/destinationTransport";
+import { findStayForPerson } from "@/lib/hotelStay";
 import TravelCharacterSelector from "@/components/travel/TravelCharacterSelector";
 import { sortWorldsByName, withoutWorlds } from "@/lib/worlds";
 import CharacterAvailabilityPopup from "@/components/travel/CharacterAvailabilityPopup";
@@ -52,6 +54,8 @@ export default function Travel() {
   // A Destination is not an ordinary trip: this explains the two established ways to reach
   // one. It is informational and never changes anything.
   const [showDestinationModal, setShowDestinationModal] = useState(false);
+  // The user's own active hotel stay, read from the real accommodation records.
+  const [checkedInReminder, setCheckedInReminder] = useState(null);
   const popupRef = useRef(null);
   const [hasRunDistribution, setHasRunDistribution] = useState(false);
   const [selectedCharacterIds, setSelectedCharacterIds] = useState([]);
@@ -551,6 +555,20 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     // Going with companions (or alone) means the user is one of the travellers. If they
     // have deselected themselves, this option cannot carry them along.
     if (!selectedLocation || !userIncluded) return;
+    // A guest who is checked in somewhere departs through Plane or Next Scene. Selecting a
+    // place outside that Destination is not a departure, so presence is not changed — the
+    // real circumstances are explained instead. Inside the Destination nothing is blocked.
+    const userStay = findStayForPerson(locationsData, currentUser?.id);
+    const stayDestination = userStay?.destination;
+    if (stayDestination?.location_type === 'destination') {
+      const targetDestination = selectedLocation.id === stayDestination.id
+        ? stayDestination
+        : destinationOf(selectedLocation, locationsData);
+      if ((targetDestination?.id || null) !== stayDestination.id) {
+        setCheckedInReminder(userStay);
+        return;
+      }
+    }
     // A Destination is not ordinary travel: every selected character must already be
     // configured for it through their own Vacation Mode. Nothing is changed for them here.
     if (hasDestinationIneligibleCharacter(selectedLocation)) { setShowDestinationModal(true); return; }
@@ -1268,6 +1286,10 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
       {/* A Destination is reached through Vacation Mode or through Scenes by plane.
           Informational only: nothing changes when it is opened or dismissed. */}
       <DestinationTravelModal open={showDestinationModal} onClose={() => setShowDestinationModal(false)} />
+
+      {/* A checked-in guest cannot enter a place outside their Destination with their own
+          presence. Informational only: dismissing it changes nothing. */}
+      <CheckedInReminderModal stay={checkedInReminder} onClose={() => setCheckedInReminder(null)} />
 
       <BottomNav />
 
