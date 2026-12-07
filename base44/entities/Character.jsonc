@@ -67,6 +67,10 @@
       "type": "string",
       "description": "Temporary Vacation Home location ID \u2014 authoritative only while Vacation Mode is ON. Must be one of the selected vacation_location_ids. When set, sleep/return-home behavior uses this location instead of the permanent home. The permanent home (current_home_location_id) is never overwritten. When Vacation Mode is OFF, this field has no authority and the permanent home resumes automatically. Must satisfy the app's existing sleep eligibility rules (home, hotel, shelter, generic, or confinement categories)."
     },
+    "vacation_home_unit_id": {
+      "type": "string",
+      "description": "The exact individual residence inside vacation_home_location_id \u2014 the apartment, hotel room, dorm room or unit the character stays in while Vacation Mode is ON. Empty means the location's own default space applies. It never replaces the location itself: vacation_home_location_id remains the location that sleep and return-home resolve to. A residence carrying an activated Residence Assignment Lock is selectable only when the character already lives there. No authority while Vacation Mode is OFF."
+    },
     "hunger_lock": {
       "type": "boolean",
       "default": false,
