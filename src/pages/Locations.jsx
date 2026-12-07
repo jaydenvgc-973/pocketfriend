@@ -1490,6 +1490,9 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           onAddZoneImage={addWorkplaceZoneImage}
           onRemoveZoneImage={removeWorkplaceZoneImage}
           onAddLocationZone={addPresetZone}
+          residentialUnits={form.residential_units || []}
+          onChangeResidentialUnits={(units) => update('residential_units', units)}
+          residentCharacterIds={form.resident_character_ids || []}
         />
       )}
 

@@ -8,6 +8,7 @@ import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } 
 import { sleepZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
 import { readDistrictReference, writeDistrictReference } from "@/lib/spaceDesignations";
 import { isResidenceLocked, withResidenceLock, supportsAssignmentLock } from "@/lib/residenceAssignmentLock";
+import { isWorkplaceLivingSpace } from "@/lib/workplaceLivingSpaces";
 
 /**
  * ResidentialUnitsSections — the living arrangements inside one property.
@@ -68,7 +69,17 @@ export default function ResidentialUnitsSections({
   const isUnhousedUnit = (unit) => isUnhousedResidenceUnit(editingLocation || form, unit);
   const hasUnhousedUnits = (form.residential_units || []).some(isUnhousedUnit);
 
-  const setHousedUnits = (units) => setForm(p => ({ ...p, residential_units: [...units, ...(p.residential_units || []).filter(isUnhousedUnit)] }));
+  // A living space that belongs to a business inside this property (a hotel's rooms) is
+  // managed inside that business. It is never listed here, and it is never lost when this
+  // section saves: it is carried over untouched apart from anyone just housed elsewhere.
+  const isWorkplaceUnit = (unit) => isWorkplaceLivingSpace(form.resident_housing_context, unit);
+  const setHousedUnits = (units) => setForm(p => {
+    const assigned = new Set((units || []).flatMap(u => u.occupant_character_ids || []));
+    const preserved = (p.residential_units || [])
+      .filter(u => isUnhousedUnit(u) || isWorkplaceLivingSpace(p.resident_housing_context, u))
+      .map(u => ({ ...u, occupant_character_ids: (u.occupant_character_ids || []).filter(id => !assigned.has(id)) }));
+    return { ...p, residential_units: [...units, ...preserved] };
+  });
   const setUnhousedUnits = (units) => setForm(p => ({ ...p, residential_units: [...(p.residential_units || []).filter(u => !isUnhousedUnit(u)), ...units] }));
 
   // A person staying in one kind of space is never offered as unassigned in the other.
@@ -88,7 +99,7 @@ export default function ResidentialUnitsSections({
   // A patient room and a prison cell are temporary: once the stay ends the occupant is no
   // longer assigned, so the space is free for someone else. Apartments, hotel rooms and
   // every other space are unchanged.
-  const activeUnits = sortUnits((form.residential_units || []).filter(u => !isUnhousedUnit(u)).map(u => ({
+  const activeUnits = sortUnits((form.residential_units || []).filter(u => !isUnhousedUnit(u) && !isWorkplaceUnit(u)).map(u => ({
     ...u,
     occupant_character_ids: getActiveUnitOccupantIds(editingLocation || form, u, allCharacters),
   })));
@@ -98,7 +109,11 @@ export default function ResidentialUnitsSections({
 
   // Who can be placed in a space at THIS facility. Someone staying in an outdoor living
   // space is not offered as unassigned in the apartments list.
-  let assignableIds = (form.resident_character_ids || []).filter(id => !unhousedOccupantIds.has(id));
+  // Someone staying in a hotel room of this property is not offered as unassigned here.
+  const workplaceOccupantIds = new Set(
+    (form.residential_units || []).filter(isWorkplaceUnit).flatMap(u => u.occupant_character_ids || [])
+  );
+  let assignableIds = (form.resident_character_ids || []).filter(id => !unhousedOccupantIds.has(id) && !workplaceOccupantIds.has(id));
   let labels = {};
   if (form.category === 'medical') {
     assignableIds = [...new Set([

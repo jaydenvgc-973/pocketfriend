@@ -8,6 +8,9 @@ import SpaceDescriptionField from "@/components/location/SpaceDescriptionField";
 import { roomDescription, spaceZoneImageUrls, withRoomDescription } from "@/lib/spaceDescription";
 import LocationHoursEditor from "@/components/location/LocationHoursEditor";
 import { Input } from "@/components/ui/input";
+import ApartmentManager from "@/components/location/ApartmentManager";
+import { isResidenceLocked, withResidenceLock } from "@/lib/residenceAssignmentLock";
+import { livingSpacesOfWorkplace, readWorkplaceRef, writeWorkplaceRef, releaseWorkplaceLivingSpaces } from "@/lib/workplaceLivingSpaces";
 import { ZONE_PRESETS } from "@/lib/locationFormConfig";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import WorkerWorkZoneSelect from "@/components/location/WorkerWorkZoneSelect";
@@ -103,6 +106,11 @@ export default function WorkplaceManager({
   // the whole place, so the field is not offered there.
   isWorld = false,
   worldCity = "",
+  // The property's own living spaces. A hotel's rooms and suites are real residences of
+  // the property, so they are read from and saved to this same list — never a copy.
+  residentialUnits = [],
+  onChangeResidentialUnits = null,
+  residentCharacterIds = [],
 }) {
   const [expandedId, setExpandedId] = useState(null);
   const [pickingFor, setPickingFor] = useState(null);
@@ -164,7 +172,11 @@ export default function WorkplaceManager({
 
   const removeWorkplace = (workplaceId) => {
     // Removing the business does not delete anyone. Its employees stay on the
-    // property's worker list and can be removed there.
+    // property's worker list and can be removed there. Its living spaces are released
+    // back to the property itself rather than disappearing with it.
+    if (livingSpacesOfWorkplace(residentialUnits, housingContext, workplaceId).length > 0) {
+      onUpdate?.("resident_housing_context", releaseWorkplaceLivingSpaces(housingContext, residentialUnits, workplaceId));
+    }
     onChange(list.filter(w => w.workplace_id !== workplaceId));
     if (expandedId === workplaceId) setExpandedId(null);
     if (pickingFor === workplaceId) setPickingFor(null);
@@ -238,6 +250,44 @@ export default function WorkplaceManager({
           const unselectedPropertyZones = zoneNames.filter(z => !selectedZones.some(s => s.toLowerCase() === z.toLowerCase()));
           const presetZones = presetZonesFor(businessTypes);
 
+          // A hotel's guest rooms and suites are the property's real living spaces, so they
+          // are shown and managed right here, inside the hotel they belong to.
+          const isHotel = businessTypes.some(t => t.category === "hotel");
+          const hotelUnits = livingSpacesOfWorkplace(residentialUnits, housingContext, workplace.workplace_id);
+          const hotelUnitIds = new Set(hotelUnits.map(u => u.unit_id));
+          // Someone already living in another residence of this property is not offered as
+          // an unassigned guest here — one person lives in one residence at a time.
+          const otherResidenceOccupants = new Set(
+            (residentialUnits || [])
+              .filter(u => !hotelUnitIds.has(u.unit_id))
+              .flatMap(u => u.occupant_character_ids || [])
+          );
+          const guestIds = (residentCharacterIds || []).filter(id => !otherResidenceOccupants.has(id));
+
+          // Saves this hotel's rooms back into the property's single living-space list and
+          // designates any newly created room as belonging to this hotel.
+          const applyLivingSpaces = (nextUnits) => {
+            if (!onChangeResidentialUnits) return;
+            const nextIds = new Set(nextUnits.map(u => u.unit_id));
+            const assigned = new Set(nextUnits.flatMap(u => u.occupant_character_ids || []));
+            const others = (residentialUnits || [])
+              .filter(u => !nextIds.has(u.unit_id))
+              .map(u => ({
+                ...u,
+                occupant_character_ids: (u.occupant_character_ids || []).filter(id => !assigned.has(id)),
+              }));
+            let context = { ...(housingContext || {}) };
+            nextUnits.forEach(u => {
+              if (readWorkplaceRef(context, u.unit_id) !== workplace.workplace_id) {
+                context = writeWorkplaceRef(context, u.unit_id, workplace.workplace_id);
+              }
+            });
+            onChangeResidentialUnits([...others, ...nextUnits]);
+            if (JSON.stringify(context) !== JSON.stringify(housingContext || {})) {
+              onUpdate?.("resident_housing_context", context);
+            }
+          };
+
           return (
             <div key={workplace.workplace_id} className="rounded-lg bg-card border border-border overflow-hidden">
               <div className="flex items-center gap-2 p-2.5">
@@ -257,6 +307,7 @@ export default function WorkplaceManager({
                         ? businessTypes.map(t => labelOf(t.type, subtypeLabels)).join(" · ")
                         : "No business type"}
                       {" · "}{employees.length} {employees.length === 1 ? "employee" : "employees"}
+                      {isHotel ? ` · ${hotelUnits.length} ${hotelUnits.length === 1 ? "room" : "rooms"}` : ""}
                       {selectedZones.length > 0 ? ` · ${selectedZones.length} ${selectedZones.length === 1 ? "zone" : "zones"}` : ""}
                     </p>
                   </div>
@@ -536,6 +587,48 @@ export default function WorkplaceManager({
                       </div>
                     );
                   })()}
+
+                  {/* A hotel's living spaces live inside the hotel itself. Each room is a
+                      real residence of the property: guests sleep there, and it keeps its
+                      own spaces, pictures and description. */}
+                  {isHotel && (
+                    <div className="space-y-2">
+                      <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                        Guest living spaces
+                      </label>
+                      <p className="text-[10px] text-muted-foreground/70">
+                        The rooms and suites of {workplace.name?.trim() || "this hotel"}. Each one is a
+                        real residence of the property — guests stay there and it keeps its own rooms,
+                        pictures and description.
+                      </p>
+                      <ApartmentManager
+                        showHeader={false}
+                        residentialUnits={hotelUnits}
+                        residentCharacterIds={guestIds}
+                        allCharacters={allCharacters}
+                        nameById={nameById}
+                        zones={zones}
+                        onAddZone={onAddLocationZone}
+                        category="hotel"
+                        subtype={["hotel"]}
+                        locationName={locationName
+                          ? `${workplace.name?.trim() || "This hotel"} — inside ${locationName}`
+                          : (workplace.name?.trim() || locationName)}
+                        locationDescription={locationDescription}
+                        onChange={applyLivingSpaces}
+                        sectionLabel="Rooms / Units"
+                        unitSingular="room"
+                        contextNoun="hotel"
+                        occupantNoun="guest"
+                        addPlaceholder="e.g. Room 101, Suite 4B..."
+                        emptyHint="No rooms yet. Add this hotel's rooms and suites here."
+                        assignmentLockAvailable
+                        lockFor={(unitId) => isResidenceLocked(housingContext, unitId)}
+                        onChangeLock={(unitId, locked) => onUpdate?.("resident_housing_context",
+                          withResidenceLock(housingContext, unitId, locked))}
+                      />
+                    </div>
+                  )}
 
                   <div className="space-y-1">
                     <label className="text-[10px] text-muted-foreground uppercase tracking-wider">Employees</label>
