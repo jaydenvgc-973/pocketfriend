@@ -97,6 +97,8 @@ import { isGovernmentActionId } from "@/lib/governmentVenues";
 import useGovernmentVenueScene from "@/hooks/useGovernmentVenueScene";
 import SceneChatFeed from "@/components/scene/SceneChatFeed";
 import SceneActionStrip from "@/components/scene/SceneActionStrip";
+import LifeNeedsPopover from "@/components/chat/LifeNeedsPopover";
+
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import SceneRideFlow from "@/components/scene/SceneRideFlow";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
@@ -856,6 +858,14 @@ export default function Scene() {
   messagesRef.current = messages;
   const [observeCastIds, setObserveCastIds] = useState(null);
   const observeAutoStartedRef = useRef(false);
+
+  // A selected character's own avatar opens their Life Needs. Read-only: no selection,
+  // movement, activity, image or conversation change.
+  const [needsCharacter, setNeedsCharacter] = useState(null);
+  const openCharacterNeeds = async (c) => {
+    if (!c?.id) return;
+    try { setNeedsCharacter((await base44.entities.Character.get(c.id)) || c); } catch { setNeedsCharacter(c); }
+  };
 
   // Everybody who is here: those sent ahead, whoever was already here, and any
   // background person of the venue the observer picked from Who's Here. Background
@@ -2276,7 +2286,7 @@ export default function Scene() {
         onWatchStopped={() => { setWatchContext(null); setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `The watch party ended.`, timestamp: new Date().toISOString() }]); }}
       />
 
-      {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} />
+      {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} onCharacterClick={openCharacterNeeds} />
 
       {/* Chat area */}
       <SceneChatFeed messages={messages} observeMode={observeMode} observeCast={observeCast} activeWorkspace={activeWorkspace} location={location} activeZone={activeZone} traveledWithChars={traveledWithChars} isWorkspaceScene={isWorkspaceScene} homeResidentsPresent={homeResidentsPresent} familyMemberNpcsPresent={familyMemberNpcsPresent} homeResidentsAway={homeResidentsAway} familyMemberNpcsAway={familyMemberNpcsAway} workerCharacters={workerCharacters} unifiedPresenceEntities={unifiedPresenceEntities} characterIds={characterIds} isTyping={isTyping} isObservingTurn={isObservingTurn} settings={settings} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={handleTryOn} onPlayWith={handlePlayWith} onTestVehicle={handleTestVehicle} bottomRef={bottomRef} />
@@ -2293,6 +2303,7 @@ export default function Scene() {
         observeMode={observeMode}
         observeActors={observeActors}
         activityActors={activityActors}
+        selectedCharacters={observeMode ? observeCast : selectedPeopleHere}
         eligibleForAction={eligibleForAction}
         isGovernmentActionId={isGovernmentActionId}
         handleGovernmentAction={handleGovernmentAction}
@@ -2479,20 +2490,10 @@ export default function Scene() {
         userPresent={!observeMode}
         onNextSceneConfirm={handleNextSceneConfirm}
       />
-      <PregnancyNotificationModal
-        open={!!pregnancyNotice}
-        motherId={pregnancyNotice?.motherId}
-        fatherId={pregnancyNotice?.fatherId}
-        onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }}
-        onLater={() => setPregnancyNotice(null)}
-      />
-      <RecordPregnancyModal
-        open={!!recordPregnancyFor}
-        characterId={recordPregnancyFor?.id}
-        onClose={() => setRecordPregnancyFor(null)}
-        onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })}
-      />
+      <PregnancyNotificationModal open={!!pregnancyNotice} motherId={pregnancyNotice?.motherId} fatherId={pregnancyNotice?.fatherId} onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }} onLater={() => setPregnancyNotice(null)} />
+      <RecordPregnancyModal open={!!recordPregnancyFor} characterId={recordPregnancyFor?.id} onClose={() => setRecordPregnancyFor(null)} onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })} />
       {pendingInvitations && <InviteOutModal invitations={pendingInvitations} onAccept={handleAcceptInvite} onDecline={(selectedInv) => { base44.functions.invoke('recordCharacterInviteDeclined', { characterId: selectedInv.characterId, locationId: selectedInv.locationId }).catch(() => {}); const remaining = pendingInvitations.filter((i) => i.characterId !== selectedInv.characterId); setPendingInvitations(remaining.length > 0 ? remaining : null); }} onClose={() => { if (settings.id) base44.entities.UserSettings.update(settings.id, { pending_character_invites: [] }).catch(() => {}); setPendingInvitations(null); }} />}
+      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={() => setNeedsCharacter(null)} showAvatar />
     </div>
   );
 }

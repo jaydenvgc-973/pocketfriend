@@ -18,6 +18,9 @@ export default function ScenePresenceStrip({
   locationWorkplaces = [],
   activeUnitId,
   onSelectUnit,
+  // Clicking a selected character's own avatar opens that character's Life Needs.
+  // Display only: it never changes who is selected or who is here.
+  onCharacterClick,
 }) {
   const present = (observeMode ? observeCast : [...traveledWithChars, ...selectedNpcs, ...extraNpcs])
     .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
@@ -41,14 +44,22 @@ export default function ScenePresenceStrip({
         </div>
       )}
       {present.map((char) => (
-        <div key={char.id} className="flex flex-col items-center gap-1">
+        <button
+          key={char.id}
+          type="button"
+          onClick={onCharacterClick ? () => onCharacterClick(char) : undefined}
+          disabled={!onCharacterClick}
+          title={onCharacterClick ? `${char.name}'s Life Needs` : char.name}
+          aria-label={onCharacterClick ? `Open ${char.name}'s Life Needs` : char.name}
+          className={`flex flex-col items-center gap-1 ${onCharacterClick ? "cursor-pointer" : "cursor-default"}`}
+        >
           <div className="w-8 h-8 rounded-full bg-secondary border-2 border-border flex items-center justify-center overflow-hidden">
             {char.avatar_url
               ? <img src={char.avatar_url} alt={char.name} className="w-full h-full object-cover" />
               : <span className="text-xs font-bold text-foreground">{char.name?.[0]}</span>}
           </div>
           <span className="text-[9px] text-muted-foreground truncate max-w-[40px]">{char.name.split(" ")[0]}</span>
-        </div>
+        </button>
       ))}
       {observeMode
         ? (observeCast.length === 0 && <span className="text-xs text-muted-foreground ml-1">Pick who to watch</span>)

@@ -9,7 +9,21 @@ import {
   generalStripKey,
   GENERAL_STRIP_ORDER,
   LIFE_NEED_LABELS,
+  needForAction,
 } from "@/lib/sceneStripConfig";
+
+// The canonical Character field behind each established need. The glow reads the same
+// meters the Life Needs display reads — no second set of values.
+const NEED_FIELDS = {
+  hunger: "hunger_value",
+  energy: "energy_value",
+  social: "social_value",
+  health: "health_value",
+  mental: "mental_value",
+  financial: "financial_need_value",
+  hygiene: "hygiene_value",
+  comfort: "comfort_value",
+};
 
 // The three activity folders, with their established colours. Each control is always in
 // reach: opening one only reveals that folder's own activities in the same horizontal strip.
@@ -110,6 +124,8 @@ export default function SceneActionStrip({
   // Stay Overnight — explicit permission for someone here to sleep at this exact
   // dwelling tonight. Uses the existing stay-lock fields only.
   onStayOvernight = null,
+  // The characters currently selected for participation. Only they influence the glow.
+  selectedCharacters = [],
 }) {
   const baseList = stripActions(courtCase
     ? actions.filter((a) => !getCourtActionAuthority(a.id) || courtActors(courtCase, a.id).length > 0)
@@ -265,6 +281,27 @@ export default function SceneActionStrip({
     );
   };
 
+  // Needs-based recommendation ONLY. A selected character whose own meter is at or below
+  // 50 keeps the matching activity glowing until that meter reaches 80, so a small
+  // improvement never clears it instantly. It never selects, enables, disables or triggers
+  // anything, and it never influences what a character may do on their own.
+  const glowRef = useRef({});
+  const activityGlows = (action) => {
+    const field = NEED_FIELDS[needForAction(action)];
+    if (!field) return false;
+    const key = action.scene_instance_id || action.id;
+    const previous = glowRef.current[key] || new Set();
+    const active = new Set();
+    for (const person of selectedCharacters) {
+      const value = person?.[field];
+      if (typeof value !== "number") continue;
+      if (value <= 50) active.add(person.id);
+      else if (value < 80 && previous.has(person.id)) active.add(person.id);
+    }
+    glowRef.current[key] = active;
+    return active.size > 0;
+  };
+
   const renderItem = (action) => {
     // Flirt With / Kiss / Argue With / Fight With / Moonwink — a moment between two chosen
     // people. Same selector Scene has always used for them.
@@ -290,8 +327,10 @@ export default function SceneActionStrip({
     // An adults-only activity needs an adult here to take part.
     const needsAdult = action.adults_only === true && observeMode && eligibleForAction(observeActors, action).length === 0;
     const isDisabled = action.disabled || actionCooldown || needsCharacter || needsAdult;
+    // A glow is only ever added to an activity that is already available here.
+    const glow = !isDisabled && activityGlows(action);
     return (
-      <button key={action.scene_instance_id || action.id} onClick={() => { if (isDisabled) return; if (isGovernmentActionId(action.id)) { handleGovernmentAction(action); return; } if (courtCase && getCourtActionAuthority(action.id)) { startCourtAction(action); return; } if (CRIME_ACTIVITY_IDS.includes(action.id)) { const pool = observeMode ? observeActors : activityActors; if (pool.length > 1) { setActorAction({ action, mode: "activity" }); return; } handleCrimeAction(action, pool.length === 1 ? [pool[0]] : null); return; } if (action.requires_selected_character) { setRecipientAction(action); return; } if (action.requires_actor && !observeMode) { const eligibleActors = eligibleForAction(activityActors, action); if (eligibleActors.length > 1) { if (needsZone) handleZoneChange(action.suggested_zone_name, false); setActorAction({ action, mode: "activity" }); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action, eligibleActors.length === 1 ? eligibleActors : null), 400); } else handleAction(action, eligibleActors.length === 1 ? eligibleActors : null); return; } if (observeMode) { if (needsZone) { setActiveZone(action.suggested_zone_name); setTimeout(() => handleObserveAction(action), 400); return; } handleObserveAction(action); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action), 400); } else handleAction(action); }} disabled={isDisabled} title={action.disabledReason || (needsAdult ? "Only for adults — no adult is here" : needsCharacter ? "No one here to involve" : action.requires_selected_character ? `${action.label} — choose who` : needsZone ? `Go to ${action.suggested_zone_name}` : undefined)} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${isDisabled ? "opacity-40 cursor-not-allowed" : action.type === "negative" ? "bg-destructive/10 border-destructive/30 hover:bg-destructive/20" : action.cost > 0 ? "bg-green-500/10 border-green-500/30 hover:bg-green-500/20" : needsZone ? "bg-primary/5 border-primary/20 hover:border-primary/40" : "bg-secondary border-border hover:border-primary/30"}`}>
+      <button key={action.scene_instance_id || action.id} onClick={() => { if (isDisabled) return; if (isGovernmentActionId(action.id)) { handleGovernmentAction(action); return; } if (courtCase && getCourtActionAuthority(action.id)) { startCourtAction(action); return; } if (CRIME_ACTIVITY_IDS.includes(action.id)) { const pool = observeMode ? observeActors : activityActors; if (pool.length > 1) { setActorAction({ action, mode: "activity" }); return; } handleCrimeAction(action, pool.length === 1 ? [pool[0]] : null); return; } if (action.requires_selected_character) { setRecipientAction(action); return; } if (action.requires_actor && !observeMode) { const eligibleActors = eligibleForAction(activityActors, action); if (eligibleActors.length > 1) { if (needsZone) handleZoneChange(action.suggested_zone_name, false); setActorAction({ action, mode: "activity" }); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action, eligibleActors.length === 1 ? eligibleActors : null), 400); } else handleAction(action, eligibleActors.length === 1 ? eligibleActors : null); return; } if (observeMode) { if (needsZone) { setActiveZone(action.suggested_zone_name); setTimeout(() => handleObserveAction(action), 400); return; } handleObserveAction(action); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action), 400); } else handleAction(action); }} disabled={isDisabled} title={action.disabledReason || (needsAdult ? "Only for adults — no adult is here" : needsCharacter ? "No one here to involve" : action.requires_selected_character ? `${action.label} — choose who` : needsZone ? `Go to ${action.suggested_zone_name}` : undefined)} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${isDisabled ? "opacity-40 cursor-not-allowed" : action.type === "negative" ? "bg-destructive/10 border-destructive/30 hover:bg-destructive/20" : action.cost > 0 ? "bg-green-500/10 border-green-500/30 hover:bg-green-500/20" : needsZone ? "bg-primary/5 border-primary/20 hover:border-primary/40" : "bg-secondary border-border hover:border-primary/30"}${glow ? " ring-2 ring-primary/60 shadow-[0_0_10px_hsl(var(--primary)/0.5)]" : ""}`}>
         <span className="text-base leading-none">{action.emoji}</span>
         <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">{action.label}</span>
         {action.need_tag && <span className="text-[8px] text-muted-foreground/70 leading-none">{LIFE_NEED_LABELS[action.need_tag]}</span>}

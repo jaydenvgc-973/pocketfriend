@@ -14,7 +14,7 @@ import { LIFE_NEEDS, getLifeNeedLabel } from "@/lib/lifeNeedsConstants";
  *
  * Opening this does not navigate away from the conversation.
  */
-export default function LifeNeedsPopover({ isOpen, onClose, character }) {
+export default function LifeNeedsPopover({ isOpen, onClose, character, showAvatar = false }) {
   // Live sleep energy calculation — identical to CharacterNeedsPanel so the Energy
   // bar fills at the same rate while the character is sleeping.
   const isEligibleForLiveSleep = (
@@ -60,9 +60,18 @@ export default function LifeNeedsPopover({ isOpen, onClose, character }) {
             className="fixed bottom-0 left-0 right-0 z-[61] max-h-[80vh] bg-card border-t border-border rounded-t-2xl shadow-xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between p-5 pb-3 flex-shrink-0">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-foreground">Life Needs</h3>
-                <p className="text-xs text-muted-foreground truncate">{character?.name || ''}</p>
+              <div className="flex items-center gap-3 min-w-0">
+                {showAvatar && character?.avatar_url && (
+                  <img
+                    src={character.avatar_url}
+                    alt={character?.name || ''}
+                    className="w-10 h-10 rounded-full object-cover border border-border flex-shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-foreground">Life Needs</h3>
+                  <p className="text-xs text-muted-foreground truncate">{character?.name || ''}</p>
+                </div>
               </div>
               <button
                 onClick={onClose}
