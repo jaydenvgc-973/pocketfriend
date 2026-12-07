@@ -11,6 +11,7 @@ import {
   buildRepairPrompt,
   buildTimeAndProgressionBlock,
   buildFactsSummary,
+  easternMoment,
   AUDIT_SCHEMA,
 } from "@/lib/nonsenseCorrection";
 
@@ -48,6 +49,31 @@ function authoritativeLocationBlock(character) {
   if (!name) return '';
   return `WHERE THE CHARACTER ACTUALLY IS (authoritative — the conversation, the user's location, earlier narratives and old location records cannot override it):
 Location: ${name}${status && PRESENCE_PHRASES[status] ? `\nPresence: ${PRESENCE_PHRASES[status]}` : ''}${isRabbitHole ? '\nThis is a custom off-screen place. It is their real location. Never replace it with home, work, or a scheduled destination.' : ''}`;
+}
+
+// Established relationships and the ACTUAL World Phone exchange, when one exists.
+// A correction must be grounded in the messages really sent and received — never in a
+// plausible-sounding account of a conversation that never happened that way.
+function buildEstablishedBlock(character, worldPhoneMessages = []) {
+  const lines = [];
+  const family = (character?.family_members || []).filter((m) => m?.name);
+  if (family.length) {
+    lines.push('ESTABLISHED FAMILY (authoritative — never contradicted or rewritten):');
+    family.forEach((m) => {
+      const deceased = m.is_deceased === true || m.deceased === true || m.life_status === 'deceased';
+      lines.push(`- ${m.name}${m.relationship_type ? ` — ${m.relationship_type}` : ''}${deceased ? ' (deceased)' : ''}`);
+    });
+  }
+  if (worldPhoneMessages.length) {
+    lines.push('ACTUAL WORLD PHONE MESSAGES EXCHANGED (authoritative — the real contents of the conversation):');
+    worldPhoneMessages.slice(0, 24).reverse().forEach((m) => {
+      const who = m.sender_character_name || m.character_name || (m.sender_type === 'user' ? 'User' : 'Character');
+      const when = easternMoment(m.timestamp || m.created_date).timeLabel;
+      lines.push(`- ${when} Eastern — ${who}: "${String(m.content || '').slice(0, 240)}"`);
+    });
+    lines.push('These messages are what was actually discussed. Do not invent a subject, a plan or a statement that is not in them.');
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -109,6 +135,18 @@ export function useNarrativeCorrection({ characterId, conversationId, messages, 
         })),
       });
 
+      // The real World Phone conversation this character took part in. Identity and content
+      // both come from the stored messages, so a fabricated account cannot survive.
+      let worldPhoneMessages = [];
+      try {
+        const page = await base44.entities.Message.filter(
+          { participant_character_ids: { $in: [characterId] }, channel: 'world_phone' },
+          { sort: '-timestamp', limit: 24 }
+        );
+        worldPhoneMessages = Array.isArray(page) ? page : (page?.items || []);
+      } catch { worldPhoneMessages = []; }
+      const establishedBlock = buildEstablishedBlock(character, worldPhoneMessages);
+
       const sceneCharacter = buildCharacterInScene(character || {});
       let canonicalPrompt = "";
       try {
@@ -125,6 +163,7 @@ export function useNarrativeCorrection({ characterId, conversationId, messages, 
         prompt: buildCorrectionPrompt({
           systemPrompt,
           locationBlock,
+          establishedBlock,
           timeBlock,
           contextLog,
           answeredTurnText: answeredTurn?.content || '',
@@ -143,7 +182,7 @@ export function useNarrativeCorrection({ characterId, conversationId, messages, 
       // ── VERIFY THE REPLACEMENT ──────────────────────────────────────────────
       // A correction that keeps the contradiction, or buys the original claim with
       // an invented explanation, is a failed correction. One repair pass fixes it.
-      const facts = buildFactsSummary({ character, locationBlock, timeBlock });
+      const facts = buildFactsSummary({ character, locationBlock, establishedBlock, timeBlock });
       try {
         const audit = await base44.integrations.Core.InvokeLLM({
           prompt: buildAuditPrompt({

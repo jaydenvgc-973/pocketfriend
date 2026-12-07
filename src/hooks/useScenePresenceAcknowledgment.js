@@ -82,8 +82,10 @@ export function useScenePresenceAcknowledgment({
           : `${name} leaves for work${place ? ` at ${place}` : ""}.`;
       } else if (status === "at_school") {
         line = here ? `${name} is at ${place || "school"}.` : `${name} heads off to ${place || "school"}.`;
-      } else if (!here && place) {
-        line = `${name} leaves ${locationName || "the scene"} and heads to ${place}.`;
+      } else if (!here) {
+        // The observable departure only. Where they went is not disclosed here: the note
+        // reports that they left, and grants no knowledge the user has not acquired.
+        line = `${name} has left ${locationName || "the location"}.`;
       }
 
       // Who's Here and the scene's participation follow the committed presence either way,

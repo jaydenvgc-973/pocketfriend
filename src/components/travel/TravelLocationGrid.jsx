@@ -3,6 +3,7 @@ import { isLocationActiveNow } from "@/lib/workScheduleUtils";
 import { getPresenceAtLocation } from "@/lib/travelPresenceResolver";
 import { isSharedResidencyLocation } from "@/lib/sharedResidency";
 import { spaceCity } from "@/lib/residentialCity";
+import { isDestinationBlocked, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 
 const CATEGORY_EMOJIS = {
   home: "🏠", workplace: "💼", school: "🏫", gym: "🏋️", grocery: "🛒",
@@ -16,7 +17,9 @@ export default function TravelLocationGrid({
   onSelect, 
   characters = [],
   presenceEntities = [], // UNIFIED: pass normalized presence entities from parent
-  sharedOccupancyById = {} // residents of each shared residence, keyed by its own id
+  sharedOccupancyById = {}, // residents of each shared residence, keyed by its own id
+  transportMethod = null, // chosen transport: a Destination is disabled for ground transport
+  originLocationId = null,
 }) {
   if (locations.length === 0) return null;
 
@@ -25,9 +28,13 @@ export default function TravelLocationGrid({
       {locations.map(loc => {
         const isSelected = selectedLocation?.id === loc.id;
         const isSharedResidency = isSharedResidencyLocation(loc);
-        // Shared with other accounts (other than the administrator-shared residence):
-        // marked in yellow. Its card layout is unchanged.
-        const isOtherShared = loc.scope === 'shared' && !isSharedResidency;
+        // The same three sharing classifications the Locations page uses:
+        //   green  — shared by the administrator
+        //   yellow — shared by a regular user
+        //   purple — a shared residential environment (takes precedence over both)
+        const isShared = loc.scope === 'shared' || loc.location_type === 'shared';
+        const isAdminShared = isShared && !isSharedResidency && loc.created_by_role === 'admin';
+        const isOtherShared = isShared && !isSharedResidency && !isAdminShared;
         const firstImage = loc.zones?.find(z => z.image_urls?.length > 0)?.image_urls?.[0]
           || loc.image_urls?.[0]
           || null;
@@ -36,6 +43,9 @@ export default function TravelLocationGrid({
         const city = spaceCity(loc);
         const openStatus = isLocationActiveNow(loc); // true = open, false = closed, null = no hours
         const isClosed = openStatus === false;
+        // A Destination stays in the list but is disabled for ground transport. Changing
+        // the method to Plane or Next Scene makes it selectable again.
+        const destinationBlocked = isDestinationBlocked(loc, transportMethod, originLocationId);
 
         // UNIFIED: presence entities from Character records
         const presentEntities = getPresenceAtLocation(loc, presenceEntities);
@@ -59,22 +69,28 @@ export default function TravelLocationGrid({
         return (
           <button
             key={loc.id}
-            onClick={() => onSelect(isSelected ? null : loc)}
+            onClick={() => { if (destinationBlocked) return; onSelect(isSelected ? null : loc); }}
+            disabled={destinationBlocked}
+            title={destinationBlocked ? DESTINATION_BLOCK_REASON : undefined}
             className={`relative rounded-2xl overflow-hidden aspect-square border-2 transition-all ${
-              isSelected
+              destinationBlocked
+                ? "opacity-40 cursor-not-allowed border-transparent"
+                : isSelected
                 ? "border-primary shadow-lg shadow-primary/20"
                 : isSharedResidency
                   ? "border-purple-500/40 shadow-sm shadow-purple-500/10"
-                  : isOtherShared
-                    ? "border-amber-500/40 shadow-sm shadow-amber-500/10"
-                    : isClosed ? "border-transparent opacity-60" : "border-transparent"
+                  : isAdminShared
+                    ? "border-emerald-500/40 shadow-sm shadow-emerald-500/10"
+                    : isOtherShared
+                      ? "border-amber-500/40 shadow-sm shadow-amber-500/10"
+                      : isClosed ? "border-transparent opacity-60" : "border-transparent"
             }`}
           >
             {/* Background image or fallback */}
             {firstImage ? (
               <img src={firstImage} alt={loc.name} className="w-full h-full object-cover" />
             ) : (
-              <div className={`w-full h-full flex items-center justify-center ${isSharedResidency ? "bg-purple-950" : isOtherShared ? "bg-amber-950" : "bg-secondary"}`}>
+              <div className={`w-full h-full flex items-center justify-center ${isSharedResidency ? "bg-purple-950" : isAdminShared ? "bg-emerald-950" : isOtherShared ? "bg-amber-950" : "bg-secondary"}`}>
                 <span className="text-4xl">{emoji}</span>
               </div>
             )}
@@ -83,9 +99,11 @@ export default function TravelLocationGrid({
             <div className={`absolute inset-0 pointer-events-none ${
               isSharedResidency
                 ? "bg-gradient-to-t from-purple-950/95 via-purple-900/25 to-transparent"
-                : isOtherShared
-                  ? "bg-gradient-to-t from-amber-950/90 via-amber-900/20 to-transparent"
-                  : "bg-gradient-to-t from-black/70 via-black/10 to-transparent"
+                : isAdminShared
+                  ? "bg-gradient-to-t from-emerald-950/90 via-emerald-900/20 to-transparent"
+                  : isOtherShared
+                    ? "bg-gradient-to-t from-amber-950/90 via-amber-900/20 to-transparent"
+                    : "bg-gradient-to-t from-black/70 via-black/10 to-transparent"
             }`} />
 
             {/* Shared residence mark */}
@@ -95,7 +113,13 @@ export default function TravelLocationGrid({
               </div>
             )}
 
-            {/* Shared-across-accounts mark */}
+            {/* Shared-across-accounts mark — green for admin-shared, yellow for a
+                regular user's shared place, exactly as the Locations page shows them. */}
+            {isAdminShared && !isClosed && (
+              <div className="absolute top-2 left-2 px-2 py-0.5 bg-emerald-500/30 border border-emerald-300/30 rounded-full pointer-events-none">
+                <span className="text-[9px] font-semibold text-emerald-100 uppercase tracking-wide">Shared</span>
+              </div>
+            )}
             {isOtherShared && !isClosed && (
               <div className="absolute top-2 left-2 px-2 py-0.5 bg-amber-500/30 border border-amber-300/30 rounded-full pointer-events-none">
                 <span className="text-[9px] font-semibold text-amber-100 uppercase tracking-wide">Shared</span>
@@ -106,12 +130,12 @@ export default function TravelLocationGrid({
             <div className="absolute bottom-0 left-0 right-0 p-2.5 pointer-events-none">
               <p className="text-xs font-semibold text-white leading-tight truncate">{loc.name}</p>
               {city && (
-                <p className={`text-[10px] font-normal truncate ${isSharedResidency ? "text-purple-200/70" : isOtherShared ? "text-amber-100/70" : "text-white/60"}`}>
+                <p className={`text-[10px] font-normal truncate ${isSharedResidency ? "text-purple-200/70" : isAdminShared ? "text-emerald-100/70" : isOtherShared ? "text-amber-100/70" : "text-white/60"}`}>
                   {city}
                 </p>
               )}
               {occupantLabel && (
-                <p className={`text-[10px] truncate ${isSharedResidency ? "text-purple-200/80" : isOtherShared ? "text-amber-100/80" : "text-white/70"}`}>
+                <p className={`text-[10px] truncate ${isSharedResidency ? "text-purple-200/80" : isAdminShared ? "text-emerald-100/80" : isOtherShared ? "text-amber-100/80" : "text-white/70"}`}>
                   {occupantLabel}
                 </p>
               )}

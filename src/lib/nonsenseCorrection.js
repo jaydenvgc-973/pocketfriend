@@ -85,6 +85,7 @@ export function buildTimeAndProgressionBlock({ originalMs, priorMessages }) {
 export function buildCorrectionPrompt({
   systemPrompt,
   locationBlock,
+  establishedBlock = '',
   timeBlock,
   contextLog,
   answeredTurnText,
@@ -105,6 +106,8 @@ WHICH INFORMATION IS AUTHORITATIVE
 - Earlier conversation, earlier narratives and earlier events remain real, unless one of them is the thing that is wrong.
 
 ${locationBlock || ''}
+
+${establishedBlock}
 
 ${timeBlock}
 
@@ -132,7 +135,7 @@ ${isNarrative
       : "Write only the corrected spoken words, in the character's own voice:"}`;
 }
 
-export function buildFactsSummary({ character, locationBlock, timeBlock }) {
+export function buildFactsSummary({ character, locationBlock, establishedBlock = '', timeBlock }) {
   const lines = [];
   if (character?.name) lines.push(`Name: ${character.name}`);
   const age = character?.age || ageFromBirthday(character?.birthday);
@@ -143,6 +146,7 @@ export function buildFactsSummary({ character, locationBlock, timeBlock }) {
   if (character?.communication_style) lines.push(`Communication style: ${character.communication_style}`);
   if (character?.emotional_state) lines.push(`Emotional state: ${character.emotional_state}`);
   if (locationBlock) lines.push(locationBlock);
+  if (establishedBlock) lines.push(establishedBlock);
   if (timeBlock) lines.push(timeBlock);
   return lines.join('\n');
 }

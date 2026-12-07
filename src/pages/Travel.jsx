@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
 import TravelLocationGrid from "@/components/travel/TravelLocationGrid";
+import { TRANSPORT_METHODS, isDestinationBlocked, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 import TravelCharacterSelector from "@/components/travel/TravelCharacterSelector";
 import { sortWorldsByName, withoutWorlds } from "@/lib/worlds";
 import CharacterAvailabilityPopup from "@/components/travel/CharacterAvailabilityPopup";
@@ -46,6 +47,9 @@ export default function Travel() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [selectedLocation, setSelectedLocation] = useState(null);
+  // How you are getting there. A Destination is entered by plane or Next Scene only; the
+  // chosen method decides whether that destination can be selected right now.
+  const [transportMethod, setTransportMethod] = useState('plane');
   const popupRef = useRef(null);
   const [hasRunDistribution, setHasRunDistribution] = useState(false);
   const [selectedCharacterIds, setSelectedCharacterIds] = useState([]);
@@ -327,7 +331,7 @@ export default function Travel() {
     
     // Check age-based travel restrictions
     if (selectedLocation) {
-      const travelAllowed = canCharacterTravelToLocation(char, selectedLocation);
+      const travelAllowed = canCharacterTravelToLocation(char, selectedLocation, new Date(), transportMethod);
       if (!travelAllowed.allowed) {
         setUnavailablePopup([{
           character: char,
@@ -532,6 +536,16 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     // Going with companions (or alone) means the user is one of the travellers. If they
     // have deselected themselves, this option cannot carry them along.
     if (!selectedLocation || !userIncluded) return;
+    // A Destination is entered by plane or Next Scene. Ground transport is refused here,
+    // not only disabled in the list.
+    if (isDestinationBlocked(selectedLocation, transportMethod)) {
+      setUnavailablePopup([{
+        character: { id: "destination", name: selectedLocation.name, avatar_url: null },
+        reason: { iconType: "out", message: DESTINATION_BLOCK_REASON, color: "text-amber-400" },
+        availableAt: "Choose Plane or Next Scene",
+      }]);
+      return;
+    }
     const isOpen = isLocationActiveNow(selectedLocation);
     // The SELECTED environment is authoritative: an accessible residential (or
     // explicitly non-business-hours) environment is not blocked by the property's
@@ -585,6 +599,15 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
    */
   const handleSendCharacters = async () => {
     if (!selectedLocation || selectedCharacterIds.length < 1) return;
+    // Sending characters to a Destination uses the same entry rule as going yourself.
+    if (isDestinationBlocked(selectedLocation, transportMethod)) {
+      setUnavailablePopup([{
+        character: { id: "destination", name: selectedLocation.name, avatar_url: null },
+        reason: { iconType: "out", message: DESTINATION_BLOCK_REASON, color: "text-amber-400" },
+        availableAt: "Choose Plane or Next Scene",
+      }]);
+      return;
+    }
     const isOpen = isLocationActiveNow(selectedLocation);
     const selectedEnvAccessible = !!selectedEnvironment && isEnvironmentAccessibleNow(selectedEnvironment, isOpen);
     if (isOpen === false && !selectedEnvAccessible && !isStudentHousingSpace(selectedLocation, selectedUnitId)) {
@@ -896,12 +919,29 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
         </div>
 
         <div className="space-y-3">
+          {/* How you are travelling. Destination locations stay visible and become
+              greyed out for ground transport — never hidden. */}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">How are you getting there?</p>
+            <div className="flex flex-wrap gap-1.5">
+              {TRANSPORT_METHODS.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setTransportMethod(m.id)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${transportMethod === m.id ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-muted-foreground hover:border-primary/30"}`}
+                >
+                  {m.emoji} {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Where are you going?</p>
           <TravelLocationGrid
             locations={sortedLocations}
             selectedLocation={selectedLocation}
             onSelect={handleSelectDestination}
             characters={mapCharacters}
+            transportMethod={transportMethod}
             presenceEntities={allPresenceEntities}
             sharedOccupancyById={sharedOccupancyById}
           />

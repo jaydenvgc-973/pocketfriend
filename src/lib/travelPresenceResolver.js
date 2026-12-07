@@ -263,6 +263,11 @@ function normalizeCharacterToPresenceEntity(char, locationMap) {
     resolved_current_location_id: resolvedLocId,
     resolved_current_location_name: resolvedLocName,
     resolved_presence_status: resolvedStatus,
+    // The authoritative location as the resolver computed it. Display fields may be
+    // overridden by a caller that wants to show someone differently, but presence is
+    // never decided from an override — only from these two fields.
+    authoritative_location_id: resolvedLocId,
+    authoritative_presence_status: resolvedStatus,
     resolved_source_reason: canonical.resolved_source_reason,
     residence_location_id: homeLocId,
 
@@ -293,9 +298,15 @@ export function getPresenceAtLocation(location, presenceEntities = []) {
   if (!location) return [];
   
   const here = presenceEntities.filter(entity => {
-    // Entity must be currently present at this location
-    if (!entity.is_currently_present) return false;
-    if (entity.resolved_current_location_id !== location.id) return false;
+    // PRESENCE IS DECIDED BY THE CHARACTER'S OWN AUTHORITATIVE LOCATION, NEVER BY A
+    // DISPLAY COPY. A caller that keeps someone on screen after they left (an old scene
+    // list, a stale participant copy) does not make them physically here: the resolver's
+    // authoritative location is what counts.
+    const authoritative = entity.authoritative_location_id !== undefined
+      ? entity.authoritative_location_id
+      : entity.resolved_current_location_id;
+    if (authoritative !== location.id) return false;
+    if (entity.authoritative_location_id === undefined && !entity.is_currently_present) return false;
     return true;
   });
   

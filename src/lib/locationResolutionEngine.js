@@ -184,13 +184,30 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
   // Preserve the committed hospital state so every surface agrees. This mirrors
   // the existing confinement handling for incarcerated/house_arrest above.
   if (character.resolved_presence_status === 'hospitalized') {
+    // A status without a facility is not a place. When the admission never committed a
+    // medical location, the character is placed at an actual medical facility that
+    // exists in this world — never left standing at their residence, and never given an
+    // invented hospital. An already committed facility (and its room) is preserved
+    // exactly as it was assigned.
+    let hospId = character.resolved_current_location_id || null;
+    let hospName = character.resolved_current_location_name || null;
+    // A committed location that is not a medical facility is not an admission — a
+    // hospitalized character committed to a city or their own home is placed at the
+    // medical facility that actually exists in this world instead. An existing
+    // medical assignment (and its room) is preserved exactly as committed.
+    const committed = hospId ? (locationMap || {})[hospId] : null;
+    const committedIsMedical = !!committed && (committed.category || '').toLowerCase() === 'medical';
+    if (!committedIsMedical) {
+      const medical = Object.values(locationMap || {}).find((l) => (l?.category || '').toLowerCase() === 'medical');
+      if (medical) { hospId = medical.id; hospName = medical.name; }
+    }
     return {
-      resolved_current_location_id: character.resolved_current_location_id || null,
-      resolved_current_location_name: character.resolved_current_location_name || 'Hospital',
+      resolved_current_location_id: hospId,
+      resolved_current_location_name: hospName || 'Hospital',
       resolved_location_type: character.resolved_location_type || 'medical',
       resolved_presence_status: 'hospitalized',
       resolved_source_reason: character.resolved_source_reason || 'medical_emergency',
-      resolved_zone: null,
+      resolved_zone: character.resolved_zone || null,
     };
   }
 
