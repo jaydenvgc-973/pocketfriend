@@ -64,6 +64,10 @@ import { ZONE_PRESETS, ALLOWED_ASSIGNABLE_CHARACTER_TYPES, CATEGORIES, SUBTYPE_O
 import { zoneOptionsForVenueTypes } from "@/lib/venueZoneOptions";
 import { isUnhousedLivingSpace, hasHousedVenueType, UNHOUSED_ZONE_PRESETS } from "@/lib/unhousedLivingSpace";
 import { getLeadershipConfig } from "@/lib/locationLeadership";
+
+// How many of its own locations a regular account may share across accounts at once.
+// Admin-owned locations are never limited.
+const MAX_SHARED_LOCATIONS_PER_ACCOUNT = 5;
 import LocationLeadershipSection from "@/components/location/LocationLeadershipSection";
 import { renameZoneInForm, moveZoneInForm } from "@/lib/zoneOrder";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
@@ -927,10 +931,10 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
             l.owner_email === currentUser?.email &&
             l.id !== editingLocation?.id
           );
-          if (otherShared.length > 0) {
+          if (otherShared.length >= MAX_SHARED_LOCATIONS_PER_ACCOUNT) {
             return (
               <p className="text-xs text-amber-400 bg-amber-400/10 border border-amber-400/20 rounded-xl px-3 py-2">
-                ⚠️ You already have a shared location ("{otherShared[0].name}"). You must unshare it before sharing another location.
+                ⚠️ You already share {otherShared.length} locations. You can share up to {MAX_SHARED_LOCATIONS_PER_ACCOUNT}. You must unshare one before sharing another location.
               </p>
             );
           }
@@ -1860,8 +1864,8 @@ export default function Locations() {
 
     // ── SHARING LIMIT ENFORCEMENT ──────────────────────────────────────────
     // Admin may share any number of admin-owned locations.
-    // Regular users may share only ONE of their own locations at a time.
-    // If the user already has a different shared location, block this share.
+    // Regular users may share up to MAX_SHARED_LOCATIONS_PER_ACCOUNT of their own
+    // locations at once. If they are already at that many, block this share.
     if (formData.is_shared && !isAdmin) {
       // Sharing authority is `scope === 'shared'` ONLY. Do NOT use location_type as a
       // fallback — that conflates sharing with Location Type and causes false positives
@@ -1872,8 +1876,8 @@ export default function Locations() {
         l.owner_email === currentUser?.email &&
         l.id !== editingLocationId
       );
-      if (existingShared.length > 0) {
-        alert(`You already have a shared location ("${existingShared[0].name}"). You must unshare it before sharing another location.`);
+      if (existingShared.length >= MAX_SHARED_LOCATIONS_PER_ACCOUNT) {
+        alert(`You already share ${existingShared.length} locations. You can share up to ${MAX_SHARED_LOCATIONS_PER_ACCOUNT}. You must unshare one before sharing another location.`);
         return;
       }
     }
