@@ -11,6 +11,7 @@ import UserCard from "@/components/home/UserCard";
 import DeleteCharacterDialog from "@/components/home/DeleteCharacterDialog";
 import CharacterInteractionSimulator from "@/components/home/CharacterInteractionSimulator";
 import BottomNav from "@/components/BottomNav";
+import PullToRefresh from "@/components/native/PullToRefresh";
 import DailyAchievementReminder from "@/components/home/DailyAchievementReminder";
 import TroubleshootingPanelHome from "@/components/home/TroubleshootingPanelHome";
 import IncarcerationReleaseModal from "@/components/home/IncarcerationReleaseModal";
@@ -318,6 +319,7 @@ export default function Home() {
   // when the data is actually needed for display, not proactively at page mount.
 
   return (
+    <PullToRefresh onRefresh={() => queryClient.invalidateQueries()}>
     <div className="min-h-screen bg-background">
       <AnimatePresence>
         {pendingDelete &&
@@ -679,6 +681,7 @@ export default function Home() {
 
       }
       <BottomNav />
-    </div>);
+    </div>
+    </PullToRefresh>);
 
 }

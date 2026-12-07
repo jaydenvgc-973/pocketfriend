@@ -8,6 +8,7 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
+import PullToRefresh from "@/components/native/PullToRefresh";
 
 export default function Groups() {
   const queryClient = useQueryClient();
@@ -74,6 +75,7 @@ export default function Groups() {
   };
 
   return (
+    <PullToRefresh onRefresh={() => queryClient.invalidateQueries()}>
     <div className="min-h-screen bg-background pb-20">
       <div className="sticky top-0 z-[1000] bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3 pointer-events-auto">
         <Link to="/home" className="p-2 -ml-2 text-muted-foreground hover:text-foreground pointer-events-auto cursor-pointer"><ArrowLeft className="w-5 h-5" /></Link>
@@ -196,5 +198,6 @@ export default function Groups() {
       </div>
       <BottomNav />
     </div>
+    </PullToRefresh>
   );
 }

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wrench, Film, Loader2, CheckCircle2, Images } from "lucide-react";
 import BottomNav from "@/components/BottomNav";
+import PullToRefresh from "@/components/native/PullToRefresh";
 import ActiveArcCard from "@/components/moments/ActiveArcCard";
 import AchievementBadge from "@/components/moments/AchievementBadge";
 import LockedAchievements from "@/components/moments/LockedAchievements";
@@ -193,6 +194,7 @@ export default function Moments() {
   const unlockedCount = allAchievements.filter(a => unlockedMap[a.id]).length;
 
   return (
+    <PullToRefresh onRefresh={() => queryClient.invalidateQueries()}>
     <div className="min-h-screen bg-background pt-28 pb-28" style={{ paddingTop: 'max(7rem, calc(7rem + env(safe-area-inset-top)))' }}>
       {/* Header */}
        <div className="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-xl border-b border-border px-4 pb-4" style={{ paddingTop: 'max(1.5rem, calc(1.5rem + env(safe-area-inset-top)))' }}>
@@ -380,5 +382,6 @@ export default function Moments() {
       />
       <BottomNav />
     </div>
+    </PullToRefresh>
   );
 }

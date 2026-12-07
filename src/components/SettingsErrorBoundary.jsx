@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import BackButton from "@/components/native/BackButton";
 
 /**
  * SettingsErrorBoundary
@@ -54,10 +55,8 @@ export default class SettingsErrorBoundary extends React.Component {
       const title = this.props.pageTitle || "Settings";
       return (
         <div className="min-h-screen bg-background pt-16 pb-20">
-          <div className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3">
-            <Link to="/home" className="text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
+          <div className="native-safe-top fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3">
+            <BackButton className="text-muted-foreground hover:text-foreground" />
             <h2 className="text-sm font-semibold">{title}</h2>
           </div>
           <div className="max-w-lg mx-auto px-6 py-6">

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Heart } from "lucide-react";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
+import BackButton from "@/components/native/BackButton";
 import ChatActionsMenu from "@/components/chat/ChatActionsMenu";
 import BackfillNarrativesWrapper from "@/components/chat/BackfillNarrativesWrapper";
 import { base44 } from "@/api/base44Client";
@@ -218,10 +219,8 @@ export default function ChatHeader({
   return (
     <>
       <BackfillNarrativesWrapper conversationId={conversationId} characterId={characterId} character={character} />
-      <div className="sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3 pointer-events-auto">
-      <Link to="/home" className="text-muted-foreground hover:text-foreground transition-colors pointer-events-auto cursor-pointer">
-        <ArrowLeft className="w-5 h-5" />
-      </Link>
+      <div className="native-safe-top sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3 pointer-events-auto">
+      <BackButton className="text-muted-foreground hover:text-foreground transition-colors pointer-events-auto cursor-pointer" />
       <Link to={`/profile/${characterId}`}>
         {character && <CharacterAvatar character={character} size="sm" />}
       </Link>

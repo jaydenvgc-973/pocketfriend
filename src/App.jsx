@@ -1,3 +1,5 @@
+import { ThemeProvider } from "next-themes"
+import NativeShell from "@/components/native/NativeShell"
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -141,6 +143,7 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
   }
 
   return (
+    <NativeShell>
     <Routes>
       <Route path="/" element={<Onboarding />} />
       <Route path="/home" element={<OnboardingGuard><Home /></OnboardingGuard>} />
@@ -184,6 +187,7 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
       <Route path="/multi-character-proof" element={<MultiCharacterProof />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </NativeShell>
   );
 };
 
@@ -216,6 +220,7 @@ function App() {
 
 
   return (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
     <AuthProvider>
         <ActiveCharacterProvider>
           <LocationEditProvider>
@@ -234,6 +239,7 @@ function App() {
           </LocationEditProvider>
         </ActiveCharacterProvider>
     </AuthProvider>
+    </ThemeProvider>
   )
 }
 
