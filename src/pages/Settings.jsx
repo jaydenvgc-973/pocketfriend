@@ -906,7 +906,21 @@ export default function Settings() {
           {!isAdmin && showDeleteAccountConfirm && (
             <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 space-y-3">
               <p className="text-sm font-medium text-foreground text-center">Delete your account?</p>
-              <p className="text-xs text-muted-foreground text-center">This will permanently delete all your characters, conversations, and data. This cannot be undone.</p>
+              <div className="text-xs text-muted-foreground space-y-1.5">
+                <p className="font-medium text-foreground">This permanently removes:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>Every character you created and their profiles</li>
+                  <li>All conversations and messages</li>
+                  <li>All memories, achievements and challenges</li>
+                  <li>Your locations, settings and pending messages</li>
+                  <li>Your financial records and balances</li>
+                </ul>
+                <p className="pt-1">
+                  Retained: records belonging to other accounts are untouched. Characters other
+                  people own, shared locations and their own conversations stay exactly as they are.
+                </p>
+                <p className="text-destructive pt-1">This cannot be undone.</p>
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowDeleteAccountConfirm(false)}

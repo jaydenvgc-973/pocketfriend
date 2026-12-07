@@ -5,7 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import { BrowserRouter as Router, Route, Routes, useLocation, useParams, useSearchParams, Navigate } from 'react-router-dom';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { ActiveCharacterProvider } from '@/lib/ActiveCharacterContext';
@@ -18,13 +18,12 @@ import Onboarding from './pages/Onboarding';
 import CommunityEventsDemo from './pages/CommunityEventsDemo';
 import OnboardingGuard from './components/OnboardingGuard';
 import Home from './pages/Home';
-import Chat from './pages/Chat';
 import Text from './pages/Text';
 import HolidayPopup from '@/components/holidays/HolidayPopup';
 import GroupChat from './pages/GroupChat';
 import Groups from './pages/Groups';
 import CreateCharacter from './pages/CreateCharacter.jsx';
-import Settings from './pages/Settings';
+
 import CharacterProfile from './pages/CharacterProfile';
 import DiagnosticChecklist from './pages/DiagnosticChecklist';
 import AdminVerification from './pages/AdminVerification';
@@ -39,7 +38,7 @@ import EditCharacterNeeds from './pages/EditCharacterNeeds';
 import MyProfile from './pages/MyProfile';
 import Travel from './pages/Travel';
 import GatheringRoom from './pages/GatheringRoom';
-import Scene from './pages/Scene';
+
 import Moments from './pages/Moments';
 import MemoryReelCreator from './pages/MemoryReelCreator';
 import MediaGallery from './pages/MediaGallery';
@@ -61,6 +60,18 @@ import AvatarMilestonePrompt from './components/character/AvatarMilestonePrompt'
 import { LocationEditProvider } from '@/components/location/LocationEditConflictManager';
 import { ForegroundPriorityProvider } from '@/lib/ForegroundPriorityContext';
 import { base44 } from '@/api/base44Client';
+
+// The heaviest pages load on demand, so the first screen does not carry their code.
+// Route paths and component contracts are unchanged.
+const Chat = lazy(() => import('./pages/Chat'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Scene = lazy(() => import('./pages/Scene'));
+
+const RouteFallback = () => (
+  <div className="fixed inset-0 flex items-center justify-center bg-background">
+    <div className="w-8 h-8 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
+  </div>
+);
 
 /**
  * ChatChannelMount
@@ -144,6 +155,7 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
 
   return (
     <NativeShell>
+    <Suspense fallback={<RouteFallback />}>
     <Routes>
       <Route path="/" element={<Onboarding />} />
       <Route path="/home" element={<OnboardingGuard><Home /></OnboardingGuard>} />
@@ -187,6 +199,7 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
       <Route path="/multi-character-proof" element={<MultiCharacterProof />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </Suspense>
     </NativeShell>
   );
 };

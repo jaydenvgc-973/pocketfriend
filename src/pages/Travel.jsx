@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
+import PullToRefresh from "@/components/native/PullToRefresh";
 import { useNavigate, Link } from "react-router-dom";
 import { ArrowLeft, MapPin, Users, Navigation, Plus, Wrench, Map, Eye } from "lucide-react";
 import LivePresenceMap from "@/components/travel/LivePresenceMap";
@@ -755,6 +756,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
   };
 
   return (
+    <PullToRefresh onRefresh={() => queryClient.invalidateQueries()}>
     <div className="min-h-screen bg-background pt-16 pb-28">
       <div className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 flex items-center gap-3">
         <Link to="/home" className="text-muted-foreground hover:text-foreground flex-shrink-0">
@@ -1396,5 +1398,6 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
         )}
       </AnimatePresence>
     </div>
+    </PullToRefresh>
   );
 }
