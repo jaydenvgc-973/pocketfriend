@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
 import TravelLocationGrid from "@/components/travel/TravelLocationGrid";
 import DestinationTravelModal from "@/components/travel/DestinationTravelModal";
-import { isDestinationLocation, isVacationEligibleForDestination } from "@/lib/destinationTransport";
+import { isDestinationLocation, isVacationEligibleForDestination, destinationOf } from "@/lib/destinationTransport";
 import TravelCharacterSelector from "@/components/travel/TravelCharacterSelector";
 import { sortWorldsByName, withoutWorlds } from "@/lib/worlds";
 import CharacterAvailabilityPopup from "@/components/travel/CharacterAvailabilityPopup";
@@ -744,6 +744,14 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
 
   // Choosing a destination is the same for an ordinary place and a World: a property
   // with environments asks which one first, everything else is selected directly.
+  /**
+   * A Destination explains itself the moment it becomes the chosen target — the Destination
+   * itself or a place inside it. Informational only: reading or dismissing it changes nothing.
+   */
+  const announceDestination = (loc) => {
+    if (destinationOf(loc, locationsData)) setShowDestinationModal(true);
+  };
+
   const handleSelectDestination = (loc) => {
     const envs = getLocationEnvironments(loc);
     if (envs.length > 0) {
@@ -752,6 +760,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
       setShowEnvironmentModal(true);
     } else {
       setSelectedLocation(loc);
+      announceDestination(loc);
     }
   };
 
@@ -826,7 +835,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     allCharacters={[...activeCharacters, ...npcCharacters, ...npcFamilyMembers]}
                     onLocationClick={(locationId) => {
                       const loc = locationsData.find(l => l.id === locationId);
-                      if (loc) setSelectedLocation(loc);
+                      if (loc) handleSelectDestination(loc);
                     }}
                     onLocationPanelGoHere={handleSoloTravel}
                   />
@@ -1250,6 +1259,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
         onSelect={(env) => {
           setSelectedEnvironment(env);
           setSelectedLocation(pendingEnvironmentLocation);
+          announceDestination(pendingEnvironmentLocation);
           setPendingEnvironmentLocation(null);
           setShowEnvironmentModal(false);
         }}
