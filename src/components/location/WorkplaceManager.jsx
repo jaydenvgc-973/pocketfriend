@@ -45,6 +45,10 @@ const BUSINESS_CATEGORIES = [
   { category: "grocery", label: "Grocery" },
   { category: "business", label: "Retail / Shop" },
   { category: "workplace", label: "Office / Workplace" },
+  // A hotel inside a property is its own establishment — staff, hours and rooms of its
+  // own. Its guest accommodations are added through the property's existing residential
+  // space editor, so a room is a real residence, never a workspace zone.
+  { category: "hotel", label: "Hotel" },
   { category: "social", label: "Bar / Nightlife" },
   { category: "medical", label: "Medical" },
   { category: "education", label: "Education" },

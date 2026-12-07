@@ -57,6 +57,12 @@ Deno.serve(async (req) => {
     const targetUnit = (isSharedResidency && destinationUnitId)
       ? destUnits.find(u => u.unit_id === destinationUnitId) || null
       : null;
+    // An activated Residence Assignment Lock refuses an additional residential assignment
+    // to that ONE residence, for every account — the property's owner and the account that
+    // activated the lock included. The movers still move into the property; they are simply
+    // not assigned to the locked residence, and nobody is placed somewhere else instead.
+    const targetUnitLocked = !!targetUnit
+      && String((dest.resident_housing_context || {})[`unit_lock:${targetUnit.unit_id}`] || '') === 'true';
 
     let source = null;
     if (sourceHomeId) {
@@ -233,7 +239,7 @@ Deno.serve(async (req) => {
         ...u,
         occupant_character_ids: (u.occupant_character_ids || []).filter(id => !movedIds.includes(id)),
       }));
-      if (targetUnit) {
+      if (targetUnit && !targetUnitLocked) {
         updatedUnits = updatedUnits.map(u => u.unit_id === targetUnit.unit_id
           ? { ...u, occupant_character_ids: [...(u.occupant_character_ids || []), ...movedIds] }
           : u);
@@ -293,6 +299,9 @@ Deno.serve(async (req) => {
 
     return Response.json({
       success: failureCount === 0,
+      // True when the chosen residence was locked against additional assignments: the
+      // move happened, but nobody was assigned to that residence.
+      residence_assignment_locked: targetUnitLocked,
       movedCharacters: successCount,
       failedCharacters: failureCount,
       movedNpcs: npcMovers.length,

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import { sortUnits } from "@/lib/residentialUnits";
+import { isResidenceLocked } from "@/lib/residenceAssignmentLock";
 
 export default function MoveInPopup({
   isOpen,
@@ -63,7 +64,13 @@ export default function MoveInPopup({
   // Gateway House is administrator-shared: its name is not a resident's to change,
   // and its apartments are where a new resident is placed.
   const isSharedResidency = destinationHome?.canonical_location_key === "gateway_house";
-  const availableUnits = isSharedResidency ? sortUnits(destinationHome?.residential_units || []) : [];
+  // A residence with an activated Residence Assignment Lock cannot take a new resident, so
+  // it is never offered here. Nobody is placed in another residence instead.
+  const availableUnits = isSharedResidency
+    ? sortUnits(destinationHome?.residential_units || []).filter(
+        (u) => !isResidenceLocked(destinationHome?.resident_housing_context, u.unit_id)
+      )
+    : [];
   const [selectedUnitId, setSelectedUnitId] = useState("");
 
   // Sync when popup opens with different data

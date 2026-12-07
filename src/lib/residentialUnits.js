@@ -104,7 +104,9 @@ export function getUnitKind(location) {
  */
 export function supportsUnitAssignments(location) {
   if (location?.category === "generic") return getResidentialUnits(location).length > 0;
-  return ["home", "medical", "jail_prison", "school"].includes(location?.category);
+  // A hotel's rooms and suites are individual residences of the property — they are
+  // assignable, visitable spaces exactly like an apartment in a building.
+  return ["home", "medical", "jail_prison", "school", "hotel"].includes(location?.category);
 }
 
 /** The units of a location that can actually be assigned and visited, or [] when it has none. */
@@ -211,7 +213,9 @@ export function getUnitZoneName(location, unitId = null) {
   // A dorm room and an apartment are different residential spaces with their own reference
   // image. The zone is the one the user chose for that specific space — never inferred
   // from its name. No choice means the property's own default zone applies, unchanged.
-  if (location.category === 'school') return getUnitById(location, unitId)?.zone_name || null;
+  // A hotel room keeps the space the user chose for it, exactly like a dorm room, so a
+  // visit opens on that room rather than on the hotel's default zone.
+  if (location.category === 'school' || location.category === 'hotel') return getUnitById(location, unitId)?.zone_name || null;
   // A Generic parent's spaces keep the zone each one was given in Places.
   if (location.category === 'generic') return getUnitById(location, unitId)?.zone_name || null;
   return null;

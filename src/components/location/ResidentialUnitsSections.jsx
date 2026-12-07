@@ -7,6 +7,7 @@ import { lockedRecoveryYardZoneNames } from "@/lib/recoveryYardZones";
 import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
 import { sleepZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
 import { readDistrictReference, writeDistrictReference } from "@/lib/spaceDesignations";
+import { isResidenceLocked, withResidenceLock, supportsAssignmentLock } from "@/lib/residenceAssignmentLock";
 
 /**
  * ResidentialUnitsSections — the living arrangements inside one property.
@@ -189,6 +190,15 @@ export default function ResidentialUnitsSections({
               }))}
               sleepZoneFor={sleepZoneFor}
               onChangeSleepZone={changeSleepZone}
+              // The optional Residence Assignment Lock belongs to eligible individual
+              // residences only. Dormitory rooms, prison and jail cells, and hospital rooms
+              // keep their own established occupancy rules and never show it.
+              assignmentLockAvailable={supportsAssignmentLock(form.category)}
+              lockFor={(unitId) => isResidenceLocked(form.resident_housing_context, unitId)}
+              onChangeLock={(unitId, locked) => setForm((p) => ({
+                ...p,
+                resident_housing_context: withResidenceLock(p.resident_housing_context, unitId, locked),
+              }))}
               {...labels}
             />
           )}

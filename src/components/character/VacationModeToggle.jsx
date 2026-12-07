@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { Plane, Home, MapPin, Check, X } from "lucide-react";
+import { Plane } from "lucide-react";
+import VacationLocationConfig from "@/components/character/VacationLocationConfig";
 
 /**
  * VacationModeToggle
@@ -27,6 +28,9 @@ export default function VacationModeToggle({ character }) {
     [character?.vacation_location_ids]
   );
   const vacationHomeId = character?.vacation_home_location_id || null;
+  // The exact individual residence chosen inside that Vacation Home location (a hotel room
+  // or apartment), when one was chosen. Empty means the location itself is the home.
+  const vacationHomeUnitId = character?.vacation_home_unit_id || "";
 
   const mutation = useMutation({
     mutationFn: async (next) => {
@@ -95,12 +99,16 @@ export default function VacationModeToggle({ character }) {
     updateVacationConfig.mutate({
       vacation_location_ids: nextIds,
       vacation_home_location_id: nextHome,
+      vacation_home_unit_id: nextHome ? vacationHomeUnitId : "",
     });
   };
 
-  const handleSetVacationHome = async (locId) => {
+  // Choosing the home saves the exact residence with it — a hotel room is the home, not
+  // the hotel around it. Choosing the location itself clears any previous residence.
+  const handleSetVacationHome = async (locId, unitId = "") => {
     updateVacationConfig.mutate({
       vacation_home_location_id: locId,
+      vacation_home_unit_id: unitId || "",
     });
   };
 
@@ -140,182 +148,11 @@ export default function VacationModeToggle({ character }) {
           character={character}
           vacationLocationIds={vacationLocationIds}
           vacationHomeId={vacationHomeId}
+          vacationHomeUnitId={vacationHomeUnitId}
           onToggleLocation={handleToggleLocation}
           onSetVacationHome={handleSetVacationHome}
           isUpdating={updateVacationConfig.isPending}
         />
-      )}
-    </div>
-  );
-}
-
-/**
- * VacationLocationConfig
- *
- * Shows the Vacation Locations selector and Vacation Home picker.
- * Fetches the user's locations via the existing LocationReference entity.
- * Only rendered when Vacation Mode is ON.
- */
-function VacationLocationConfig({ character, vacationLocationIds, vacationHomeId, onToggleLocation, onSetVacationHome, isUpdating }) {
-  const [showPicker, setShowPicker] = useState(false);
-  const [locations, setLocations] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  // Sleep-eligible categories (matches VALID_SLEEP_CATEGORIES in enforceCharacterLocationPresence)
-  // Plus environment-based eligibility: locations with a residential or community environment
-  // are also sleep-eligible, even if their primary category is not in this set.
-  const SLEEP_ELIGIBLE_CATEGORIES = new Set([
-    'home', 'hotel', 'shelter', 'generic', 'jail_prison', 'transportation'
-  ]);
-  const SLEEP_PERMITTING_ENV_TYPES = new Set(['residential', 'community']);
-
-  const isSleepEligible = (loc) => {
-    if (!loc) return false;
-    if (SLEEP_ELIGIBLE_CATEGORIES.has(loc.category)) return true;
-    if (Array.isArray(loc.environments)) {
-      return loc.environments.some(env => SLEEP_PERMITTING_ENV_TYPES.has(env.type));
-    }
-    return false;
-  };
-
-  const loadLocations = async () => {
-    if (loading) return;
-    setLoading(true);
-    try {
-      const me = await base44.auth.me();
-      if (!me?.email) { setLoading(false); return; }
-      const locs = await base44.entities.LocationReference.filter({ owner_email: me.email });
-      setLocations(locs || []);
-    } catch (e) {
-      console.warn("Failed to load locations for vacation config:", e);
-    }
-    setLoading(false);
-  };
-
-  // Load locations on mount when Vacation Mode is ON — the collapsed display needs
-  // location names to show persisted selections without requiring the user to open
-  // Manage. vacation_location_ids are on the character record, but the names come
-  // from LocationReference entities. Without this load, navigating away and back
-  // shows "No vacation locations selected yet" even though the IDs are persisted.
-  React.useEffect(() => {
-    if (locations.length === 0 && !loading) {
-      loadLocations();
-    }
-  }, []);
-
-  const selectedLocations = locations.filter(l => vacationLocationIds.includes(l.id));
-  const vacationHomeLocation = locations.find(l => l.id === vacationHomeId) || null;
-
-  return (
-    <div className="border-t border-border pt-3 space-y-3">
-      {/* Vacation Locations */}
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-primary" />
-            Vacation Locations
-          </p>
-          <button
-            onClick={() => setShowPicker(s => !s)}
-            className="text-xs text-primary hover:underline"
-          >
-            {showPicker ? "Done" : "Manage"}
-          </button>
-        </div>
-        <p className="text-[11px] text-muted-foreground leading-relaxed mb-2">
-          While Vacation Mode is ON, autonomous travel is restricted to these locations. The permanent home is not eligible unless included here.
-        </p>
-
-        {selectedLocations.length === 0 && !showPicker && (
-          <p className="text-xs text-muted-foreground italic">No vacation locations selected yet.</p>
-        )}
-
-        <div className="space-y-1.5">
-          {selectedLocations.map(loc => (
-            <div key={loc.id} className="flex items-center justify-between bg-secondary/50 rounded-lg px-2.5 py-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <MapPin className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                <span className="text-xs text-foreground truncate">{loc.name}</span>
-                {vacationHomeId === loc.id && (
-                  <span className="text-[10px] text-primary font-medium flex-shrink-0">★ Home</span>
-                )}
-              </div>
-              <button
-                onClick={() => onToggleLocation(loc.id)}
-                disabled={isUpdating}
-                className="text-muted-foreground hover:text-destructive flex-shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {showPicker && (
-          <div className="mt-2 border border-border rounded-lg p-2 max-h-60 overflow-y-auto space-y-1">
-            {loading && <p className="text-xs text-muted-foreground text-center py-2">Loading...</p>}
-            {!loading && locations.length === 0 && (
-              <p className="text-xs text-muted-foreground text-center py-2">No locations found.</p>
-            )}
-            {!loading && locations.map(loc => {
-              const isSelected = vacationLocationIds.includes(loc.id);
-              return (
-                <button
-                  key={loc.id}
-                  onClick={() => onToggleLocation(loc.id)}
-                  disabled={isUpdating}
-                  className={`w-full flex items-center justify-between text-left px-2 py-1.5 rounded-md transition-colors ${
-                    isSelected ? "bg-primary/10" : "hover:bg-secondary"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs text-foreground truncate">{loc.name}</span>
-                    <span className="text-[10px] text-muted-foreground flex-shrink-0">({loc.category})</span>
-                  </div>
-                  {isSelected && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Vacation Home */}
-      {vacationLocationIds.length > 0 && (
-        <div className="border-t border-border pt-2">
-          <p className="text-xs font-medium text-foreground flex items-center gap-1.5 mb-1.5">
-            <Home className="w-3.5 h-3.5 text-primary" />
-            Vacation Home
-          </p>
-          <p className="text-[11px] text-muted-foreground leading-relaxed mb-2">
-            Temporary sleep/return target while Vacation Mode is ON. Must be a sleep-eligible selected location — home, hotel, shelter, generic, transportation, or any location with a residential or community environment.
-          </p>
-          <div className="space-y-1">
-            {selectedLocations.map(loc => {
-              const sleepEligible = isSleepEligible(loc);
-              const isCurrentHome = vacationHomeId === loc.id;
-              return (
-                <button
-                  key={loc.id}
-                  onClick={() => sleepEligible && onSetVacationHome(loc.id)}
-                  disabled={!sleepEligible || isUpdating}
-                  className={`w-full flex items-center justify-between text-left px-2.5 py-1.5 rounded-lg transition-colors ${
-                    isCurrentHome ? "bg-primary/15 border border-primary/30" : "bg-secondary/50 hover:bg-secondary"
-                  } ${!isSleepEligible ? "opacity-50 cursor-not-allowed" : ""}`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Home className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                    <span className="text-xs text-foreground truncate">{loc.name}</span>
-                    {!sleepEligible && (
-                      <span className="text-[10px] text-muted-foreground flex-shrink-0">(not sleep-eligible)</span>
-                    )}
-                  </div>
-                  {isCurrentHome && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       )}
     </div>
   );

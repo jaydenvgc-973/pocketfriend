@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Plus, X, Pencil, Trash2, UserPlus, ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
+import { Plus, X, Pencil, Trash2, UserPlus, ArrowRight, ChevronDown, ChevronRight, Lock } from "lucide-react";
+import { residenceLockNotice } from "@/lib/residenceAssignmentLock";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import ResidenceSpacesEditor from "@/components/location/ResidenceSpacesEditor";
@@ -74,8 +75,16 @@ export default function ApartmentManager({
   // The same saved assignment the residents list shows — never a second copy.
   sleepZoneFor = () => "",
   onChangeSleepZone = null,
+  // The optional Residence Assignment Lock. Offered only for eligible individual
+  // residences — never for dormitory rooms, prison or jail cells, or hospital rooms,
+  // which keep their own established occupancy rules.
+  assignmentLockAvailable = false,
+  lockFor = () => false,
+  onChangeLock = null,
 }) {
   const [newUnitName, setNewUnitName] = useState("");
+  // Why the last assignment was refused. Cleared as soon as it has been read.
+  const [lockNotice, setLockNotice] = useState(null);
   const [editingUnitId, setEditingUnitId] = useState(null);
   const [editNameValue, setEditNameValue] = useState("");
   const [assignMenuUnitId, setAssignMenuUnitId] = useState(null);
@@ -180,6 +189,17 @@ export default function ApartmentManager({
   };
 
   const handleAssignResident = (unitId, charId) => {
+    const target = units.find(u => u.unit_id === unitId);
+    // An activated Residence Assignment Lock refuses every additional assignment — the
+    // account that activated it and the property's owner included. It is never bypassed
+    // here, and nobody is moved to another residence instead. Existing occupants keep
+    // their assignment, so re-saving someone already living here is never blocked.
+    if (target && lockFor(unitId) && !(target.occupant_character_ids || []).includes(charId)) {
+      setLockNotice(residenceLockNotice(target.unit_name));
+      setAssignMenuUnitId(null);
+      return;
+    }
+    setLockNotice(null);
     // Remove from any other unit first (a resident can only be in one apartment)
     const updated = units.map(u => {
       if (u.unit_id === unitId) {
@@ -206,6 +226,14 @@ export default function ApartmentManager({
   };
 
   const handleMoveResident = (fromUnitId, charId, toUnitId) => {
+    const target = units.find(u => u.unit_id === toUnitId);
+    // Moving into a locked residence is an additional assignment, so it is refused the
+    // same way. Moving OUT of a residence is never restricted by the lock.
+    if (target && lockFor(toUnitId) && !(target.occupant_character_ids || []).includes(charId)) {
+      setLockNotice(residenceLockNotice(target.unit_name));
+      return;
+    }
+    setLockNotice(null);
     const updated = units.map(u => {
       if (u.unit_id === fromUnitId) {
         return { ...u, occupant_character_ids: (u.occupant_character_ids || []).filter(id => id !== charId) };
@@ -244,6 +272,7 @@ export default function ApartmentManager({
             const isEditing = editingUnitId === unit.unit_id;
             const showAssignMenu = assignMenuUnitId === unit.unit_id;
             const available = getAvailableForUnit(unit.unit_id);
+            const locked = lockFor(unit.unit_id);
 
             return (
               <div key={unit.unit_id} className="rounded-lg bg-card border border-border p-2.5 space-y-2">
@@ -445,7 +474,7 @@ export default function ApartmentManager({
                               title={`Move to another ${unitSingular}`}
                             >
                               <option value="" disabled>Move to…</option>
-                              {units.filter(u => u.unit_id !== unit.unit_id).map(u => (
+                              {units.filter(u => u.unit_id !== unit.unit_id && !lockFor(u.unit_id)).map(u => (
                                 <option key={u.unit_id} value={u.unit_id}>{u.unit_name}</option>
                               ))}
                             </select>
@@ -469,6 +498,32 @@ export default function ApartmentManager({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {/* Residence Assignment Lock — this residence only. Off unless the user
+                    turns it on; it never changes an existing occupant's assignment and it
+                    is not an access, movement, confinement or door lock. */}
+                {assignmentLockAvailable && onChangeLock && (
+                  <div className="rounded-lg bg-secondary/40 border border-border p-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-medium text-foreground flex items-center gap-1">
+                        <Lock className="w-3 h-3 text-muted-foreground" />
+                        Residence Assignment Lock
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeLock(unit.unit_id, !locked)}
+                        role="switch"
+                        aria-checked={locked}
+                        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${locked ? "bg-primary" : "bg-secondary border border-border"}`}
+                      >
+                        <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${locked ? "translate-x-4" : "translate-x-1"}`} />
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      Prevent additional characters from being assigned to this residence.
+                    </p>
                   </div>
                 )}
 
@@ -508,18 +563,27 @@ export default function ApartmentManager({
                 {/* Add resident button */}
                 {!showAssignMenu && (
                   <button
-                    onClick={() => setAssignMenuUnitId(unit.unit_id)}
-                    disabled={available.length === 0}
+                    onClick={() => { setLockNotice(null); setAssignMenuUnitId(unit.unit_id); }}
+                    disabled={available.length === 0 || locked}
+                    title={locked ? residenceLockNotice(unit.unit_name) : undefined}
                     className="w-full flex items-center gap-1.5 py-1 rounded-lg text-[10px] text-muted-foreground hover:text-primary border border-dashed border-border hover:border-primary/30 transition-colors disabled:opacity-40 disabled:cursor-default"
                   >
                     <UserPlus className="w-3 h-3" />
-                    {available.length > 0 ? `Assign ${occupantNoun}` : `No unassigned ${occupantNoun}s`}
+                    {locked ? "Residence locked" : available.length > 0 ? `Assign ${occupantNoun}` : `No unassigned ${occupantNoun}s`}
                   </button>
                 )}
               </div>
             );
           })}
         </div>
+      )}
+
+      {/* Why an assignment was refused — the lock applies to everyone, so the person is
+          told plainly instead of being silently reassigned somewhere else. */}
+      {lockNotice && (
+        <p className="text-[10px] text-amber-400 bg-amber-400/10 border border-amber-400/20 rounded-lg px-2 py-1.5 leading-relaxed">
+          {lockNotice}
+        </p>
       )}
 
       {/* Add new apartment */}

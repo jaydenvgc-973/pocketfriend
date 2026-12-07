@@ -6,6 +6,7 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import { describeCharacterResidence } from "@/lib/residenceDisplay";
+import { isResidenceLocked } from "@/lib/residenceAssignmentLock";
 
 /**
  * GatewayResidencyModal — the ONE thing a non-owner may do at the shared
@@ -107,11 +108,16 @@ export default function GatewayResidencyModal({ location, occupancy, characters 
             className="w-full h-10 px-3 rounded-lg bg-secondary/70 border border-border text-sm text-foreground outline-none focus:border-purple-400/60"
           >
             <option value="">No specific apartment</option>
-            {units.map(unit => (
-              <option key={unit.unit_id} value={unit.unit_id}>
-                {unit.unit_name}{(unit.occupants || []).length ? ` · ${unit.occupants.length} resident${unit.occupants.length === 1 ? "" : "s"}` : " · empty"}
-              </option>
-            ))}
+            {units.map(unit => {
+              // A locked residence takes no new resident, so it is not offered — for any
+              // account. Nobody is placed in another apartment instead.
+              const locked = isResidenceLocked(location?.resident_housing_context, unit.unit_id);
+              return (
+                <option key={unit.unit_id} value={unit.unit_id} disabled={locked}>
+                  {unit.unit_name}{(unit.occupants || []).length ? ` · ${unit.occupants.length} resident${unit.occupants.length === 1 ? "" : "s"}` : " · empty"}{locked ? " · locked" : ""}
+                </option>
+              );
+            })}
           </select>
           {units.length === 0 && (
             <p className="text-[10px] text-muted-foreground mt-1">No apartments have been set up yet.</p>
