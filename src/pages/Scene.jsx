@@ -609,13 +609,16 @@ export default function Scene() {
   const selectedPeopleHere = useMemo(() => {
     const seen = new Set();
     const list = [];
-    [...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id)), ...selectedNpcs].forEach((c) => {
+    // Someone who has actually left is no longer a participant: the authoritative presence
+    // decides, never the stale selection (the same authority Who's Here already reads).
+    const presentIds = location ? new Set(getPresenceAtLocation(location, unifiedPresenceEntities).map((e) => e.id)) : null;
+    [...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id) && (!presentIds || presentIds.has(c.id))), ...selectedNpcs].forEach((c) => {
       if (!c?.id || seen.has(c.id)) return;
       seen.add(c.id);
       list.push(c);
     });
     return list;
-  }, [broughtCharacters.map((c) => c.id).join(','), selectedNpcIdList.join(','), selectedNpcs.map((n) => n.id).join(',')]);
+  }, [broughtCharacters.map((c) => c.id).join(','), selectedNpcIdList.join(','), selectedNpcs.map((n) => n.id).join(','), location?.id, unifiedPresenceEntities]);
   const traveledWithChars = broughtCharacters;
 
   const baseSceneParticipants = (() => {
@@ -1404,9 +1407,6 @@ export default function Scene() {
     ownerEmail: currentUser?.email, presenceWindows: presenceWindowsRef.current,
   });
 
-  // The four ways out of the scene are created below, once the government attendance
-  // release they use has been established by the venue system. Referring to it here
-  // crashed the page on every entry.
 
   // The scene acknowledges what the authoritative presence system actually commits for the
   // people in it — falling asleep, waking, leaving for work or school, departing — and
