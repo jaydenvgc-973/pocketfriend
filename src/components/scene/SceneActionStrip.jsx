@@ -25,6 +25,11 @@ const NEED_FIELDS = {
   comfort: "comfort_value",
 };
 
+// Which selected characters have an active glow condition, per activity. Kept for the session
+// (never stored) so leaving Scenes and coming back re-evaluates from real current values
+// instead of falsely clearing a condition that is still active.
+const glowActivation = new Map(); // activityKey → Map(characterId → active)
+
 // The three activity folders, with their established colours. Each control is always in
 // reach: opening one only reveals that folder's own activities in the same horizontal strip.
 const CATEGORY_FOLDERS = [
@@ -281,25 +286,23 @@ export default function SceneActionStrip({
     );
   };
 
-  // Needs-based recommendation ONLY. A selected character whose own meter is at or below
-  // 50 keeps the matching activity glowing until that meter reaches 80, so a small
-  // improvement never clears it instantly. It never selects, enables, disables or triggers
-  // anything, and it never influences what a character may do on their own.
-  const glowRef = useRef({});
+  // Needs-based recommendation ONLY. A selected character whose own meter reaches 50 or
+  // below has an active condition; it holds while the meter stays between 50 and 80 and
+  // clears at 80 or above. It never selects, enables, disables or triggers anything, and it
+  // never influences what a character may do on their own.
   const activityGlows = (action) => {
     const field = NEED_FIELDS[needForAction(action)];
     if (!field) return false;
     const key = action.scene_instance_id || action.id;
-    const previous = glowRef.current[key] || new Set();
-    const active = new Set();
+    const state = glowActivation.get(key) || new Map();
     for (const person of selectedCharacters) {
       const value = person?.[field];
       if (typeof value !== "number") continue;
-      if (value <= 50) active.add(person.id);
-      else if (value < 80 && previous.has(person.id)) active.add(person.id);
+      if (value <= 50) state.set(person.id, true);
+      else if (value >= 80) state.set(person.id, false);
     }
-    glowRef.current[key] = active;
-    return active.size > 0;
+    glowActivation.set(key, state);
+    return selectedCharacters.some((p) => p?.id && state.get(p.id) === true);
   };
 
   const renderItem = (action) => {

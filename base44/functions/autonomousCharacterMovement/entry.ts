@@ -1069,22 +1069,9 @@ Deno.serve(async (req) => {
   try {
     
 
-    // Check if user has an active foreground session
-    // Frontend writes to AppWorldState.user_active_session when in Chat/Travel/Profile/etc.
-    // This allows background work to yield gracefully if user is actively using the app
-    let isForegroundActive = false;
-    try {
-      const sessions = await base44.asServiceRole.entities.AppWorldState.filter({ key: 'user_active_session' });
-      if (sessions.length > 0) {
-        const lastUpdate = sessions[0].value ? new Date(sessions[0].value).getTime() : 0;
-        const now = Date.now();
-        const thirtySeconds = 30 * 1000;
-        // If the flag was updated within the last 30 seconds, user is active
-        isForegroundActive = (now - lastUpdate) < thirtySeconds;
-      }
-    } catch (_) {
-      // If we can't read the flag, assume no foreground activity — proceed with background work
-    }
+    // The user's presence never suspends autonomous behavior. Whether the user is on Home,
+    // in Chat, in Travel, on a profile or inside a Scene, characters keep recognizing and
+    // addressing their own Life Needs through this same run. Presence is not a movement lock.
 
     // ── LOAD active_created_character — FILTERED, not full list ──────────────
     // Cap at 100 (was 500 via unfiltered .list()). Sorted by most-recently-updated
@@ -2124,15 +2111,11 @@ Deno.serve(async (req) => {
           }
         }
 
-        // ── TIER 6: AUTONOMOUS TRAVEL TOGGLE + FOREGROUND YIELD ──────────────
-        // When foreground is active, suppress optional needs-based wandering entirely.
-        // Mandatory needs (urgency >= 2) still run — character won't starve because user is chatting.
-        // When autonomous travel is OFF, same rule applies.
+        // ── TIER 6: AUTONOMOUS TRAVEL TOGGLE ─────────────────────────────────
+        // Self-care is never suspended by the user's presence — this run continues whether
+        // the user is using the app, in a Scene, or away. Only the user's own autonomous
+        // travel setting limits ordinary (non-urgent) movement, exactly as before.
         const topNeedCheck = highestUrgencyEntry(vals);
-        if (isForegroundActive && topNeedCheck.urgency < 2) {
-          skippedLog.push(`${char.name}: foreground active, optional needs suppressed`);
-          continue;
-        }
         if (!autonomousTravelEnabled && topNeedCheck.urgency < 2) {
           skippedLog.push(`${char.name}: autonomous travel OFF, needs not urgent enough`);
           continue;

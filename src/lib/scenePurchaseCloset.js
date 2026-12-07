@@ -223,6 +223,17 @@ export function purchaseConfirmationLine({ recipient, entry, kind, price, itemLa
     : `✓ Purchased for $${price} — added to your closet.`;
 }
 
+/**
+ * The line shown in the scene once a paid purchase has been saved into the recipient's own
+ * closet. Same wording the Scenes page has always used.
+ */
+export function closetEntrySavedLine(saved, purchase) {
+  const who = purchase?.recipient?.kind === "character"
+    ? `${purchase.recipient.name}'s ${purchase.kind === "outfit" ? "Outfits" : "Items"}`
+    : "your closet";
+  return `✓ ${saved?.label || "The purchase"} is saved in ${who}.`;
+}
+
 /** Find the closet entry a purchase produced, so it can be finished later. */
 export function findClosetEntry(closet, entryId) {
   return (closet || []).find((item) => (item.piece_id || item.outfit_id) === entryId) || null;

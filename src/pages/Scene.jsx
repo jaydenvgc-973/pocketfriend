@@ -54,7 +54,7 @@ import SceneNpcRow from "@/components/scene/SceneNpcRow";
 import SceneCharacterCommands, { isSleepingCharacter } from "@/components/scene/SceneCharacterCommands";
 import ScenePresenceStrip from "@/components/scene/ScenePresenceStrip";
 import { presentShoppingPeople, onShiftEmployeeIds, accountRecipients } from "@/lib/shoppingParticipants";
-import { purchaseConfirmationLine } from "@/lib/scenePurchaseCloset";
+import { purchaseConfirmationLine, closetEntrySavedLine } from "@/lib/scenePurchaseCloset";
 import { useUserSettings } from "@/hooks/useUserSettings";
 import { useUserPresence } from "@/hooks/useUserPresence";
 import { useSharedResidenceParticipants } from "@/hooks/useSharedResidencePresence";
@@ -864,7 +864,10 @@ export default function Scene() {
   const [needsCharacter, setNeedsCharacter] = useState(null);
   const openCharacterNeeds = async (c) => {
     if (!c?.id) return;
-    try { setNeedsCharacter((await base44.entities.Character.get(c.id)) || c); } catch { setNeedsCharacter(c); }
+    // The authoritative record only: the scene's own copy may predate recent changes, and
+    // outdated values are never presented as current.
+    const fresh = await base44.entities.Character.get(c.id).catch(() => null);
+    if (fresh) setNeedsCharacter(fresh);
   };
 
   // Everybody who is here: those sent ahead, whoever was already here, and any
@@ -2409,14 +2412,7 @@ export default function Scene() {
       <ProductPurchaseModal isOpen={!!pendingPurchase} price={pendingPurchase?.price} productId={pendingPurchase?.productId} preview_image_url={pendingPurchase?.preview_image_url} userBalance={settings.user_balance ?? 6000} userSettings={settings} currentUser={currentUser} traveledWithChars={shoppingPresent} accountCharacters={shoppingRecipients} onShiftEmployeeIds={shoppingOnShiftIds} userPresent={!observeMode} item_label={pendingPurchase?.item_label} item_category={pendingPurchase?.item_category} item_wearable={pendingPurchase?.item_wearable} item_details={pendingPurchase?.item_details || null} action_id={pendingPurchase?.action_id} purchase_source={pendingPurchase?.purchase_source} item_kind={pendingPurchase?.item_kind} defaultPayerId={pendingPurchase?.default_payer_id || null} location_name={location?.name} onClose={() => setPendingPurchase(null)} onPurchased={(purchase) => { setPendingPurchase(null); if (purchase.entry) setPendingClosetEntry(purchase); setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: purchaseConfirmationLine(purchase), timestamp: new Date().toISOString() }]); }} />
 
       {/* The paid purchase opens the recipient's real closet entry interface. */}
-      <PurchaseClosetEntryModal
-        purchase={pendingClosetEntry}
-        onClose={() => setPendingClosetEntry(null)}
-        onSaved={(saved) => {
-          setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `✓ ${saved?.label || "The purchase"} is saved in ${pendingClosetEntry?.recipient?.kind === "character" ? `${pendingClosetEntry.recipient.name}'s ${pendingClosetEntry.kind === "outfit" ? "Outfits" : "Items"}` : "your closet"}.`, timestamp: new Date().toISOString() }]);
-          setPendingClosetEntry(null);
-        }}
-      />
+      <PurchaseClosetEntryModal purchase={pendingClosetEntry} onClose={() => setPendingClosetEntry(null)} onSaved={(saved) => { setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: closetEntrySavedLine(saved, pendingClosetEntry), timestamp: new Date().toISOString() }]); setPendingClosetEntry(null); }} />
       <ChangeClothesModal isOpen={showChangeClothesModal} onClose={() => setShowChangeClothesModal(false)} settings={settings} isUserSettingsLoading={isUserSettingsLoading} presentCharacters={changeClothesEligibleCharacters} location={location} currentUser={currentUser} userAvatar={currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null} userName={displayName} onOutfitChanged={(targetType) => { if (targetType === 'user') queryClient.invalidateQueries({ queryKey: ['userSettings', currentUser?.email] }); else queryClient.invalidateQueries({ queryKey: ['activeCharacters', currentUser?.email] }); setOutfitVersion((v) => v + 1); setHasUserRequestedImage(true); setSceneImage(null); }} />
       {/* What this store visit is for. Confirming it buys nothing — it tells the existing
           shopping activities what this shopper is looking for. */}
