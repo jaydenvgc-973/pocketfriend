@@ -126,6 +126,10 @@ export default function SceneActionStrip({
   // The four character commands. Each one asks WHO from the people who are here, then
   // runs the existing sleep / presence / workplace functionality for exactly those people.
   onCharacterCommand = null,
+  // Joining a scene the user is only watching: the one control that puts their own
+  // presence into it. Offered only while they are not part of the scene.
+  onJoinScene = null,
+  canJoinScene = false,
   // Stay Overnight — explicit permission for someone here to sleep at this exact
   // dwelling tonight. Uses the existing stay-lock fields only.
   onStayOvernight = null,
@@ -350,6 +354,19 @@ export default function SceneActionStrip({
         {/* A fixed strip height: opening or closing a folder only adds or removes cards in
             this one row, it never resizes the strip or the cards already in it. */}
         <div ref={stripRef} className="flex items-stretch gap-1 sm:gap-1.5 overflow-x-auto snap-x snap-mandatory scrollbar-hide flex-1 min-w-0 min-h-[56px] md:min-h-[78px]">
+          {/* Join leads the strip while the user is watching without presence: pressing it
+              puts them into the scene they are looking at. */}
+          {canJoinScene && (
+            <button
+              onClick={() => onJoinScene?.()}
+              disabled={actionCooldown}
+              title="Join this scene"
+              className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-primary/15 border-primary/50 hover:bg-primary/25"}`}
+            >
+              <span className="text-base leading-none">🚶</span>
+              <span className="w-full text-[9px] text-primary font-semibold leading-tight whitespace-normal break-words text-center">Join</span>
+            </button>
+          )}
           {/* Open Phone is the strip's first option: outside every folder, always reachable,
               and opening the phone changes nothing about the scene. */}
           <OpenPhoneControl onClick={() => onOpenPhone?.()} />

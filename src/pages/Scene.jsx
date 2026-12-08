@@ -137,7 +137,8 @@ export default function Scene() {
   // They are not a participant, not present, and not written into the scene.
   // A location can be opened for viewing without sending anyone: the people already
   // there are the scene. Opening it is not travel and is not an arrival.
-  const observeMode = urlParams.get("observe") === "1";
+  const [joinedScene, setJoinedScene] = useState(false);
+  const observeMode = urlParams.get("observe") === "1" && !joinedScene;
   // Each traveling companion's own resolved location at the moment they were chosen for
   // this trip, carried through the existing travel navigation as id:locationId pairs.
   // It is the destination a companion returns to when the user leaves with them.
@@ -2305,7 +2306,7 @@ export default function Scene() {
         courtActors={courtActors}
         activeZone={activeZone}
         recipientTargets={recipientTargets}
-        observeMode={observeMode}
+        observeMode={observeMode} canJoinScene={observeMode && !!location} onJoinScene={async () => { if (!location) return; setJoinedScene(true); try { await setUserLocation(location.id, location.name); } catch { setJoinedScene(false); return; } queryClient.invalidateQueries({ queryKey: ["userSettings", currentUser?.email] }); setMessages((prev) => [...prev, { id: `join_${Date.now()}`, sender: "narrative", content: `You join the scene at ${location.name}.`, timestamp: new Date().toISOString() }]); }}
         observeActors={observeActors}
         activityActors={activityActors}
         selectedCharacters={observeMode ? observeCast : selectedPeopleHere}
