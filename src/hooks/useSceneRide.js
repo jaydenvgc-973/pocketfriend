@@ -1,8 +1,31 @@
 import { useState } from "react";
 import { buildRideNarrative, rideSeating, rideViewForAction, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
-import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest } from "@/lib/sceneTransport";
+import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest, resolveArrivalFacility, transportOption } from "@/lib/sceneTransport";
 import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
+
+/**
+ * The journey a scene was opened into, read from the address the transition wrote. Absent
+ * when this scene is not part of a transportation sequence.
+ */
+function transportFromAddress() {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const option = transportOption(params.get("transport"));
+  if (!option) return null;
+  const destinationId = params.get("destId");
+  return {
+    transport: option,
+    hubName: params.get("hubName") || null,
+    stages: Array.isArray(option.stages) ? option.stages : [],
+    stageIndex: Number(params.get("stage") || 0) || 0,
+    destination: destinationId ? { id: destinationId, name: params.get("destName") || "" } : null,
+    originName: params.get("from") || null,
+    riders: [],
+    travelerIds: [],
+    userInCar: false,
+  };
+}
 
 /**
  * useSceneRide — Take a Ride as a scene that happens inside the car.
@@ -19,6 +42,8 @@ import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
 export function useSceneRide({
   drawImage,
   location,
+  locations = [],
+  initialTransport = null,
   nextSceneParticipants = [],
   currentUser,
   displayName,
@@ -26,7 +51,20 @@ export function useSceneRide({
   setMessages,
   handleNextSceneConfirm,
 }) {
-  const [ride, setRide] = useState(null);
+  // A journey already under way opens with the scene it belongs to: the terminal it is in,
+  // the stage it has reached, and the destination it set out for. The scene carries it in
+  // its own address, so the arrival scene continues the same journey instead of restarting
+  // it or losing the destination the travellers set out for.
+  const [ride, setRide] = useState(() => {
+    const carried = initialTransport || transportFromAddress();
+    if (!carried) return null;
+    return {
+      ...carried,
+      riders: (carried.riders || []).length > 0
+        ? carried.riders
+        : nextSceneParticipants.map((p) => ({ id: p.id, name: p.name, isUser: false })),
+    };
+  });
 
   // The picture for a moment inside the car: only the camera moves, and only the people
   // doing the thing are in frame. Their seats never change with the view.
@@ -96,6 +134,33 @@ export function useSceneRide({
         environmentId: payload.environmentId || "", spaceLabel: payload.spaceLabel || "",
         travelerIds: payload.travelerIds || [], riders: transportRiders, userInCar: transportUserInCar,
       };
+      // THE JOURNEY BEGINS AT THE TERMINAL THEY ARE ACTUALLY IN.
+      // The account's own configured terminal exists: the travellers physically move there
+      // through the existing presence call, and the scene opens inside that terminal — its
+      // own rooms, its own people, its own restaurants and staff — with the journey carried
+      // along. Who's Here, the location selector, the activities and every picture therefore
+      // describe the place the travellers are standing in, never the destination they have
+      // not reached. Without a configured terminal nothing is invented: the journey stays in
+      // this scene exactly as before.
+      if (nextTransportRide.hub?.id && nextTransportRide.hub.id !== location?.id) {
+        // The stage's own room is opened only when the terminal actually has it; otherwise
+        // the terminal opens at its whole-place level rather than a room that does not exist.
+        const openingZone = (nextTransportRide.hub.zones || []).some((z) => z.zone_name === nextTransportRide.stages[0])
+          ? nextTransportRide.stages[0]
+          : "";
+        setRide(null);
+        return handleNextSceneConfirm({
+          destination: { id: nextTransportRide.hub.id, name: nextTransportRide.hubName },
+          zoneName: openingZone,
+          unitId: "",
+          environmentId: "",
+          spaceLabel: nextTransportRide.hubName,
+          travelerIds: payload.travelerIds || [],
+          mode: payload.mode,
+          follow: true,
+          transportRide: nextTransportRide,
+        });
+      }
       setRide(nextTransportRide);
       setMessages((prev) => [...prev, {
         id: `transport_start_${Date.now()}`,
@@ -156,9 +221,18 @@ export function useSceneRide({
   // destination already chosen, so nothing is asked for a second time.
   const handleArriveAtDestination = () => {
     if (!ride) return;
+    // An aircraft lands at the aviation facility the destination already has. It never
+    // delivers the travellers straight into the residence, hotel suite or room they meant
+    // to visit, and no airport is invented when none exists. Ground transport is unchanged.
+    const arrival = ride.transport
+      ? resolveArrivalFacility({ option: ride.transport, destination: ride.destination, locations })
+      : null;
     const payload = {
-      destination: ride.destination, zoneName: ride.zoneName, unitId: ride.unitId,
-      environmentId: ride.environmentId, spaceLabel: ride.spaceLabel,
+      destination: arrival ? { id: arrival.locationId, name: arrival.name } : ride.destination,
+      zoneName: arrival ? arrival.zoneName : ride.zoneName,
+      unitId: arrival ? arrival.unitId : ride.unitId,
+      environmentId: arrival ? "" : ride.environmentId,
+      spaceLabel: arrival ? arrival.spaceLabel : ride.spaceLabel,
       travelerIds: ride.travelerIds,
       // Only a ride the account holder was actually in takes them to the destination with
       // the others; a ride they watched leaves them exactly where they are.

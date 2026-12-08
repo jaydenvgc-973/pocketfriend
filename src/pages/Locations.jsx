@@ -29,7 +29,7 @@ import WorldsSection from "@/components/location/WorldsSection";
 import WorldCoverImageField from "@/components/location/WorldCoverImageField";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
 import ZonesSection from "@/components/location/ZonesSection";
-import { readAccessPoint, writeAccessPoint, writeDistrictReference } from "@/lib/spaceDesignations";
+import { readAccessPoints, toggleAccessPoint, writeDistrictReference } from "@/lib/spaceDesignations";
 import JailInmatePanel from "@/components/location/JailInmatePanel";
 import UniformsEditor from "@/components/location/UniformsEditor";
 import GroupedCharacterSelector from "@/components/location/GroupedCharacterSelector";
@@ -793,11 +793,12 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     update("zones", updated);
   };
 
-  // The property's point of entry. One zone per place: designating another moves it.
-  // It is a designation only — the zone keeps its name, position and images.
+  // The property's Entry Points. A place may have several — each room is designated on its
+  // own and another room keeps its designation. It is a designation only: the zone keeps
+  // its name, position and images.
   const updateZoneAccessPoint = (i, value) => {
     const zoneName = form.zones[i]?.zone_name || "";
-    update("resident_housing_context", writeAccessPoint(form.resident_housing_context, value ? zoneName : ""));
+    update("resident_housing_context", toggleAccessPoint(form.resident_housing_context, zoneName, !!value));
   };
 
   // The City/District a World workspace or living space sits in. Worlds only, and it never
@@ -1131,7 +1132,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         onRenameZone={renameZone}
         onMoveZone={moveZone}
         onTogglePrimaryCategory={updateZonePrimaryCategory}
-        accessPointZone={readAccessPoint(form.resident_housing_context, form.zones)}
+        accessPointZones={readAccessPoints(form.resident_housing_context, form.zones)}
         onToggleAccessPoint={updateZoneAccessPoint}
         onRemoveZone={removeZone}
         isZoneReadOnly={(zoneName) => isLockedRecoveryYardZone(editingLocation, zoneName, currentUser?.role === 'admin')}
@@ -1735,6 +1736,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           zones={form.zones}
           environments={form.environments}
           onChange={(envs) => update("environments", envs)}
+          housingContext={form.resident_housing_context || {}}
+          onChangeHousingContext={(ctx) => update("resident_housing_context", ctx)}
         />
       </div>
 

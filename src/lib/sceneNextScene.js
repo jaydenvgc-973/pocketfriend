@@ -37,8 +37,10 @@ export async function runNextSceneTransition(payload, deps) {
   }
   queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
   const refusedNote = refused.length > 0 ? ` ${refused.map((r) => r.name).join(", ")} ${refused.length === 1 ? "stays" : "stay"} behind.` : "";
-  // Sending them ahead from a scene you are in leaves you here — nobody moves you.
-  if (mode === "send" && !observeMode) {
+  // Sending them ahead from a scene you are in leaves you here — nobody moves you. A
+  // journey the account holder is following (a transportation sequence) is different: the
+  // scene opens where the travellers actually are, and the account holder watches it.
+  if (mode === "send" && !observeMode && !payload?.follow) {
     if (moving.length > 0) setMessages((prev) => [...prev, { id: `next_scene_${Date.now()}`, sender: "narrative", content: `${arrived.map((t) => t.name).join(", ")} head to ${placeName}.${refusedNote}`, timestamp: new Date().toISOString() }]);
     return;
   }
@@ -52,7 +54,21 @@ export async function runNextSceneTransition(payload, deps) {
   // The residence environment is carried so its own access rules apply — a property's
   // business hours never close the living space inside it.
   if (environmentId) params.set("environmentId", environmentId);
-  if (observeMode || mode === "watch") params.set("observe", "1");
+  // A transportation sequence carries its own state: the method, the stage the travellers
+  // are actually in, and the destination they set out for. The arrival scene reads it, so
+  // the journey continues where it physically is instead of being restarted or skipped.
+  const journey = payload?.transportRide;
+  if (journey?.transport?.id) {
+    params.set("transport", journey.transport.id);
+    params.set("stage", String(journey.stageIndex || 0));
+    if (journey.destination?.id) {
+      params.set("destId", journey.destination.id);
+      params.set("destName", journey.destination.name || "");
+    }
+    if (journey.hubName) params.set("hubName", journey.hubName);
+    if (journey.originName) params.set("from", journey.originName);
+  }
+  if (observeMode || mode === "watch" || (payload?.follow && mode === "send")) params.set("observe", "1");
   if (leftFrom) params.set("from", leftFrom);
   // Marks this as a scene of its own even when it happens to share the same place and
   // cast — a confirmed transition always starts the destination scene.

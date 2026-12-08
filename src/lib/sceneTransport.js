@@ -9,6 +9,7 @@
  */
 import { getEasternLightingDescriptor } from "@/lib/sceneImagePromptBuilder";
 import { rideImageRequest } from "@/lib/sceneRide";
+import { readAccessPoint } from "@/lib/spaceDesignations";
 
 export const TRANSPORT_OPTIONS = [
   { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"], vehicleStage: "Bus" },
@@ -30,6 +31,60 @@ export const TRANSPORT_OPTIONS = [
 
 export function transportOption(id) {
   return TRANSPORT_OPTIONS.find((o) => o.id === id) || null;
+}
+
+/** The existing venue types that make a workspace an aviation facility. */
+const AIRPORT_VENUE_TYPES = ["airport", "airfield", "air_terminal", "airline_terminal", "private_airfield"];
+
+const isAirportWorkspace = (workplace) => [
+  workplace?.business_type,
+  ...(Array.isArray(workplace?.business_types) ? workplace.business_types.map((t) => t?.type) : []),
+].filter(Boolean).map(normalizeVenueType).some((t) => AIRPORT_VENUE_TYPES.includes(t));
+
+const looksLikeAirport = (location) => /airport|airfield|air terminal/i.test(String(location?.name || ""));
+
+/**
+ * WHERE AN AIRCRAFT ACTUALLY LANDS.
+ *
+ * The destination chosen for a journey is what the travellers intend to visit. The aircraft
+ * does not deliver them into that residence, hotel suite or room: it lands at an aviation
+ * facility that already exists — an airport configured as a workspace inside the destination
+ * property, or an airport the destination's own city already has. When neither exists the
+ * journey is left exactly as it is: no airport is invented, and no location is reconfigured.
+ *
+ * Ground transport is untouched — a taxi, bus or train arrives at the destination itself.
+ */
+export function resolveArrivalFacility({ option, destination, locations = [] } = {}) {
+  if (!option || option.id !== "plane" || !destination?.id) return null;
+  // They are already going to an airport: that IS the arrival facility.
+  if (looksLikeAirport(destination)) return null;
+  // An airport configured inside the destination property itself.
+  const workplace = (destination.workplaces || []).find(isAirportWorkspace);
+  if (workplace) {
+    return {
+      locationId: destination.id,
+      name: workplace.name,
+      spaceLabel: workplace.name,
+      unitId: `workspace:${workplace.workplace_id}`,
+      zoneName: (workplace.zone_names || [])[0] || "",
+    };
+  }
+  // An airport the destination's own city already has. Another city's airport is never
+  // substituted, because that would land the travellers somewhere they were not going.
+  const city = String(destination.city || "").trim().toLowerCase();
+  if (!city) return null;
+  const facility = (locations || []).find((l) => l?.id
+    && l.id !== destination.id
+    && looksLikeAirport(l)
+    && String(l.city || "").trim().toLowerCase() === city);
+  if (!facility) return null;
+  return {
+    locationId: facility.id,
+    name: facility.name,
+    spaceLabel: facility.name,
+    unitId: "",
+    zoneName: readAccessPoint(facility.resident_housing_context, facility.zones) || "",
+  };
 }
 
 /**

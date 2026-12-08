@@ -24,7 +24,7 @@ export default function ZonesSection({
   onAddCustomZone,
   onUpdateZoneImages,
   onTogglePrimaryCategory,
-  accessPointZone = "",
+  accessPointZones = [],
   onToggleAccessPoint = null,
   onRemoveZone,
   onRenameZone,
@@ -110,7 +110,7 @@ export default function ZonesSection({
                 zone={zone}
                 onUpdateImages={(urls) => onUpdateZoneImages?.(i, urls)}
                 onTogglePrimaryCategory={(value) => onTogglePrimaryCategory?.(i, value)}
-                isAccessPoint={zone.zone_name === accessPointZone}
+                isAccessPoint={(accessPointZones || []).includes(zone.zone_name)}
                 onToggleAccessPoint={(value) => onToggleAccessPoint?.(i, value)}
                 onRename={(newName) => onRenameZone?.(i, newName)}
                 onMoveUp={() => onMoveZone?.(i, -1)}

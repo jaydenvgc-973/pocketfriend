@@ -2113,7 +2113,7 @@ export default function Scene() {
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
   const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
     drawImage: (opts) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, ...opts }),
-    location, nextSceneParticipants, currentUser, displayName, observeMode, setMessages, handleNextSceneConfirm });
+    location, locations: locationsData, nextSceneParticipants, currentUser, displayName, observeMode, setMessages, handleNextSceneConfirm });
   // The space-picture guard reads this: a ride suspends every room redraw.
   rideActiveRef.current = ride;
 

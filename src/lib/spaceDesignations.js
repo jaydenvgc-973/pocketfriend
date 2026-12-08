@@ -34,24 +34,77 @@ function accessPointEntries(context) {
 }
 
 /**
- * The zone that is this place's Access Point, or "" when none is designated.
+ * Every zone of this place that is an Entry Point, in the place's own zone order.
  * A designation whose zone no longer exists is never reported — the zone list is the
  * authority on which rooms exist.
  */
-export function readAccessPoint(context, zones = []) {
+export function readAccessPoints(context, zones = []) {
   const names = (zones || []).map(z => clean(z?.zone_name)).filter(Boolean);
-  return accessPointEntries(context).find(name => names.includes(name)) || "";
+  const designated = accessPointEntries(context);
+  return names.filter(name => designated.includes(name));
+}
+
+/** The place's first Entry Point, or "" when none is designated. */
+export function readAccessPoint(context, zones = []) {
+  return readAccessPoints(context, zones)[0] || "";
 }
 
 /**
- * The same map with the Access Point moved to this zone (or cleared when empty).
- * A property has one point of entry, so designating a zone releases any other.
+ * Designate or release ONE zone of this place. Another zone keeps its own designation:
+ * a place may have several Entry Points, or none, and the user decides how many.
+ */
+export function toggleAccessPoint(context, zoneName, isEntryPoint) {
+  const next = { ...(context || {}) };
+  const value = clean(zoneName);
+  if (!value) return next;
+  if (isEntryPoint) next[accessPointKey(value)] = "true";
+  else delete next[accessPointKey(value)];
+  return next;
+}
+
+/**
+ * The same map with every zone released and this one designated.
+ * Kept for callers that deliberately replace the whole designation.
  */
 export function writeAccessPoint(context, zoneName) {
   const next = { ...(context || {}) };
   accessPointEntries(context).forEach(name => { delete next[accessPointKey(name)]; });
   const value = clean(zoneName);
   if (value) next[accessPointKey(value)] = "true";
+  return next;
+}
+
+/**
+ * ENTRY POINTS OF A CONFIGURED SPACE — a workspace, a living space, a communal / public
+ * space. The same map, the same rule, one key per space:
+ *
+ *   space_entry:<spaceId>   "true"   this configured space is an Entry Point
+ *
+ * A space being an Entry Point says only that people come in and go out through it. It
+ * never changes what the space is, and it is independent of Indoor/Outdoor, Part of Main
+ * Category, City/District references and the space's own rooms.
+ */
+export const spaceEntryKey = (spaceId) => `space_entry:${spaceId}`;
+
+/** Every configured space of this place designated as an Entry Point. */
+export function readSpaceEntryPoints(context) {
+  return Object.entries(context || {})
+    .filter(([key, value]) => key.startsWith("space_entry:") && value === "true")
+    .map(([key]) => key.slice("space_entry:".length));
+}
+
+/** Whether this configured space is an Entry Point. */
+export function isSpaceEntryPoint(context, spaceId) {
+  if (!spaceId) return false;
+  return clean((context || {})[spaceEntryKey(spaceId)]) === "true";
+}
+
+/** The same map with this space designated as an Entry Point, or released. */
+export function toggleSpaceEntryPoint(context, spaceId, isEntryPoint) {
+  const next = { ...(context || {}) };
+  if (!spaceId) return next;
+  if (isEntryPoint) next[spaceEntryKey(spaceId)] = "true";
+  else delete next[spaceEntryKey(spaceId)];
   return next;
 }
 
@@ -104,7 +157,21 @@ export function districtContextNote(location, spaceId) {
  * Used for arrival and departure only — it never adds, moves or renames a room.
  */
 export function accessPointNote(location) {
-  const zone = readAccessPoint(location?.resident_housing_context, location?.zones);
-  if (!zone) return "";
-  return ` The point of entry for this place is ${zone}: arrivals come in and departures leave through it. It is the same room the property already has.`;
+  const context = location?.resident_housing_context;
+  const zones = readAccessPoints(context, location?.zones);
+  const spaceIds = readSpaceEntryPoints(context);
+  if (zones.length === 0 && spaceIds.length === 0) return "";
+  const parts = [];
+  if (zones.length > 0) parts.push(`the room${zones.length === 1 ? "" : "s"} ${zones.join(", ")}`);
+  if (spaceIds.length > 0) {
+    const labels = spaceIds
+      .map(id => (location?.workplaces || []).find(w => w.workplace_id === id)?.name
+        || (location?.residential_units || []).find(u => u.unit_id === id)?.unit_name
+        || (location?.environments || []).find(e => e.id === id)?.name
+        || "")
+      .filter(Boolean);
+    if (labels.length > 0) parts.push(`the space${labels.length === 1 ? "" : "s"} ${labels.join(", ")}`);
+  }
+  if (parts.length === 0) return "";
+  return ` The point${parts.length === 1 ? "" : "s"} of entry for this place ${parts.length === 1 ? "is" : "are"} ${parts.join(" and ")}: arrivals come in and departures leave through them. They are the same spaces the place already has.`;
 }

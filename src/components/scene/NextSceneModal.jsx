@@ -4,9 +4,8 @@ import { motion } from "framer-motion";
 import { X, MapPin, Search, Check, CornerDownRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { buildNextSceneDestinations, filterNextSceneDestinations } from "@/lib/nextSceneDestinations";
+import { buildNextSceneDestinations, filterNextSceneDestinations, parentOwnZoneNames, parentEntryPointZones } from "@/lib/nextSceneDestinations";
 import { isMethodBlockedAtDestination, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
-import { getUnitKind } from "@/lib/residentialUnits";
 
 /**
  * NextSceneModal — a scene-transition control, not an in-world action.
@@ -56,13 +55,15 @@ export default function NextSceneModal({
   const sections = buildNextSceneDestinations(locations);
   const filtered = filterNextSceneDestinations(sections, query);
   const destination = locations.find((l) => l.id === destinationId) || null;
-  const selectedSpace = sections.find((s) => s.location.id === destinationId)?.children.find((c) => c.key === spaceKey) || null;
-  // A chosen space narrows the room choices to its own; the property itself keeps all of
-  // its rooms and units exactly as before.
+  const destinationChildren = sections.find((s) => s.location.id === destinationId)?.children || [];
+  const selectedSpace = destinationChildren.find((c) => c.key === spaceKey) || null;
+  // A chosen space narrows the room choices to its own rooms. The property itself offers
+  // only ITS OWN rooms — a room that belongs to one of its businesses, living spaces or
+  // Communal / Public Spaces is that space's, never the property's.
   const zones = selectedSpace
     ? selectedSpace.zoneNames
-    : (destination?.zones || []).map((z) => z.zone_name).filter(Boolean);
-  const units = selectedSpace ? [] : (destination?.residential_units || []);
+    : parentOwnZoneNames(destination, destinationChildren);
+  const entryZones = parentEntryPointZones(destination);
   const selectDestination = (loc, space) => {
     setDestinationId(loc.id);
     setSpaceKey(space?.key || "");
@@ -154,7 +155,7 @@ export default function NextSceneModal({
                       >
                         <CornerDownRight className={`w-3 h-3 flex-shrink-0 ${spacePicked ? "text-primary" : "text-muted-foreground/70"}`} />
                         <span className={`flex-1 min-w-0 text-xs truncate ${spacePicked ? "text-primary font-medium" : "text-foreground/90"}`}>{space.name}</span>
-                        <span className="text-[9px] uppercase tracking-wide text-muted-foreground flex-shrink-0">{space.kindLabel}</span>
+                        <span className="text-[9px] uppercase tracking-wide text-muted-foreground flex-shrink-0">{space.isEntryPoint ? `${space.kindLabel} · entry` : space.kindLabel}</span>
                         {spacePicked && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
                       </button>
                     );
@@ -169,23 +170,11 @@ export default function NextSceneModal({
 
           {zones.length > 1 && (
             <div className="space-y-1">
-              <p className="text-[11px] font-semibold text-foreground">Room or zone</p>
+              <p className="text-[11px] font-semibold text-foreground">{selectedSpace ? `${selectedSpace.name} · room` : "Room or zone"}</p>
               <div className="flex flex-wrap gap-1">
                 <button onClick={() => setZoneName("")} className={`px-2 py-1 rounded-lg border text-[10px] ${!zoneName ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-foreground"}`}>Anywhere</button>
                 {zones.map((z) => (
-                  <button key={z} onClick={() => setZoneName(z)} className={`px-2 py-1 rounded-lg border text-[10px] ${zoneName === z ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-foreground"}`}>{z}</button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {units.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-[11px] font-semibold text-foreground">Unit</p>
-              <div className="flex flex-wrap gap-1">
-                <button onClick={() => setUnitId("")} className={`px-2 py-1 rounded-lg border text-[10px] ${!unitId ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-foreground"}`}>{getUnitKind(destination).none}</button>
-                {units.map((u) => (
-                  <button key={u.unit_id} onClick={() => setUnitId(u.unit_id)} className={`px-2 py-1 rounded-lg border text-[10px] ${unitId === u.unit_id ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-foreground"}`}>{u.unit_name}</button>
+                  <button key={z} onClick={() => setZoneName(z)} className={`px-2 py-1 rounded-lg border text-[10px] ${zoneName === z ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-foreground"}`}>{z}{!selectedSpace && entryZones.includes(z) ? " · entry" : ""}</button>
                 ))}
               </div>
             </div>

@@ -21,6 +21,9 @@ import {
   toWorkspaceSpaceId,
 } from '@/lib/locationWorkspaces';
 import { getOnSiteResidence, getOnSiteResidenceZones } from '@/lib/onsiteResidence';
+import { getResidentialUnits } from '@/lib/residentialUnits';
+import { communalSpaces, getCommunalSpaceZoneName } from '@/lib/communalSpaces';
+import { isSpaceEntryPoint, readAccessPoints } from '@/lib/spaceDesignations';
 
 const normalize = (name) => String(name || '').trim().toLowerCase();
 
@@ -45,6 +48,45 @@ function workspaceChild(location, workplace) {
     zoneName,
     zoneNames: zoneNames.length > 0 ? zoneNames : (zoneName ? [zoneName] : []),
     environmentId: '',
+    isEntryPoint: isSpaceEntryPoint(location?.resident_housing_context, workplace.workplace_id),
+  };
+}
+
+/** One living space of the property — its own household, rooms and pictures. */
+function livingSpaceChild(location, unit, nounLabel) {
+  const zoneNames = zonesAmong(location, unit.zone_names?.length ? unit.zone_names : [unit.zone_name]);
+  const primary = zoneNames.find((n) => {
+    const zone = (location.zones || []).find((z) => normalize(z.zone_name) === normalize(n));
+    return (zone?.image_urls || []).length > 0;
+  }) || zoneNames[0] || '';
+  return {
+    key: `living:${unit.unit_id}`,
+    name: unit.unit_name,
+    kind: 'living',
+    kindLabel: nounLabel,
+    locationId: location.id,
+    unitId: unit.unit_id,
+    zoneName: primary,
+    zoneNames,
+    environmentId: '',
+    isEntryPoint: isSpaceEntryPoint(location?.resident_housing_context, unit.unit_id),
+  };
+}
+
+/** One Communal / Public Space of the property — a park, plaza, courtyard, beach. */
+function communalSpaceChild(location, space) {
+  const zoneNames = zonesAmong(location, space.zone_names);
+  return {
+    key: `communal:${space.space_id}`,
+    name: space.name,
+    kind: 'communal',
+    kindLabel: 'Public space',
+    locationId: location.id,
+    unitId: space.spaceId,
+    zoneName: getCommunalSpaceZoneName(location, space),
+    zoneNames,
+    environmentId: space.space_id,
+    isEntryPoint: !!space.is_entry_point,
   };
 }
 
@@ -63,20 +105,63 @@ function residenceChild(location) {
     zoneName: primary?.zone_name || '',
     zoneNames: zones.map((z) => z.zone_name).filter(Boolean),
     environmentId: residence.id,
+    isEntryPoint: isSpaceEntryPoint(location?.resident_housing_context, residence.id),
   };
 }
 
-/** Every property with the spaces already established inside it. */
+/** The word this property uses for one of its living spaces (apartment, room, cell …). */
+function livingSpaceLabel(location) {
+  const category = location?.category;
+  if (category === 'hotel') return 'Room';
+  if (category === 'medical') return 'Patient room';
+  if (category === 'jail_prison' || location?.is_confinement_facility) return 'Cell';
+  if (category === 'school') return 'Dorm room';
+  return 'Living space';
+}
+
+/**
+ * Every property with the spaces already established inside it: its businesses, its living
+ * spaces, its Communal / Public Spaces, and its on-site residence. Each is one entry under
+ * its own property — a bedroom, a bathroom or a stockroom is never listed as a destination
+ * of its own, because it is a room of a space, not a space.
+ */
 export function buildNextSceneDestinations(locations = []) {
   return (locations || [])
     .filter((l) => l?.id && l?.name)
-    .map((location) => ({
-      location,
-      children: [
-        ...getLocationWorkplaces(location).map((w) => workspaceChild(location, w)),
-        residenceChild(location),
-      ].filter(Boolean),
-    }));
+    .map((location) => {
+      const label = livingSpaceLabel(location);
+      return {
+        location,
+        children: [
+          ...getLocationWorkplaces(location).map((w) => workspaceChild(location, w)),
+          ...getResidentialUnits(location).map((u) => livingSpaceChild(location, u, label)),
+          ...communalSpaces(location).map((s) => communalSpaceChild(location, s)),
+          residenceChild(location),
+        ].filter(Boolean),
+      };
+    });
+}
+
+/**
+ * The property's own rooms — the ones that do not belong to one of its configured spaces.
+ * A room assigned to a business, a living space or a Communal / Public Space stays with
+ * that space, so choosing the property never lists another space's rooms as its own.
+ */
+export function parentOwnZoneNames(location, children = []) {
+  const claimed = new Set();
+  (children || []).forEach((c) => (c.zoneNames || []).forEach((n) => claimed.add(normalize(n))));
+  // The on-site residence and every environment's rooms belong to that environment.
+  (location?.environments || []).forEach((env) => {
+    (env.zone_names || []).forEach((n) => claimed.add(normalize(n)));
+  });
+  return (location?.zones || [])
+    .map((z) => z?.zone_name)
+    .filter((n) => n && !claimed.has(normalize(n)));
+}
+
+/** The rooms of this property that are themselves Entry Points. */
+export function parentEntryPointZones(location) {
+  return readAccessPoints(location?.resident_housing_context, location?.zones);
 }
 
 /**

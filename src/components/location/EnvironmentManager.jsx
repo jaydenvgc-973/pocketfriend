@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
  *
  * A zone is never auto-assigned. Absence of environments = no mixed-use UI anywhere.
  */
-export default function EnvironmentManager({ zones = [], environments = [], onChange }) {
+export default function EnvironmentManager({ zones = [], environments = [], onChange, housingContext = {}, onChangeHousingContext = null }) {
   const [expanded, setExpanded] = useState(false);
   const [addingEnv, setAddingEnv] = useState(false);
   const [newEnvName, setNewEnvName] = useState("");
@@ -68,6 +68,16 @@ export default function EnvironmentManager({ zones = [], environments = [], onCh
     );
   };
 
+  // A Communal / Public Space's own description and Entry Point, kept on the place in the
+  // same per-space map its district references already use. They belong to that one space.
+  const setSpaceContext = (key, value) => {
+    if (!onChangeHousingContext) return;
+    const next = { ...(housingContext || {}) };
+    if (value) next[key] = value;
+    else delete next[key];
+    onChangeHousingContext(next);
+  };
+
   return (
     <div className="space-y-2">
       <button
@@ -113,7 +123,7 @@ export default function EnvironmentManager({ zones = [], environments = [], onCh
                     ? "bg-sky-400/10 text-sky-400"
                     : "bg-amber-400/10 text-amber-400"
                 }`}>
-                  {env.type === "residential" ? "Residential" : env.type === "restricted" ? "Restricted" : env.type === "community" ? "Community" : "Operational"}
+                  {env.type === "residential" ? "Residential" : env.type === "restricted" ? "Restricted" : env.type === "community" ? "Communal / Public" : "Operational"}
                 </span>
                 <button
                   type="button"
@@ -147,7 +157,32 @@ export default function EnvironmentManager({ zones = [], environments = [], onCh
                 <p className="text-[10px] text-emerald-400/80 px-2">Always available — ignores business hours. Sleep-eligible.</p>
               )}
               {env.type === "community" && (
-                <p className="text-[10px] text-sky-400/80 px-2">Communal space — sleep-eligible, follows business hours by default</p>
+                <div className="space-y-2">
+                  <p className="text-[10px] text-sky-400/80 px-2">Communal / Public Space — its own place inside this property (a park, plaza, courtyard, beach). Selectable on its own in Travel and Scenes.</p>
+                  {onChangeHousingContext && (
+                    <>
+                      <textarea
+                        value={housingContext[`communal_desc:${env.id}`] || ""}
+                        onChange={(e) => setSpaceContext(`communal_desc:${env.id}`, e.target.value)}
+                        placeholder="Describe this space (furnishings, ground, atmosphere) — optional"
+                        rows={2}
+                        className="w-full rounded-lg border border-border bg-card px-2 py-1.5 text-xs text-foreground resize-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSpaceContext(`space_entry:${env.id}`, housingContext[`space_entry:${env.id}`] === "true" ? "" : "true")}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs transition-colors ${
+                          housingContext[`space_entry:${env.id}`] === "true"
+                            ? "border-primary/50 bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground"
+                        }`}
+                      >
+                        <span>Entry Point (people arrive and leave through here)</span>
+                        <span>{housingContext[`space_entry:${env.id}`] === "true" ? "On" : "Off"}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
               {env.type === "restricted" && (
                 <p className="text-[10px] text-rose-400/80 px-2">Restricted — suppresses ambient crowd; scene built from you, your companions, and required occupants only</p>
@@ -201,7 +236,7 @@ export default function EnvironmentManager({ zones = [], environments = [], onCh
                 {[
                   { value: "operational", label: "🏢 Operational", desc: "Follows business hours" },
                   { value: "residential", label: "🏠 Residential", desc: "Always available, sleep-eligible" },
-                  { value: "community", label: "👥 Community", desc: "Communal, sleep-eligible" },
+                  { value: "community", label: "👥 Communal / Public", desc: "Park, plaza, courtyard — its own place" },
                   { value: "restricted", label: "🔒 Restricted", desc: "Suppresses ambient crowd" },
                 ].map(opt => (
                   <button
