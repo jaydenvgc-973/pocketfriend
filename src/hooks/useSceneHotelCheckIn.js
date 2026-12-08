@@ -185,18 +185,24 @@ export default function useSceneHotelCheckIn({
   };
 
   /**
-   * Go to room — the exact room a guest in this scene checked in to. The stay registry is
-   * the authority: whoever in this scene holds an active stay is taken to that unit.
+   * Go to room — the room the people in this scene actually hold. The choice is theirs: the
+   * user and the characters they have selected, read from the stay registry. Another guest
+   * staying in a different room of the same hotel is never walked into.
    */
-  const goToRoom = () => {
-    const stay = hotelWorkplace
-      ? candidates.map((p) => findActiveStay(location, hotelWorkplace, p.id)).find(Boolean)
-      : null;
-    if (stay) return stay;
+  const goToRoom = (people = null) => {
+    if (!hotelWorkplace) return null;
+    const chosen = Array.isArray(people) ? people.filter((p) => p?.id) : [];
+    const pool = chosen.length > 0 ? chosen : candidates;
+    for (const person of pool) {
+      const stay = findActiveStay(location, hotelWorkplace, person.id);
+      if (stay) return stay;
+    }
     setMessages?.((prev) => [...prev, {
       id: `${Date.now()}_goroom_none`,
       sender: "narrative",
-      content: "No one in this scene is checked in to a room here.",
+      content: chosen.length > 0
+        ? "The people you have selected are not checked in to a room here."
+        : "No one in this scene is checked in to a room here.",
       timestamp: new Date().toISOString(),
     }]);
     return null;
@@ -240,11 +246,23 @@ export default function useSceneHotelCheckIn({
         try {
           const record = await base44.entities.Character.get(id);
           const existingIds = Array.isArray(record?.vacation_location_ids) ? record.vacation_location_ids : [];
+          const nowIso = new Date().toISOString();
           await base44.entities.Character.update(id, {
             vacation_mode: true,
             vacation_location_ids: [...new Set([...existingIds, plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))],
             vacation_home_location_id: plan.vacation.homeLocationId,
             vacation_home_unit_id: plan.vacation.unitId,
+            // The stay IS their presence: while they are checked in, the hotel is where they
+            // are. Their committed location follows the check-in, so nothing in the app keeps
+            // reporting the address they left.
+            resolved_current_location_id: location.id,
+            resolved_current_location_name: location.name || "",
+            resolved_location_type: "home",
+            resolved_presence_status: "home",
+            resolved_source_reason: "hotel_check_in",
+            resolved_last_updated_at: nowIso,
+            location_status: "at_location",
+            last_location_update_time: nowIso,
           });
         } catch {
           notActivated.push(String(participants.find((p) => p.id === id)?.name || "a guest").trim());

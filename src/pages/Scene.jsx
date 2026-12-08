@@ -386,12 +386,9 @@ export default function Scene() {
   const previousUnitIdRef = useRef(initialUnitId);
 
   // ── WHOLE FACILITY IS NOT ONE ROOM ──
-  // A property organized into separate occupied spaces — apartments, patient rooms,
-  // cells, dorm rooms, the businesses inside it — is opened at whole-property level
-  // whenever no specific space is chosen. Someone inside one of those spaces is in their
-  // own room, not in the immediate area where the scene opens: they stay available
-  // through Who's Here and join only when the user actually selects them. Nobody is
-  // moved, and a single-household home (which has no such spaces) is untouched.
+  // Opened with no specific space chosen, a property of separate occupied spaces is at
+  // whole-property level: someone inside one of them is in their own room, stays available
+  // through Who's Here, and joins only when selected. Nobody is moved.
   const privateSpaceOccupantIds = useMemo(
     () => (!activeUnitId ? getPrivateSpaceOccupantIds(location, characters, unifiedPresenceEntities) : new Set()),
     [location?.id, activeUnitId, locationUnits.length, locationWorkplaces.length, characters.length, unifiedPresenceEntities]
@@ -1939,13 +1936,10 @@ export default function Scene() {
     setCourtActorAction(action);
   };
 
-  // ── CRIME ACTIVITIES ─────────────────────────────────────────────────────────
-  // Pickpocket, Burglarize and Call the Cops use the same strip, the same actor selector
-  // and the same narrative pipeline as every other activity. What actually comes of the
-  // attempt is settled from the circumstances that already exist — the thief is not
-  // automatically caught, being caught is not automatically an arrest, and calling the
-  // police does not guarantee one. When an arrest really happens it is carried out by the
-  // existing custody pathway and the modal only decides where the user's view goes.
+  // ── CRIME ACTIVITIES ──
+  // The same strip, actor selector and narrative pipeline as every other activity. What
+  // comes of the attempt is settled from existing circumstances, and a real arrest is
+  // carried out by the existing custody pathway — the modal only moves the user's view.
   const [arrestTransition, setArrestTransition] = useState(null);
   const [arrestVisitors, setArrestVisitors] = useState(null);
   const [isResolvingCrime, setIsResolvingCrime] = useState(false);
@@ -2131,12 +2125,16 @@ export default function Scene() {
     // Check In and Check Out are real accommodation events, not narrative flavour.
     if (action?.id === 'hotel_checkin') { hotelCheckIn.openCheckIn(); return; }
     if (action?.id === 'hotel_checkout') { await hotelCheckIn.checkOut(); return; }
-    if (action?.id === 'hotel_room') { const room = hotelCheckIn.goToRoom(); if (room) handleUnitChange(room.unit_id); return; }
-    // WALK A PET walks the animal registered on the walker's own profile. An actor without
-    // one is told exactly that, and the activity does not happen — no invented animal, no
-    // picture, and no effect for something nobody did.
-    // A PET ACTIVITY acts on the animal on the actor's own profile: no pet is told so, and a
-    // species-specific activity (Walk Pet) says what they actually have instead.
+    if (action?.id === 'hotel_room') {
+      // The room belongs to the people in this scene — the user and the characters they
+      // selected. Another guest staying in this same hotel is never walked into.
+      const chosen = observeMode ? observeCast : [...(currentUser?.id ? [{ id: currentUser.id }] : []), ...selectedPeopleHere];
+      const room = hotelCheckIn.goToRoom(chosen);
+      if (room) handleUnitChange(room.unit_id);
+      return;
+    }
+    // A PET ACTIVITY acts on the animal on the actor's own profile: an actor without one is
+    // told exactly that and nothing happens — no invented animal, no picture, no effect.
     const petCtx = await resolvePetAction({ action, actors, fallbackPeople: selectedPeopleHere, currentUser, displayName });
     if (petCtx?.blocked) { if (petCtx.missing) setMissingBelonging(petCtx.missing); else setMessages((prev) => [...prev, petCtx.message]); return; }
     if (actionCooldown) return; setActionCooldown(true);

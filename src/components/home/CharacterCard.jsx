@@ -284,6 +284,14 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 const homeLocName = locationMap[character.current_home_location_id]?.name || 'Home';
                 const resolvedLocName = character.resolved_current_location_name || homeLocName;
                 const locationSuffix = resolvedLocName ? ` at ${resolvedLocName}` : '';
+                // Where they are actually home: a Vacation Home while they are away on
+                // vacation — the same rule the shared resolver applies — never the address
+                // they left.
+                const vacationHomeName = character.vacation_mode === true && character.vacation_home_location_id
+                  ? (locationMap[character.vacation_home_location_id]?.name || null) : null;
+                const resolvedHomeName = vacationHomeName
+                  || locationMap[character.resolved_current_location_id]?.name
+                  || character.resolved_current_location_name || homeLocName;
 
                 // SLEEP: actual sleep states — Moon icon, blue/amber color
                 if (derivedAsleep || isNapping || (!isVerifiedAtSchool && !isVerifiedAtWork && presence.isSleeping)) {
@@ -304,6 +312,8 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 } else if (shouldShowHome) {
                   IconComponent = Home;
                   color = 'text-pink-400';
+                  // The card names the place they are home in right now.
+                  label = `Home at ${resolvedHomeName}`;
                 } else if (presence.status === 'home' && !hasValidHome) {
                   // No valid home — show Away
                   IconComponent = MapPin;
