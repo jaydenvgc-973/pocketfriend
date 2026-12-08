@@ -5,9 +5,9 @@
  * (the pregnancy record, the family lists), they are represented by their own profile:
  * their established World Name, their profile image, and their actual User id.
  *
- * Eligibility is read from the profile itself — the account holder must be established as
- * an adult male. An unset gender or an unrecorded birthday is not proof of either, so it
- * never makes the user selectable as a father.
+ * The account holder is listed under their World Name. Only a profile that positively
+ * says otherwise keeps them off the list: a recorded gender other than male, or a
+ * recorded birthday that makes them underage. An unset field never hides them.
  */
 
 /**
@@ -24,19 +24,23 @@ export function userWorldIdentity(user, settings) {
 export function userPregnancyParent(user, settings) {
   if (!user?.id) return null;
 
+  // A profile that establishes a gender other than male is never offered as a father.
   const gender = settings?.user_gender || user?.gender || null;
-  if (gender !== 'male') return null;
+  if (gender && gender !== 'male') return null;
 
+  // A recorded birthday that makes the account holder underage excludes them.
   const birthday = settings?.user_birthday || null;
-  if (!birthday) return null;
-  const born = new Date(birthday);
-  if (isNaN(born.getTime())) return null;
-
-  const today = new Date();
-  let age = today.getFullYear() - born.getFullYear();
-  const monthDiff = today.getMonth() - born.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < born.getDate())) age--;
-  if (age < 18) return null;
+  let age = null;
+  if (birthday) {
+    const born = new Date(birthday);
+    if (!isNaN(born.getTime())) {
+      const today = new Date();
+      age = today.getFullYear() - born.getFullYear();
+      const monthDiff = today.getMonth() - born.getMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < born.getDate())) age--;
+      if (age < 18) return null;
+    }
+  }
 
   return {
     ...userWorldIdentity(user, settings),

@@ -68,10 +68,10 @@ export default function PregnancyPanel({ character, onUpdated }) {
     let cancelled = false;
     (async () => {
       const me = await base44.auth.me().catch(() => null);
-      if (!me?.email) return;
-      const rows = await base44.entities.UserSettings
-        .filter({ owner_email: me.email }, null, 1)
-        .catch(() => []);
+      if (!me?.id) return;
+      const rows = me.email
+        ? await base44.entities.UserSettings.filter({ owner_email: me.email }, null, 1).catch(() => [])
+        : [];
       if (!cancelled) setUserParent(userPregnancyParent(me, rows?.[0] || null));
     })();
     return () => { cancelled = true; };
@@ -111,12 +111,12 @@ export default function PregnancyPanel({ character, onUpdated }) {
   // profile — they are never looked up as a character.
   const recordedFatherUser = profile?.fatherUserId && userParent?.id === profile.fatherUserId ? userParent : null;
 
-  // Everyone who may be recorded as the father: the account holder (when their profile
-  // establishes an adult male) and every eligible character.
+  // Everyone who may be recorded as the father: the account holder under their World Name,
+  // and every eligible character — listed alphabetically by name.
   const fatherOptions = [
     ...partners.map(p => ({ id: p.id, name: p.name, avatar_url: avatarOf(p) })),
     ...(userParent ? [{ id: userParent.id, name: userParent.name, avatar_url: userParent.avatar_url, isUser: true }] : []),
-  ];
+  ].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" }));
   const selectedFather = fatherOptions.find(p => p.id === fatherId) || null;
   const otherParentRecord = fatherOptions.find(p => p.id === otherParentId)
     || (recordedFather?.id === otherParentId ? recordedFather : null)
