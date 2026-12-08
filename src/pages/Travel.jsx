@@ -185,6 +185,13 @@ export default function Travel() {
   const safeSettings = settingsObj?.id ? settingsObj : null;
   const settings = settingsObj || {};
 
+  // The account holder's own hotel stay, read from the real registry — the exact room they
+  // checked in to. Presence is listed under that room, never as an anonymous "other".
+  const userHotelStay = useMemo(
+    () => findStayForPerson(locationsData, currentUser?.id),
+    [locationsData, currentUser?.id]
+  );
+
   // useUserPresence: gives optimistic-aware presence (survives cache staleness and optimistic UI)
   const { userPresence } = useUserPresence(currentUser, safeSettings, safeSettings?.id);
 
@@ -1102,6 +1109,12 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     const isResidentHere = entity.residence_location_id === selectedLocation.id ||
                       residentIdSet.has(entity.id);
 
+                    // The account holder checked in to a room here: they are a guest of that
+                    // room, so they are listed under it — never as an anonymous "other".
+                    const guestUnitId = (entity.is_user === true || entity.effective_presence_type === 'user')
+                      && userHotelStay?.location_id === selectedLocation.id
+                      ? userHotelStay.unit_id : null;
+
                     let status = entity.resolved_presence_status || (isHome ? 'home' : 'here');
                     // Resident physically here — never label as "visiting"
                     if (isResidentHere && status === 'visiting') status = 'home';
@@ -1119,7 +1132,8 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                       status = 'working';
                       color = 'text-purple-400';
                     }
-                    lines.push({ name, status, color, id: entity.id });
+                    if (guestUnitId) { status = 'checked in'; color = 'text-emerald-400'; }
+                    lines.push({ name, status, color, id: entity.id, unitId: guestUnitId });
                   });
 
                   // RESIDENTS WHO ARE AWAY: show residents not physically here as "out"

@@ -34,7 +34,9 @@ export default function ResidentPresenceList({ lines = [], units = [], location 
   units.forEach((unit) => {
     const residents = lines.filter((line) => {
       if (!line.id) return false;
-      return getUnitForCharacter(location, line.id)?.unit_id === unit.unit_id;
+      // A line that already knows its room (a hotel guest) belongs to that room; everyone
+      // else is placed by the property's own unit assignments.
+      return (line.unitId || getUnitForCharacter(location, line.id)?.unit_id) === unit.unit_id;
     });
     if (residents.length === 0) return;
     residents.forEach((r) => placed.add(r));
