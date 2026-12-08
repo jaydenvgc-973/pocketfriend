@@ -1335,6 +1335,25 @@ export function checkScheduleViolation(character, locationMap = {}, currentTime 
  * RULE: Schedule fields NEVER write directly to display state.
  * Schedule creates intent. Only confirmed state creates presence.
  */
+/** A whole area is not itself a home — the residence inside it is. */
+const WHOLE_AREA_TYPES = new Set(['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']);
+
+/**
+ * The residence a character actually lives in inside a place, when one is recorded there.
+ * Returns null when the place keeps no residence for them.
+ */
+function homeResidenceName(character, loc) {
+  if (!loc) return null;
+  const units = Array.isArray(loc.residential_units) ? loc.residential_units : [];
+  if (character.vacation_mode === true && character.vacation_home_unit_id) {
+    const vacationUnit = units.find((u) => u.unit_id === character.vacation_home_unit_id);
+    if (vacationUnit?.unit_name) return `${vacationUnit.unit_name}, ${loc.name}`;
+  }
+  const unit = units.find((u) => (u.occupant_character_ids || []).includes(character.id));
+  if (unit?.unit_name) return `${unit.unit_name}, ${loc.name}`;
+  return null;
+}
+
 export function getCharacterLivePresence(character, locationMap = {}) {
   if (!character) return { status: 'unknown', label: 'Unknown', sublabel: null, isTransit: false, isSleeping: false };
 
@@ -1407,6 +1426,21 @@ export function getCharacterLivePresence(character, locationMap = {}) {
     return { status: 'hunger_critical', label: 'Looking for food', sublabel: locName, isTransit: false, isSleeping: false };
   }
 
+  // ── BLOCKING STATES: hospitalization and confinement ──────────────────────
+  // A committed crisis or confinement state is never home. Without this, a patient in a
+  // hospital or an inmate in a facility fell through to the housing resolver and the card
+  // read "Home at <the building>". The committed state names where they actually are.
+  const committedPresence = character.resolved_presence_status || '';
+  if (committedPresence === 'hospitalized') {
+    return { status: 'hospitalized', label: 'Hospitalized', sublabel: locName, isTransit: false, isSleeping: false };
+  }
+  if (character.is_jailed === true || committedPresence === 'incarcerated') {
+    return { status: 'incarcerated', label: 'Incarcerated', sublabel: locName || character.incarceration_facility_name || null, isTransit: false, isSleeping: false };
+  }
+  if (character.house_arrest_active === true) {
+    return { status: 'house_arrest', label: 'House arrest', sublabel: locName, isTransit: false, isSleeping: false };
+  }
+
   // ── PRIORITY 2: TRANSIT STATE — DEPRECATED ────────────────────────────────
   // TravelSession is no longer authoritative. Characters teleport at scheduled time.
   // Do NOT show "Traveling to…" — characters are at their current_location_id, period.
@@ -1438,8 +1472,21 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   }
   if (liveStatus === 'home') {
     const hasHome = !!(character.current_home_location_id || character.home_location_id);
-    if (hasHome) {
-      return { status: 'home', label: 'At home', sublabel: liveLocName, isTransit: false, isSleeping: false };
+    // A home is only shown as home when the place actually is one. A record whose home
+    // field points at a school, a hospital, a business or a whole city is named as the
+    // place it is, never as "home at" that place. A whole area with a recorded residence
+    // for this character names that residence.
+    const homeCategory = liveLoc?.category || null;
+    const isWholeArea = !!liveLoc?.parent_location_type && WHOLE_AREA_TYPES.has(liveLoc.parent_location_type);
+    const residenceName = homeResidenceName(character, liveLoc);
+    const isResidence = isWholeArea
+      ? !!residenceName
+      : (!homeCategory || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
+    if (hasHome && isResidence) {
+      return { status: 'home', label: 'At home', sublabel: residenceName || liveLocName, isTransit: false, isSleeping: false };
+    }
+    if (!isResidence && liveLocName) {
+      return { status: 'visiting', label: `At ${liveLocName}`, sublabel: null, isTransit: false, isSleeping: false };
     }
   }
 

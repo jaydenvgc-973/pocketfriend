@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Phone, Trash2, Pencil, X, MapPin, MoreVertical, Sparkles, ImagePlus, BarChart2, User, Moon, Coffee, Briefcase, BookOpen, Home, Gamepad2, Dumbbell, Wine, Music, ShoppingBag, AlertTriangle, DollarSign, Compass } from "lucide-react";
+import { MessageCircle, Phone, Trash2, Pencil, X, MapPin, MoreVertical, Sparkles, ImagePlus, BarChart2, User, Moon, Coffee, Briefcase, BookOpen, Home, Gamepad2, Dumbbell, Wine, Music, ShoppingBag, AlertTriangle, DollarSign, Compass, Lock } from "lucide-react";
 // Note: Sparkles is reused for prayer icon
 import { getCharacterLivePresence } from "@/lib/locationResolutionEngine";
 import { getCharacterSleepState } from "@/lib/characterSleepState";
@@ -284,14 +284,8 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 const homeLocName = locationMap[character.current_home_location_id]?.name || 'Home';
                 const resolvedLocName = character.resolved_current_location_name || homeLocName;
                 const locationSuffix = resolvedLocName ? ` at ${resolvedLocName}` : '';
-                // Where they are actually home: a Vacation Home while they are away on
-                // vacation — the same rule the shared resolver applies — never the address
-                // they left.
-                const vacationHomeName = character.vacation_mode === true && character.vacation_home_location_id
-                  ? (locationMap[character.vacation_home_location_id]?.name || null) : null;
-                const resolvedHomeName = vacationHomeName
-                  || locationMap[character.resolved_current_location_id]?.name
-                  || character.resolved_current_location_name || homeLocName;
+                // The place they are home in is named by the shared resolver — its residence
+                // when one is recorded, never a building or an area that is not a home.
 
                 // SLEEP: actual sleep states — Moon icon, blue/amber color
                 if (derivedAsleep || isNapping || (!isVerifiedAtSchool && !isVerifiedAtWork && presence.isSleeping)) {
@@ -309,11 +303,25 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 } else if (presence.status === 'at_school') {
                   IconComponent = BookOpen;
                   color = 'text-amber-400';
+                } else if (presence.status === 'hospitalized') {
+                  // A patient is in the hospital they are in — never "home at" it.
+                  IconComponent = AlertTriangle;
+                  color = 'text-red-400';
+                  label = `Hospitalized${presence.sublabel ? ` at ${presence.sublabel}` : ''}`;
+                } else if (presence.status === 'incarcerated') {
+                  IconComponent = Lock;
+                  color = 'text-red-400';
+                  label = `Incarcerated${presence.sublabel ? ` at ${presence.sublabel}` : ''}`;
+                } else if (presence.status === 'house_arrest') {
+                  IconComponent = Lock;
+                  color = 'text-amber-400';
+                  label = `House arrest${presence.sublabel ? ` at ${presence.sublabel}` : ''}`;
                 } else if (shouldShowHome) {
                   IconComponent = Home;
                   color = 'text-pink-400';
-                  // The card names the place they are home in right now.
-                  label = `Home at ${resolvedHomeName}`;
+                  // The card names the place they are home in right now — the residence the
+                  // resolver names, never a hospital, a school or a whole city.
+                  label = presence.sublabel ? `Home at ${presence.sublabel}` : 'At home';
                 } else if (presence.status === 'home' && !hasValidHome) {
                   // No valid home — show Away
                   IconComponent = MapPin;
