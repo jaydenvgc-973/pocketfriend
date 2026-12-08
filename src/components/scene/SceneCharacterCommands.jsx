@@ -86,14 +86,25 @@ const line = (text) => ({ id: `cmd_${Date.now()}_${Math.random().toString(36).sl
  * Start, and only someone with no employment at all is reported as unassigned.
  */
 export default function SceneCharacterCommands({ command, onClose, candidates = [], locationMap, currentUser, setMessages, queryClient }) {
+  // The account holder is a person in this scene whenever they are present, so they are
+  // offered here for their own sleep and wake. They have no character record: their sleep
+  // is the scene's own state for them, held for as long as this scene is open, and it is
+  // never written to a character.
+  const [userAsleep, setUserAsleep] = useState(false);
   const people = useMemo(
-    () => (candidates || []).filter((p) => p?.id && !p.isUser && p.id !== currentUser?.id),
-    [candidates.map((p) => p.id).join(","), currentUser?.id]
+    () => (candidates || []).filter((p) => p?.id).map((p) => (
+      p.isUser ? { ...p, resolved_presence_status: userAsleep ? "sleeping" : "present" } : p
+    )),
+    [candidates.map((p) => p.id).join(","), userAsleep]
+  );
+  const characters = useMemo(
+    () => people.filter((p) => !p.isUser && p.id !== currentUser?.id),
+    [people, currentUser?.id]
   );
 
   // The authoritative records for the people being asked about. A scene entry may carry
   // only identity; employment, presence and the workplace link live on the full record.
-  const idsKey = people.map((p) => p.id).join(",");
+  const idsKey = characters.map((p) => p.id).join(",");
   const [fullRecords, setFullRecords] = useState(null);
 
   const loadRecords = () => {
@@ -111,8 +122,8 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
 
   const locations = useMemo(() => Object.values(locationMap || {}), [locationMap]);
   const records = useMemo(
-    () => people.map((p) => fullRecords?.get(p.id) || p),
-    [people, fullRecords]
+    () => characters.map((p) => fullRecords?.get(p.id) || p),
+    [characters, fullRecords]
   );
 
   const refresh = () => {
@@ -201,12 +212,12 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
       return { label: "Wake Up", emoji: "☀️", heading: "Wake Up — who?", hint: "Who is waking up now.", targets: people.filter((p) => isSleepingCharacter(p)), unavailable: null, confirmLabel: "Wake Up" };
     }
     if (command === "home") {
-      return { label: "Go Home", emoji: "🏠", heading: "Go Home — who?", hint: "Who is going home now.", targets: people, unavailable: null, confirmLabel: "Go Home" };
+      return { label: "Go Home", emoji: "🏠", heading: "Go Home — who?", hint: "Who is going home now.", targets: characters, unavailable: null, confirmLabel: "Go Home" };
     }
     if (command === "endwork") {
       // Finishing a workday only takes someone off the clock. It never sends them home and
       // it never starts a shift, so the same selector asks who is done for the day.
-      return { label: "End Workday", emoji: "🕔", heading: "End Workday — who?", hint: "Who is finishing their workday now. They stay where they are, off the clock.", targets: people, unavailable: null, confirmLabel: "End Workday" };
+      return { label: "End Workday", emoji: "🕔", heading: "End Workday — who?", hint: "Who is finishing their workday now. They stay where they are, off the clock.", targets: characters, unavailable: null, confirmLabel: "End Workday" };
     }
     // Go to Work — everyone stays listed. Someone with no employment says so; someone
     // already on shift is shown as Working; someone standing at their workplace can start.
@@ -219,7 +230,7 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
       unavailable: null,
       confirmLabel: "Go to Work",
     };
-  }, [command, people, records, fullRecords]);
+  }, [command, people, characters, records, fullRecords]);
 
   const run = async (chosen) => {
     const type = command;
@@ -230,6 +241,21 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
 
     for (const person of picked) {
       try {
+        // The account holder sleeps here as themselves. Their own sleep is the scene's
+        // state for them — there is no character record to write, and nobody else's
+        // state is touched.
+        if (person.isUser || person.id === currentUser?.id) {
+          if (type === "sleep") {
+            if (userAsleep) { lines.push("You are already asleep."); continue; }
+            setUserAsleep?.(true);
+            lines.push("You lie down and fall asleep.");
+          } else if (type === "wake") {
+            if (!userAsleep) { lines.push("You are already awake."); continue; }
+            setUserAsleep?.(false);
+            lines.push("You wake up.");
+          }
+          continue;
+        }
         if (type === "sleep" || type === "wake") {
           const asleep = isSleepingCharacter(person);
           if (type === "sleep" && asleep) { lines.push(`${person.name} is already asleep.`); continue; }
