@@ -543,11 +543,23 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
    * must have Vacation Mode on AND that exact Destination in their own vacation
    * configuration. Evaluated per character — one eligible person never covers the others.
    */
+  // Someone already standing inside that Destination needs no arrangement to be there: they
+  // are there. Their own presence is the proof, and it never blocks their way back in.
+  const isCharacterInsideDestination = (char, destination) => {
+    if (!char || !destination) return false;
+    const here = locationsData.find((l) => l.id === char.resolved_current_location_id);
+    if (!here) return false;
+    if (here.id === destination.id) return true;
+    return destinationOf(here, locationsData)?.id === destination.id;
+  };
+
   const hasDestinationIneligibleCharacter = (destination) => {
     if (!isDestinationLocation(destination)) return false;
     return selectedCharacterIds.some((id) => {
       const char = verifiedTravelCompanions.find((c) => c.id === id);
-      return !!char && !isVacationEligibleForDestination(char, destination);
+      if (!char) return false;
+      if (isCharacterInsideDestination(char, destination)) return false;
+      return !isVacationEligibleForDestination(char, destination);
     });
   };
 
@@ -785,7 +797,12 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
    * itself or a place inside it. Informational only: reading or dismissing it changes nothing.
    */
   const announceDestination = (loc) => {
-    if (destinationOf(loc, locationsData)) setShowDestinationModal(true);
+    const destination = destinationOf(loc, locationsData);
+    if (!destination) return;
+    // The account holder is already inside this Destination: entering it is not travel, so
+    // there is nothing to arrange and nothing to explain.
+    if (userPresenceDestination?.id === destination.id) return;
+    setShowDestinationModal(true);
   };
 
   const handleSelectDestination = (loc) => {

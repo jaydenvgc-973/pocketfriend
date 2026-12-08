@@ -34,12 +34,22 @@ export default function useSceneHotelCheckIn({
   // Everyone taking part in this scene, exactly as the scene itself resolves them —
   // including whoever traveled here, whose own record may not have caught up yet.
   guests = [],
+  // The people the user actually brought to this scene. They are here because the user
+  // traveled with them, whatever their own record still says.
+  traveledWithChars = [],
+  // Everyone the app's own presence resolution places at this place right now — the exact
+  // list Who's Here reads. A vacationing character lives at their vacation home even
+  // before their stored location catches up, and this is where that shows.
+  presentHere = [],
   // The people SELECTED on this page — the observe cast while watching, the chosen
   // characters while taking part. They are in this scene because the user put them in it,
   // whether or not their own record has caught up with the travel yet.
   selectedCast = [],
   // The account holder's own presence at this place, as the scene resolves it.
   userPresentHere = false,
+  // The place the account holder's own record says they are standing in. Presence is
+  // present here when either this or the resolved entity above places them at this place.
+  userPresenceLocationId = null,
   // The name the account holder goes by in this world — the same name the scene shows.
   userDisplayName = null,
   activeZone = null,
@@ -67,7 +77,14 @@ export default function useSceneHotelCheckIn({
       seen.add(id);
       list.push({ id, name: name || "Guest", isUser: !!isUser });
     };
-    // The cast chosen on this page comes first: whoever the user selected is in this scene.
+    // Whoever the user traveled here with comes first: they are in this scene by the user's
+    // own action, so they are always selectable — even while their stored location lags.
+    (traveledWithChars || []).forEach((p) => {
+      if (!p?.id) return;
+      if (p.isUser || p.id === currentUser?.id) return;
+      push(p.id, p.name || p.display_name, false);
+    });
+    // The cast chosen on this page: whoever the user selected is in this scene.
     (selectedCast || []).forEach((p) => {
       if (!p?.id) return;
       if (p.isUser || p.id === currentUser?.id) return;
@@ -85,6 +102,15 @@ export default function useSceneHotelCheckIn({
       if (p.isUser || p.id === currentUser?.id) return;
       push(p.id, p.name || p.display_name, false);
     });
+    // Everyone the presence resolution places here right now — the same people Who's Here
+    // lists, including a vacationing character at their vacation home whose stored location
+    // has not been rewritten yet.
+    (presentHere || []).forEach((e) => {
+      if (!e?.id) return;
+      if (e.is_user === true || String(e.id).startsWith("user_")) return;
+      if (String(e.id).startsWith("npc_")) return;
+      push(e.id, e.display_name || e.name, false);
+    });
     // Present here, by their own authoritative record. Where someone genuinely lives is
     // never second-guessed: a resident of this place is here, exactly like a visitor.
     (characters || []).forEach((c) => {
@@ -95,16 +121,21 @@ export default function useSceneHotelCheckIn({
       if (c.resolved_current_location_id !== location?.id) return;
       push(c.id, c.name || c.display_name, false);
     });
-    // The user is a guest only while their own presence is here.
-    if (userPresentHere && currentUser?.id) push(currentUser.id, userDisplayName || currentUser.full_name || "You", true);
+    // The account holder is a guest whenever their own presence is this place — either the
+    // resolved presence entity or their own record placing them here.
+    const userIsHere = userPresentHere || (!!location?.id && userPresenceLocationId === location.id);
+    if (userIsHere && currentUser?.id) push(currentUser.id, userDisplayName || currentUser.full_name || "You", true);
     return list;
   }, [
+    (traveledWithChars || []).map((p) => p.id).join(","),
     (selectedCast || []).map((p) => p.id).join(","),
     (guests || []).map((p) => p.id).join(","),
     (activityActors || []).map((p) => p.id).join(","),
+    (presentHere || []).map((e) => e.id).join(","),
     (characters || []).map((c) => `${c.id}:${c.resolved_current_location_id || ""}`).join(","),
     location?.id,
     userPresentHere,
+    userPresenceLocationId,
     userDisplayName,
     currentUser?.id,
     currentUser?.full_name,

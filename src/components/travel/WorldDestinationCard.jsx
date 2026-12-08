@@ -31,10 +31,14 @@ export default function WorldDestinationCard({
   const city = String(world.city || "").trim();
 
   const presentEntities = getPresenceAtLocation(world, presenceEntities);
-  const names = (isSharedResidency
-    ? (sharedOccupancyById[world.id]?.residents || []).map((r) => r.name)
-    : presentEntities.map((e) => e.display_name)
-  ).filter(Boolean);
+  // Who is actually in this World right now. The people the presence resolution places here
+  // come first — the same list the popup and Who's Here show — and a shared residence's own
+  // occupancy list adds anyone it knows about. The card never says a World is empty while
+  // its own popup names the people inside it.
+  const names = [
+    ...presentEntities.map((e) => e.display_name),
+    ...(isSharedResidency ? (sharedOccupancyById[world.id]?.residents || []).map((r) => r.name) : []),
+  ].filter(Boolean).filter((name, i, arr) => arr.findIndex((n) => n?.toLowerCase() === name?.toLowerCase()) === i);
   const occupantLabel = names.length > 0
     ? names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "")
     : null;
