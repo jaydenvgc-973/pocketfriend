@@ -182,7 +182,16 @@ export function transportStageImageRequest(ride, { action = null } = {}) {
   const option = ride.transport;
   const zone = currentTransportStage(ride);
   if (!zone) return null;
-  const refs = zoneReferenceUrls(ride.hub, zone);
+  // The stage's own room pictures, and when that room has none saved, the hub's own
+  // property images — still this terminal, still not the vehicle, and never the place the
+  // journey started from. An empty list here would leave the picture with no environment
+  // at all, so the terminal would be invented instead of shown.
+  const refs = (() => {
+    const zoneRefs = zoneReferenceUrls(ride.hub, zone);
+    if (zoneRefs.length > 0) return zoneRefs;
+    const hubImages = Array.isArray(ride.hub?.image_urls) ? ride.hub.image_urls.filter(Boolean) : [];
+    return hubImages.slice(0, 4);
+  })();
   const names = (ride.riders || []).map((r) => r?.name).filter(Boolean);
   const who = listNames(names) || "The travellers";
   // The selected transportation method says what kind of journey this is. The stage alone
@@ -218,7 +227,7 @@ export function transportStageImageRequest(ride, { action = null } = {}) {
     actionFocusIds: (ride.riders || []).map((r) => r.id).filter(Boolean),
     actionOverridePrompt: `${prompt}${actionBlock}`,
     environmentRefsOverride: refs,
-    environmentNote: `ENVIRONMENT (authoritative): the whole picture is inside the ${place}, exactly as the supplied reference images show it — the same layout, fittings and materials. ${aboard
+    environmentNote: `ENVIRONMENT (authoritative): the whole picture is inside the ${place}${refs.length > 0 ? ", exactly as the supplied reference images show it — the same layout, fittings and materials" : ""}. ${aboard
       ? `This is the interior of the ${vehicle} itself.`
       : `This is the ${zone} inside the terminal, not the vehicle interior: no cabin, no aircraft or train seats, no vehicle windows.`} Apply ${lighting}.`,
     postPromptLock: ` TRANSPORT CONTINUITY: this is one continuous journey by ${option.label.toLowerCase()} to ${destination}, and they are in ${zone}. The same people travel together, in the clothes and appearance their own references show, and nobody is added or replaced. ${aboard
