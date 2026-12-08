@@ -44,13 +44,20 @@ export function addDaysToDateString(dateStr, days) {
  * The biological father's existing Character ID rides inside the same record, so the
  * established birth flow already knows both parents.
  */
-export function buildPregnancyLifeEvent(beganDateStr, dueDateStr, fatherCharacterId = null) {
+export function buildPregnancyLifeEvent(beganDateStr, dueDateStr, father = null) {
   const began = beganDateStr || easternDateString();
   const due = dueDateStr || addDaysToDateString(began, 280);
-  const father = typeof fatherCharacterId === 'string' && fatherCharacterId.trim()
-    ? `; father ${fatherCharacterId.trim()}`
-    : '';
-  return `Pregnant — began ${began}; due ${due}${father}`;
+  // The father is an existing Character id (a plain string, as older records wrote it), or
+  // an explicit { characterId } / { userId }. The account holder has no Character id, so
+  // their actual User id is tagged and can never be mistaken for one.
+  const characterId = typeof father === 'string' ? father : father?.characterId;
+  const userId = typeof father === 'string' ? null : father?.userId;
+  const reference = userId && String(userId).trim()
+    ? `; father user ${String(userId).trim()}`
+    : characterId && String(characterId).trim()
+      ? `; father ${String(characterId).trim()}`
+      : '';
+  return `Pregnant — began ${began}; due ${due}${reference}`;
 }
 
 /** The stored life-event text once the baby is born — no longer parses as active. */
@@ -67,7 +74,7 @@ export function buildPostBirthLifeEvent(childName, birthDateStr) {
  */
 export function characterFacingLifeEvent(lifeEvent) {
   if (typeof lifeEvent !== 'string') return lifeEvent;
-  return lifeEvent.replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '').trim();
+  return lifeEvent.replace(/;\s*father\s+(?:user\s+)?[A-Za-z0-9_-]{6,}/gi, '').trim();
 }
 
 /**
@@ -84,6 +91,9 @@ export function parsePregnancy(lifeEvent) {
   const dueMatch = lifeEvent.match(/due\s+(\d{4}-\d{2}-\d{2})/i);
   // The recorded biological father, when one was identified. Absent on pregnancies
   // recorded before a father was known — that is not an error.
+  // The account holder is stored as "father user <User id>" — the actual User id, never a
+  // Character id. A character father keeps the established "father <Character id>" form.
+  const userFatherMatch = lifeEvent.match(/father\s+user\s+([A-Za-z0-9_-]{6,})/i);
   const fatherMatch = lifeEvent.match(/father\s+([A-Za-z0-9_-]{6,})/i);
   const beganAt = beganMatch ? new Date(`${beganMatch[1]}T12:00:00`) : null;
   return {
@@ -91,6 +101,7 @@ export function parsePregnancy(lifeEvent) {
     beganAt: beganAt && !isNaN(beganAt.getTime()) ? beganAt : null,
     dueDate: dueMatch ? dueMatch[1] : null,
     fatherCharacterId: fatherMatch ? fatherMatch[1] : null,
+    fatherUserId: userFatherMatch ? userFatherMatch[1] : null,
   };
 }
 
@@ -129,6 +140,7 @@ export function pregnancyProfile(character, now = new Date()) {
     beganDateStr: state.beganDateStr,
     dueDate: state.dueDate,
     fatherCharacterId: state.fatherCharacterId || null,
+    fatherUserId: state.fatherUserId || null,
     weeks,
     months,
     trimester,

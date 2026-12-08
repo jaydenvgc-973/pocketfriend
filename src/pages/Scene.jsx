@@ -78,6 +78,7 @@ import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { sceneRecipientTargets } from "@/lib/sceneRecipientTargets";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
 import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
+import { userPregnancyParent } from "@/lib/userPregnancyParent";
 import { sceneDirectedPartners } from "@/lib/sceneDirectedPartners";
 import PregnancyNotificationModal from "@/components/scene/PregnancyNotificationModal";
 import RecordPregnancyModal from "@/components/scene/RecordPregnancyModal";
@@ -1153,6 +1154,8 @@ export default function Scene() {
         encounterId: action.encounterId,
         participants: [actor, target],
         pool: [...(characters || []), ...(observeCast || []), ...(sceneCharacters || [])],
+        // The account holder takes part as themselves — resolved from their own profile.
+        userParent: userPregnancyParent(currentUser, settings),
       })
         .then((result) => {
           // Only a completed encounter with a successful outcome notifies. The record

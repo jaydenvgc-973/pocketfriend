@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assignNewbornToBirthParentHousehold } from "@/lib/newbornResidency";
 import PregnancyParentRow from "@/components/character/PregnancyParentRow";
+import { userPregnancyParent } from "@/lib/userPregnancyParent";
 import {
   pregnancyProfile,
   buildPregnancyLifeEvent,
@@ -45,6 +46,7 @@ export default function PregnancyPanel({ character, onUpdated }) {
   const [fatherId, setFatherId] = useState("");
   const [recordedFather, setRecordedFather] = useState(null);
   const [partners, setPartners] = useState([]);
+  const [userParent, setUserParent] = useState(null);
   const [error, setError] = useState("");
 
   // Other parent is picked from the user's own characters — never another account's.
@@ -59,16 +61,33 @@ export default function PregnancyPanel({ character, onUpdated }) {
     return () => { cancelled = true; };
   }, [character?.id]);
 
+  // The account holder is a parent in this same interface when their own profile
+  // establishes an adult male. They are shown under their World Name and identified by
+  // their actual User id — no Character record is invented for them.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const me = await base44.auth.me().catch(() => null);
+      if (!me?.email) return;
+      const rows = await base44.entities.UserSettings
+        .filter({ owner_email: me.email }, null, 1)
+        .catch(() => []);
+      if (!cancelled) setUserParent(userPregnancyParent(me, rows?.[0] || null));
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   const profile = pregnancyProfile(character);
 
   // The recorded biological father is the default other parent, so a pregnancy that began
   // through an encounter already knows both parents at birth.
   useEffect(() => {
-    if (profile?.fatherCharacterId) {
-      setOtherParentId(profile.fatherCharacterId);
-      setFatherId(profile.fatherCharacterId);
+    const id = profile?.fatherUserId || profile?.fatherCharacterId;
+    if (id) {
+      setOtherParentId(id);
+      setFatherId(id);
     }
-  }, [profile?.fatherCharacterId, character?.id]);
+  }, [profile?.fatherUserId, profile?.fatherCharacterId, character?.id]);
 
   // The father's own record, so the interface shows his established name and profile image
   // instead of the identifier stored on the pregnancy.
@@ -87,9 +106,28 @@ export default function PregnancyPanel({ character, onUpdated }) {
   if (!character) return null;
 
   const avatarOf = (c) => c?.avatar_url || c?.image_avatar_url || (c?.reference_image_urls || [])[0] || null;
-  const selectedFather = partners.find(p => p.id === fatherId) || null;
-  const otherParentRecord = partners.find(p => p.id === otherParentId)
-    || (recordedFather?.id === otherParentId ? recordedFather : null);
+
+  // A father recorded on the pregnancy who is the account holder is shown from their own
+  // profile — they are never looked up as a character.
+  const recordedFatherUser = profile?.fatherUserId && userParent?.id === profile.fatherUserId ? userParent : null;
+
+  // Everyone who may be recorded as the father: the account holder (when their profile
+  // establishes an adult male) and every eligible character.
+  const fatherOptions = [
+    ...partners.map(p => ({ id: p.id, name: p.name, avatar_url: avatarOf(p) })),
+    ...(userParent ? [{ id: userParent.id, name: userParent.name, avatar_url: userParent.avatar_url, isUser: true }] : []),
+  ];
+  const selectedFather = fatherOptions.find(p => p.id === fatherId) || null;
+  const otherParentRecord = fatherOptions.find(p => p.id === otherParentId)
+    || (recordedFather?.id === otherParentId ? recordedFather : null)
+    || (recordedFatherUser?.id === otherParentId ? recordedFatherUser : null);
+
+  // A pregnancy records the father by his existing Character id — or, for the account
+  // holder, by their actual User id.
+  const fatherReference = (id) => {
+    if (!id) return null;
+    return userParent && id === userParent.id ? { userId: id } : { characterId: id };
+  };
 
   const recordPregnancy = async () => {
     if (saving) return;
@@ -100,7 +138,7 @@ export default function PregnancyPanel({ character, onUpdated }) {
         current_life_event: buildPregnancyLifeEvent(
           beganDate,
           dueDate || addDaysToDateString(beganDate, 280),
-          fatherId || null
+          fatherReference(fatherId)
         ),
       });
       onUpdated?.();
@@ -122,7 +160,7 @@ export default function PregnancyPanel({ character, onUpdated }) {
         current_life_event: buildPregnancyLifeEvent(
           profile.beganDateStr,
           profile.dueDate || addDaysToDateString(profile.beganDateStr, 280),
-          id || null
+          fatherReference(id)
         ),
       });
       setFatherId(id);
@@ -204,8 +242,42 @@ export default function PregnancyPanel({ character, onUpdated }) {
         { person_name: character.name, relationship_type: "mother", description: `${name}'s mother.`, source_character_id: character.id, relationship_context: "birth" },
       ];
 
-      // Both parents list the child.
-      if (otherParentId) {
+      // Both parents list the child. When the account holder is the other parent, the
+      // relationship is established on their own profile — there is no Character record
+      // to update, and none is invented.
+      const otherParentIsUser = !!userParent && otherParentId === userParent.id;
+      if (otherParentIsUser) {
+        const settingsRows = await base44.entities.UserSettings
+          .filter({ owner_email: me.email }, null, 1)
+          .catch(() => []);
+        const settingsRow = settingsRows?.[0];
+        if (settingsRow) {
+          await base44.entities.UserSettings.update(settingsRow.id, {
+            user_relatives: { ...(settingsRow.user_relatives || {}), [baby.id]: relationshipType },
+          });
+        }
+        childFamily.push({
+          _member_id: `birth_father_user_${userParent.id}`,
+          name: userParent.name,
+          relationship_type: "father",
+          photo_url: userParent.avatar_url || null,
+          age_at_creation: userParent.age ?? null,
+          age_set_date: today,
+          _is_user: true,
+          participant_type: "user",
+          user_id: userParent.id,
+        });
+        childRels.push({
+          person_name: userParent.name,
+          relationship_type: "father",
+          description: `${name}'s father.`,
+          related_character_id: null,
+          participant_type: "user",
+          user_id: userParent.id,
+          _is_user: true,
+          relationship_context: "birth",
+        });
+      } else if (otherParentId) {
         const others = await base44.entities.Character.filter({ id: otherParentId });
         const other = others?.[0];
         if (other) {
@@ -260,7 +332,7 @@ export default function PregnancyPanel({ character, onUpdated }) {
               className="h-8 max-w-[45%] rounded-lg bg-background border border-border text-xs px-2 text-foreground"
             >
               <option value="">Select…</option>
-              {partners.map(p => (
+              {fatherOptions.map(p => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -302,11 +374,11 @@ export default function PregnancyPanel({ character, onUpdated }) {
       </div>
 
       <PregnancyParentRow label="Mother" name={character.name} imageUrl={avatarOf(character)} />
-      {profile.fatherCharacterId ? (
+      {profile.fatherCharacterId || profile.fatherUserId ? (
         <PregnancyParentRow
           label="Biological father"
-          name={recordedFather?.name || "Recorded on this pregnancy"}
-          imageUrl={avatarOf(recordedFather)}
+          name={recordedFather?.name || recordedFatherUser?.name || "Recorded on this pregnancy"}
+          imageUrl={avatarOf(recordedFather) || recordedFatherUser?.avatar_url || null}
         />
       ) : profile.beganDateStr ? (
         <PregnancyParentRow
@@ -321,7 +393,7 @@ export default function PregnancyPanel({ character, onUpdated }) {
               className="h-8 max-w-[45%] rounded-lg bg-background border border-border text-xs px-2 text-foreground"
             >
               <option value="">Add…</option>
-              {partners.map(p => (
+              {fatherOptions.map(p => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -371,10 +443,10 @@ export default function PregnancyPanel({ character, onUpdated }) {
                 className="h-9 flex-1 min-w-0 rounded-lg bg-background border border-border text-xs px-2 text-foreground"
               >
                 <option value="">Other parent (optional)</option>
-                {recordedFather && !partners.some(p => p.id === recordedFather.id) && (
+                {recordedFather && !fatherOptions.some(p => p.id === recordedFather.id) && (
                   <option value={recordedFather.id}>{recordedFather.name}</option>
                 )}
-                {partners.map(p => (
+                {fatherOptions.map(p => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>

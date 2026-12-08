@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Heart } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
+import { userWorldIdentity } from "@/lib/userPregnancyParent";
 
 function avatarOf(c) {
   return c?.avatar_url || c?.image_avatar_url || (c?.reference_image_urls || [])[0] || null;
@@ -43,10 +44,21 @@ export default function PregnancyNotificationModal({ open, motherId, fatherId, o
     const ids = [motherId, fatherId].filter(Boolean);
     if (!ids.length) return;
     base44.entities.Character.filter({ id: { $in: ids } }, null, 5)
-      .then(rows => {
+      .then(async rows => {
         if (cancelled) return;
         setMother((rows || []).find(c => c.id === motherId) || null);
-        setFather((rows || []).find(c => c.id === fatherId) || null);
+        const characterFather = (rows || []).find(c => c.id === fatherId) || null;
+        setFather(characterFather);
+        // The account holder is a father without a Character record: named from their own
+        // profile under their established World Name.
+        if (!characterFather && fatherId) {
+          const me = await base44.auth.me().catch(() => null);
+          const settingsRows = me?.email
+            ? await base44.entities.UserSettings.filter({ owner_email: me.email }, null, 1).catch(() => [])
+            : [];
+          const identity = userWorldIdentity(me, settingsRows?.[0] || null);
+          if (!cancelled && identity?.id === fatherId) setFather(identity);
+        }
       })
       .catch(() => {});
     return () => { cancelled = true; };
