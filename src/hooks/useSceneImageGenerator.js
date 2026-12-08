@@ -19,6 +19,7 @@ import { districtContextNote, accessPointNote } from "@/lib/spaceDesignations";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getUnitById } from "@/lib/residentialUnits";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
+import { getCommunalSpaceBySpaceId } from "@/lib/communalSpaces";
 import { isUnhousedSpaceAt, buildUnhousedSpaceRule } from "@/lib/unhousedLivingSpace";
 import { resolveEstablishedAccommodations, buildSleepAccommodationRule } from "@/lib/sceneAccommodations";
 import { isCharacterAsleep } from "@/lib/sleepUtils";
@@ -194,7 +195,8 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       if (supplied) return supplied;
       const spaceId = getActiveSceneSpaceId();
       if (!spaceId || !location) return null;
-      return getUnitById(location, spaceId) || getWorkplaceById(location, spaceId) || null;
+      return getUnitById(location, spaceId) || getWorkplaceById(location, spaceId)
+        || getCommunalSpaceBySpaceId(location, spaceId) || null;
     })();
     // The same resolved description also guides this place's ordinary people further down:
     // a venue's own words establish who usually comes here, how they dress, what they are
