@@ -282,8 +282,11 @@ export function getUnitForCharacter(location, characterId) {
   return getResidentialUnits(location).find((u) => (u.occupant_character_ids || []).includes(characterId)) || null;
 }
 
-/** Unit names are shown exactly as stored; a bare code gets the property's own lead-in. */
-export function getUnitLabel(unitName, location) {
-  if (!unitName || /\s/.test(unitName)) return unitName;
-  return `${getUnitKind(location).label} ${unitName}`;
+/**
+ * A space is shown by the name the user gave it in Places — exactly as stored.
+ * Nothing is ever prefixed onto it: a suite named "S1" reads "S1", never "Apartment S1",
+ * and its own Type (Suite, Room) is never forced onto the front of the name.
+ */
+export function getUnitLabel(unitName) {
+  return unitName || "";
 }
