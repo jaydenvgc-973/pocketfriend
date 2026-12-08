@@ -721,6 +721,20 @@ const ACTION_LIBRARY_BY_SUBTYPE = {
   toy_store:         RETAIL_STORE_ACTIONS,
   gift_shop:         RETAIL_STORE_ACTIONS,
   retail:            RETAIL_STORE_ACTIONS,
+  // A place to stay. Its own venue types are the hotel's activities — Check in, Check out,
+  // go to the room, the pool — and they are never replaced by another business that happens
+  // to share the property (a resort with a coffee shop still checks guests in).
+  hotel:               HOTEL_ACTIONS,
+  budget_motel:        HOTEL_ACTIONS,
+  motel:               HOTEL_ACTIONS,
+  standard_hotel:      HOTEL_ACTIONS,
+  boutique_hotel:      HOTEL_ACTIONS,
+  resort:              HOTEL_ACTIONS,
+  extended_stay:       HOTEL_ACTIONS,
+  hostel:              HOTEL_ACTIONS,
+  inn:                 HOTEL_ACTIONS,
+  bed_and_breakfast:   HOTEL_ACTIONS,
+  guest_house:         HOTEL_ACTIONS,
   // Venue types a mixed-use Generic property can carry. Each resolves to the library its
   // own category already uses, so a hospital, a house, a store or a jail inside a property
   // behaves exactly as one anywhere else — the Generic parent never suppresses them.
