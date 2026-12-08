@@ -331,27 +331,25 @@ export function resolveCurrentOutfit(character, activityText = '', locationCateg
   // "Wear Today" selection in one slot contaminates a completely different slot.
   if (rotationEnabled) {
     const overrideState = character.today_category_outfit_overrides;
-    if (overrideState && overrideState.date) {
-      const todayStr = getETTodayStr(); // ET-authoritative, never UTC
-      if (overrideState.date === todayStr && overrideState.overrides) {
-        // Only honour overrides whose key matches the resolved target category or the
-        // first two entries of the chain (primary + first immediate fallback).
-        // This prevents a lounge override from activating when context is daily_casual.
-        const primaryCategories = fallbackChain.slice(0, 2);
-        for (const cat of primaryCategories) {
-          const overrideId = overrideState.overrides[cat];
-          if (overrideId) {
-            const overrideOutfit = outfits.find(o => o.outfit_id === overrideId);
-            if (overrideOutfit) return overrideOutfit;
-          }
-        }
-      }
-    }
-    // No valid today override for this context — use normal rotation by category chain.
-    // NEVER fall back to the whole closet — that picks outfits from the wrong category.
+    const todayStr = getETTodayStr(); // ET-authoritative, never UTC
+    const todayOverrides = (overrideState && overrideState.date === todayStr && overrideState.overrides)
+      ? overrideState.overrides
+      : null;
+
+    // The category in use is the FIRST category in the chain that actually owns clothing.
+    // A manual "wear today" selection belongs to that one slot and is honoured there —
+    // it is never worn in place of another category's own outfits. So a Daily Casual
+    // selection survives a gym trip and is worn again on returning to Daily Casual, while
+    // a Work or Lounge outfit the person owns is never replaced by it.
     for (const cat of fallbackChain) {
       const pool = outfits.filter(o => o.category === cat);
-      if (pool.length > 0) return pickFromPool(pool, null, character.id, true);
+      if (pool.length === 0) continue;
+      const overrideId = todayOverrides?.[cat];
+      if (overrideId) {
+        const overrideOutfit = pool.find(o => o.outfit_id === overrideId);
+        if (overrideOutfit) return overrideOutfit;
+      }
+      return pickFromPool(pool, null, character.id, true);
     }
     // No outfits in any chain category — return null. Do not pick from unrelated categories.
     return null;

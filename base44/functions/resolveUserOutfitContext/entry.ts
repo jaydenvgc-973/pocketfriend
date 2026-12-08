@@ -317,21 +317,18 @@ Deno.serve(async (req) => {
         }
       }
 
-      // P1: today_category_outfit_overrides (date-scoped, ET-authoritative)
+      // P1/P2: today_category_outfit_overrides (date-scoped, ET-authoritative) + day-stable
+      // rotation by category chain, resolved TOGETHER.
+      //
+      // The category in use is the FIRST category in the chain that actually owns clothing.
+      // A manual "wear today" selection belongs to that one slot and is honoured there —
+      // it is never worn in place of another category's own outfits. This keeps the user's
+      // chosen Daily Casual outfit through a gym trip without replacing their Work or
+      // Lounge clothing, with the same rule the character resolver applies.
       const overrideState = settings.user_today_category_outfit_overrides;
-      if (overrideState?.date && overrideState?.overrides && overrideState.date === todayStr) {
-        for (const cat of chain) {
-          const overrideId = overrideState.overrides[cat];
-          if (overrideId) {
-            const outfit = outfits.find((o: any) => o.outfit_id === overrideId);
-            const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
-            if (t) {
-              console.log(`[resolveUserOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${t.substring(0, 80)}"`);
-              return Response.json({ text: withAlwaysWear(t, wearContext), source: 'today_category_override', category: cat });
-            }
-          }
-        }
-      }
+      const todayOverrides = (overrideState?.date && overrideState?.overrides && overrideState.date === todayStr)
+        ? overrideState.overrides
+        : null;
       // P2: Day-stable closet rotation by category chain — SAME rotation_number-aware
       // selection as resolveCharacterOutfitContext. Outfits with rotation_number are
       // sorted ascending and cycled by day-index. Favorites are prioritized among
@@ -339,6 +336,15 @@ Deno.serve(async (req) => {
       for (const cat of chain) {
         const pool = outfits.filter((o: any) => o.category === cat);
         if (!pool.length) continue;
+        const overrideId = todayOverrides?.[cat];
+        if (overrideId) {
+          const overrideOutfit = outfits.find((o: any) => o.outfit_id === overrideId);
+          const overrideText = overrideOutfit ? buildOutfitText(overrideOutfit) || overrideOutfit.label?.trim() || null : null;
+          if (overrideText) {
+            console.log(`[resolveUserOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${overrideText.substring(0, 80)}"`);
+            return Response.json({ text: withAlwaysWear(overrideText, wearContext), source: 'today_category_override', category: cat });
+          }
+        }
         const numbered = pool
           .filter((o: any) => o.rotation_number != null && o.rotation_number !== "")
           .sort((a: any, b: any) => Number(a.rotation_number) - Number(b.rotation_number));

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { buildRideNarrative, rideSeating, rideViewForAction, rideImageRequest, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
-import { buildTransportNarrative, transportStageImageRequest } from "@/lib/sceneTransport";
+import { buildRideNarrative, rideSeating, rideViewForAction, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
+import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest } from "@/lib/sceneTransport";
 import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
 
@@ -57,8 +57,9 @@ export function useSceneRide({
   };
 
   // Every ride picture — the first one and every one after it — comes from the same
-  // vehicle references, the same seating and the same authoritative hour.
-  const drawRide = (currentRide, shot) => drawImage(rideImageRequest(currentRide, shot));
+  // references, the same seating and the same authoritative hour: the owner's vehicle for a
+  // car ride, the stage the riders are actually standing in for a bus, train, taxi or plane.
+  const drawRide = (currentRide, shot) => drawImage(sceneRideImageRequest(currentRide, shot));
 
   const handleRideConfirm = (payload) => {
     const owner = payload?.ride || null;
@@ -89,6 +90,8 @@ export function useSceneRide({
         stages: Array.isArray(transport.stages) ? transport.stages : [],
         stageIndex: 0,
         destination,
+        // The place they are actually leaving — never a different residence, workplace or airport.
+        originName: location?.name || null,
         zoneName: payload.zoneName || "", unitId: payload.unitId || "",
         environmentId: payload.environmentId || "", spaceLabel: payload.spaceLabel || "",
         travelerIds: payload.travelerIds || [], riders: transportRiders, userInCar: transportUserInCar,
@@ -100,6 +103,7 @@ export function useSceneRide({
         content: buildTransportNarrative({
           option: transport, riders: transportRiders, hubName: nextTransportRide.hubName,
           boardingZone: nextTransportRide.stages[0], destinationName: payload.spaceLabel || destination.name,
+          originName: nextTransportRide.originName,
         }),
         is_canon_event: true,
         timestamp: new Date().toISOString(),

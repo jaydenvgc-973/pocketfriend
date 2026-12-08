@@ -8,11 +8,12 @@
  * a scheduler, a fare or a route — every stage names a zone the hub already has.
  */
 import { getEasternLightingDescriptor } from "@/lib/sceneImagePromptBuilder";
+import { rideImageRequest } from "@/lib/sceneRide";
 
 export const TRANSPORT_OPTIONS = [
-  { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"] },
-  { id: "train", label: "Train", emoji: "🚆", hub: "VGC Central Transit Terminal", stages: ["Subway", "Train"] },
-  { id: "taxi", label: "Taxi", emoji: "🚕", hub: "VGC Central Transit Terminal", stages: ["Taxi pickup area", "Taxi"] },
+  { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"], vehicleStage: "Bus" },
+  { id: "train", label: "Train", emoji: "🚆", hub: "VGC Central Transit Terminal", stages: ["Subway", "Train"], vehicleStage: "Train" },
+  { id: "taxi", label: "Taxi", emoji: "🚕", hub: "VGC Central Transit Terminal", stages: ["Taxi pickup area", "Taxi"], vehicleStage: "Taxi" },
   {
     id: "plane",
     label: "Airplane",
@@ -21,11 +22,54 @@ export const TRANSPORT_OPTIONS = [
     // A flight is the full airport journey: the information desk and baggage claim are
     // ordinary parts of it, and each one advances through the existing ride bar.
     stages: ["Exterior", "Main Lobby", "Information Desk", "Baggage Claim", "Security Checkpoint", "Boarding Gate", "Airplane"],
+    // The one stage that is physically inside the aircraft. Every earlier stage is the
+    // airport itself — the transportation method is chosen, but nobody has boarded yet.
+    vehicleStage: "Airplane",
   },
 ];
 
 export function transportOption(id) {
   return TRANSPORT_OPTIONS.find((o) => o.id === id) || null;
+}
+
+/**
+ * The stage that is physically inside the vehicle. The selected transportation method says
+ * what kind of journey this is; this stage alone says whether the riders are aboard it.
+ */
+export function transportVehicleStage(option) {
+  if (!option) return null;
+  if (option.vehicleStage) return option.vehicleStage;
+  const stages = Array.isArray(option.stages) ? option.stages : [];
+  return stages[stages.length - 1] || null;
+}
+
+/** Is this stage the vehicle itself — the only one where the interior is the environment? */
+export function isVehicleStage(option, stageName) {
+  const vehicle = transportVehicleStage(option);
+  if (!vehicle || !stageName) return false;
+  return String(stageName).toLowerCase() === String(vehicle).toLowerCase();
+}
+
+/** The stage the riders are in right now, and the one the next control leads to. */
+export function currentTransportStage(ride) {
+  if (!ride?.transport) return null;
+  const stages = Array.isArray(ride.stages) ? ride.stages : (ride.transport.stages || []);
+  return stages[ride.stageIndex || 0] || stages[0] || null;
+}
+
+export function nextTransportStage(ride) {
+  if (!ride?.transport) return null;
+  const stages = Array.isArray(ride.stages) ? ride.stages : (ride.transport.stages || []);
+  const next = (ride.stageIndex || 0) + 1;
+  return stages[next] || null;
+}
+
+/**
+ * Boarding is entering the vehicle itself. Advancing into an airport lobby, a terminal, an
+ * information desk or a boarding gate is ordinary progression — never boarding.
+ */
+export function isNextStageBoarding(ride) {
+  return isVehicleStage(ride?.transport, nextTransportStage(ride));
 }
 
 /**
@@ -98,27 +142,34 @@ const listNames = (names) => {
 };
 
 /** The line that establishes the journey, written from the people actually travelling. */
-export function buildTransportNarrative({ option, riders = [], hubName, boardingZone, destinationName }) {
+export function buildTransportNarrative({ option, riders = [], hubName, boardingZone, destinationName, originName }) {
   const names = (riders || []).map((r) => r?.name).filter(Boolean);
   const soloUser = names.length === 1 && riders[0]?.isUser;
   const who = soloUser ? "You" : (listNames(names) || "They");
   const where = boardingZone || "the platform";
   const ride = option?.label?.toLowerCase() || "ride";
   const destination = destinationName || "their destination";
+  // The actual place they are leaving — never a different residence, workplace or airport.
+  const from = originName ? ` from ${originName}` : "";
   return soloUser
-    ? `${who} make your way to ${where} at ${hubName || "the terminal"} and wait for the ${ride}, on your way to ${destination}.`
-    : `${who} make their way to ${where} at ${hubName || "the terminal"} and wait for the ${ride}, on their way to ${destination}.`;
+    ? `${who} set out${from} and reach ${hubName || "the terminal"}, at ${where}, on your way to ${destination} by ${ride}.`
+    : `${who} set out${from} and reach ${hubName || "the terminal"}, at ${where}, on the way to ${destination} by ${ride}.`;
 }
 
 /** What the characters know about the journey they are in the middle of. */
 export function buildTransportContextBlock(ride) {
   if (!ride?.transport) return "";
   const option = ride.transport;
-  const zone = ride.stages?.[ride.stageIndex] || option.stages?.[0] || "the terminal";
+  const zone = currentTransportStage(ride) || "the terminal";
+  const aboard = isVehicleStage(option, zone);
+  const destination = ride.destination?.name || "their destination";
+  const vehicle = String(transportVehicleStage(option) || option.label).toLowerCase();
   return `=== TAKING TRANSPORTATION (ALREADY TRUE) ===
-- Everyone in this scene is travelling by ${option.label.toLowerCase()} from ${ride.hubName || "the terminal"}, on the way to ${ride.destination?.name || "their destination"}.
-- They are currently in ${zone}. ${ride.stageIndex === 0 ? "They are waiting for or boarding their transportation." : "They are aboard and travelling."}
-- The destination chosen for this journey is ${ride.destination?.name || "their destination"}. The terminal is not the destination.
+- Everyone in this scene is travelling by ${option.label.toLowerCase()}${ride.originName ? ` from ${ride.originName}` : ""} via ${ride.hubName || "the terminal"}, on the way to ${destination}.
+- The journey has stages, and they are currently in ${zone}. ${aboard
+    ? `They are aboard the ${vehicle} itself and travelling.`
+    : `They are still inside ${ride.hubName || "the terminal"} and have NOT boarded the ${vehicle} yet. Do not describe them as seated on the ${vehicle}, and do not describe the ${vehicle} interior as the place they are standing.`}
+- The destination chosen for this journey is ${destination}. The terminal is not the destination, and the ${vehicle} is not the destination.
 - Ordinary conversation carries on normally. Nobody announces that they are on a bus, a train, a taxi or a plane.`;
 }
 
@@ -126,28 +177,66 @@ export function buildTransportContextBlock(ride) {
  * One picture of the journey, drawn in the zone the riders are actually in. The zone's own
  * reference images are the environment; the riders are the only people in frame.
  */
-export function transportStageImageRequest(ride) {
+export function transportStageImageRequest(ride, { action = null } = {}) {
   if (!ride?.transport) return null;
   const option = ride.transport;
-  const zone = ride.stages?.[ride.stageIndex] || option.stages?.[0] || null;
+  const zone = currentTransportStage(ride);
+  if (!zone) return null;
   const refs = zoneReferenceUrls(ride.hub, zone);
   const names = (ride.riders || []).map((r) => r?.name).filter(Boolean);
   const who = listNames(names) || "The travellers";
-  const boarding = (ride.stageIndex || 0) === 0;
+  // The selected transportation method says what kind of journey this is. The stage alone
+  // says where they physically are: an airport lobby is not the aircraft, and the aircraft
+  // interior appears only once they have actually boarded it.
+  const aboard = isVehicleStage(option, zone);
+  const vehicle = String(transportVehicleStage(option) || option.label).toLowerCase();
   const destination = ride.destination?.name || "their destination";
   const lighting = getEasternLightingDescriptor();
-  const prompt = boarding
-    ? `${who} waiting in ${zone} at ${ride.hubName || "the terminal"}, on the way to ${destination}, ${option.label.toLowerCase()} travel, natural candid posture, photorealistic. No other people.`
-    : `${who} travelling by ${option.label.toLowerCase()} inside ${zone}, seated naturally as passengers on the way to ${destination}, photorealistic. No other people.`;
+  const place = `${zone} of ${ride.hubName || "the terminal"}`;
+  const prompt = aboard
+    ? `${who} travelling by ${option.label.toLowerCase()} inside the ${vehicle}, seated naturally as passengers on the way to ${destination}, photorealistic. No other people.`
+    : `${who} in the ${zone} at ${ride.hubName || "the terminal"}, on the way to ${destination} by ${option.label.toLowerCase()}, standing or walking through this part of the terminal, natural candid posture, photorealistic. This is the terminal — not the inside of the ${vehicle}. No other people.`;
+
+  // An activity changes what they are doing. It never changes the journey, the vehicle or
+  // the stage: a kiss at the boarding gate happens at the boarding gate, and a kiss aboard
+  // happens inside the vehicle.
+  const actionBlock = (() => {
+    if (!action?.label) return "";
+    const actorText = listNames((action.actorIds || []).map((id) => (ride.riders || []).find((r) => r.id === id)?.name));
+    const recipientText = listNames((action.recipientIds || []).map((id) => (ride.riders || []).find((r) => r.id === id)?.name));
+    const done = action.behavior === "immediate";
+    const verb = (done ? action.pastVerb : action.verb) || String(action.label).toLowerCase();
+    const doing = [actorText || "Someone", verb, recipientText].filter(Boolean).join(" ");
+    return `\n\nACTION — THE SUBJECT OF THIS PICTURE (the reason it exists): ${doing}${done ? " — already done; depict it as it stands." : " — happening right now."}
+- The action is what the camera is looking at; ${aboard ? `the ${vehicle} interior` : zone} is only where it happens. It does not move anyone out of this place and it does not board or disembark anyone.
+- Its physical evidence must be visible in the frame: hands, objects, posture, eyelines and the space between the people must make it unmistakable.
+- ⛔ NOBODY LOOKS AT THE CAMERA. Nobody poses for a photograph or turns to face the lens.`;
+  })();
+
   return {
     strictCastOnly: true,
     actionFocusIds: (ride.riders || []).map((r) => r.id).filter(Boolean),
-    actionOverridePrompt: prompt,
+    actionOverridePrompt: `${prompt}${actionBlock}`,
     environmentRefsOverride: refs,
-    environmentNote: `ENVIRONMENT (authoritative): the whole picture is inside ${zone} of ${ride.hubName || "the terminal"}, exactly as the supplied reference images show it — the same layout, fittings and materials. ${boarding ? "This is the waiting or boarding area, not the vehicle interior." : `This is the interior of the ${option.label.toLowerCase()} itself.`} Apply ${lighting}.`,
-    postPromptLock: ` TRANSPORT CONTINUITY: this is one continuous journey by ${option.label.toLowerCase()} to ${destination}. The same people travel together, in the clothes and appearance their own references show, and nobody is added or replaced. The terminal and the vehicle are part of the journey, never the destination.`,
+    environmentNote: `ENVIRONMENT (authoritative): the whole picture is inside the ${place}, exactly as the supplied reference images show it — the same layout, fittings and materials. ${aboard
+      ? `This is the interior of the ${vehicle} itself.`
+      : `This is the ${zone} inside the terminal, not the vehicle interior: no cabin, no aircraft or train seats, no vehicle windows.`} Apply ${lighting}.`,
+    postPromptLock: ` TRANSPORT CONTINUITY: this is one continuous journey by ${option.label.toLowerCase()} to ${destination}, and they are in ${zone}. The same people travel together, in the clothes and appearance their own references show, and nobody is added or replaced. ${aboard
+      ? `They are aboard the ${vehicle}; do not move them back into the terminal and do not show a different kind of vehicle.`
+      : `They have not boarded yet; do not show the ${vehicle} interior or a different kind of vehicle.`} The terminal and the vehicle are part of the journey, never the destination.`,
     keepImageOnFailure: true,
     maxRefsPerPerson: 1,
     supersede: true,
   };
+}
+
+/**
+ * The picture for the current ride, whichever kind it is. A journey by bus, train, taxi or
+ * plane is drawn from the stage the riders are actually in; a personal car ride is drawn
+ * from the owner's own vehicle. Nothing here switches one kind of ride into another.
+ */
+export function sceneRideImageRequest(ride, shot = null) {
+  if (!ride) return null;
+  if (ride.transport) return transportStageImageRequest(ride, { action: shot?.action || null });
+  return rideImageRequest(ride, shot);
 }

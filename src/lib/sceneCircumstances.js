@@ -18,6 +18,7 @@
 import { isCharacterAtWork, isCharacterOnShift, isCharacterAtSchool, isLocationActiveNow } from '@/lib/workScheduleUtils';
 import { isJailOrPrison, isIncarceratedCharacter } from '@/lib/jailSceneRules';
 import { buildRideContextBlock } from '@/lib/sceneRide';
+import { buildTransportContextBlock } from '@/lib/sceneTransport';
 import { buildLocationAuthorityBlock } from '@/lib/locationAuthority';
 import { resolveEmployerIdentity } from '@/lib/employerIdentity';
 import { getUnitById } from '@/lib/residentialUnits';
@@ -353,9 +354,10 @@ export function buildSceneCircumstances({ location, participants = [], backgroun
   // one configured environment. It decides what the place IS before anyone is described.
   const environment = resolveSceneEnvironment(location, { spaceId, zoneName });
   const environmentBlock = buildSceneEnvironmentBlock({ location, environment });
-  // A ride is a fact about this scene like any other: the car, its owner, and where it is
-  // going come from the owner's own vehicle record and go into the same block.
-  const rideBlock = ride ? buildRideContextBlock(ride) : '';
+  // A ride is a fact about this scene like any other. A journey by bus, train, taxi or plane
+  // states its transportation method AND the stage they are actually in — an airport lobby is
+  // not the aircraft. A car ride states the owner's own vehicle and where it is going.
+  const rideBlock = ride ? (ride.transport ? buildTransportContextBlock(ride) : buildRideContextBlock(ride)) : '';
 
   const seen = new Set();
   const lines = [];

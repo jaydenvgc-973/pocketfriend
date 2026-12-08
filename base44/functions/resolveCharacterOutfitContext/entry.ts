@@ -987,36 +987,41 @@ Deno.serve(async (req) => {
         }
       }
 
-      // P1: today_category_outfit_overrides (date-scoped, ET-authoritative)
+      // P1/P2: today_category_outfit_overrides (date-scoped, ET-authoritative) + day-stable
+      // rotation by category chain, resolved TOGETHER.
+      //
+      // The category in use is the FIRST category in the chain that actually owns clothing.
+      // A manual "wear today" selection belongs to that one slot: it is honoured there and
+      // is never worn in place of another category's own outfits. So a Daily Casual
+      // selection survives a gym trip and is worn again on returning to Daily Casual, while
+      // a Work or Lounge outfit the person owns is never replaced by it.
+      //
+      // Rotation mirrors outfitRotationEngine.pickFromPool: outfits with rotation_number are
+      // sorted ascending and cycled by day-index so the user's numbered sequence is
+      // respected. Outfits without rotation_number fall back to day-index over the full
+      // pool. This ensures the daily rotation re-reads the current selection instead of
+      // locking to DB array order or a previous day's pick.
       const overrideState = character.today_category_outfit_overrides;
-      if (overrideState?.date && overrideState?.overrides) {
-        const todayStr = `${etNow.getFullYear()}-${String(etNow.getMonth()+1).padStart(2,'0')}-${String(etNow.getDate()).padStart(2,'0')}`;
-        if (overrideState.date === todayStr) {
-          for (const cat of chain) {
-            const overrideId = overrideState.overrides[cat];
-            if (overrideId) {
-              const outfit = outfits.find(o => o.outfit_id === overrideId);
-              const t = outfit ? buildOutfitText(outfit) || outfit.label?.trim() || null : null;
-              if (t) {
-                console.log(`[resolveCharacterOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${t.substring(0,80)}"`);
-                return finish({ text: t, source: 'today_category_override', category: cat });
-              }
-            }
-          }
-        } else {
-          console.log(`[resolveCharacterOutfitContext] today_category_outfit_overrides stale (stored="${overrideState.date}" today="${etNow.getFullYear()}-${String(etNow.getMonth()+1).padStart(2,'0')}-${String(etNow.getDate()).padStart(2,'0')}") — ignored`);
-        }
+      const todayStr = `${etNow.getFullYear()}-${String(etNow.getMonth()+1).padStart(2,'0')}-${String(etNow.getDate()).padStart(2,'0')}`;
+      const todayOverrides = (overrideState?.date && overrideState.date === todayStr && overrideState?.overrides)
+        ? overrideState.overrides
+        : null;
+      if (overrideState?.date && overrideState.date !== todayStr) {
+        console.log(`[resolveCharacterOutfitContext] today_category_outfit_overrides stale (stored="${overrideState.date}" today="${todayStr}") — ignored`);
       }
 
-      // P2: Day-stable closet rotation by category chain
-      // Mirrors outfitRotationEngine.pickFromPool: outfits with rotation_number are sorted
-      // ascending and cycled by day-index so the user's numbered sequence is respected.
-      // Outfits without rotation_number fall back to day-index over the full pool. This
-      // ensures the daily rotation re-reads the current selection instead of locking to
-      // DB array order or a previous day's pick.
       for (const cat of chain) {
         const pool = outfits.filter(o => o.category === cat);
         if (!pool.length) continue;
+        const overrideId = todayOverrides?.[cat];
+        if (overrideId) {
+          const overrideOutfit = outfits.find(o => o.outfit_id === overrideId);
+          const overrideText = overrideOutfit ? buildOutfitText(overrideOutfit) || overrideOutfit.label?.trim() || null : null;
+          if (overrideText) {
+            console.log(`[resolveCharacterOutfitContext] ✅ TODAY_OVERRIDE cat="${cat}" → "${overrideText.substring(0,80)}"`);
+            return finish({ text: overrideText, source: 'today_category_override', category: cat });
+          }
+        }
         const numbered = pool
           .filter(o => o.rotation_number != null && o.rotation_number !== "")
           .sort((a, b) => Number(a.rotation_number) - Number(b.rotation_number));

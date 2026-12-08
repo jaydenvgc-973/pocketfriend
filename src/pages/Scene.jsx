@@ -109,7 +109,7 @@ import { runNextSceneTransition } from "@/lib/sceneNextScene";
 import { loadBelongings, hasPet, buildWalkPetPrompt, petActivityPrompt, petMatchesSpecies, petLabel } from "@/lib/ownerBelongings";
 import { buildSelfieDescription } from "@/lib/sceneSelfie";
 import { resolvePetAction, drawPetMoment } from "@/lib/scenePetAction";
-import { rideImageRequest } from "@/lib/sceneRide";
+import { sceneRideImageRequest } from "@/lib/sceneTransport";
 import { useRideRefresh } from "@/hooks/useRideRefresh";
 import { useSceneRide } from "@/hooks/useSceneRide";
 import SceneRideBar from "@/components/scene/SceneRideBar";
@@ -1193,7 +1193,7 @@ export default function Scene() {
           targetName: target.name,
           locationName: [location?.name, typeof activeZone === "string" ? activeZone : null].filter(Boolean).join(" — ") || location?.name,
         }),
-        ...(inCarShot ? rideImageRequest(ride, inCarShot) : {}),
+        ...(inCarShot ? sceneRideImageRequest(ride, inCarShot) : {}),
       });
     }
     // Whether this action is an established event or behavior being carried out now is
@@ -2186,7 +2186,7 @@ export default function Scene() {
       // Only a moment that has its own picture is redrawn — and inside the car that picture is
       // taken from the vehicle's own view. An activity with no picture leaves the car image be.
       const inCarShot = actionImageFn ? buildRideShot(ride, action, actingPeople.map((c) => c.id).filter(Boolean)) : null;
-      if (inCarShot) { generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, ...rideImageRequest(ride, inCarShot) }); }
+      if (inCarShot) { generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, ...sceneRideImageRequest(ride, inCarShot) }); }
       else if (actionImageFn) { const whoNames = actingPeople.map((c) => c.name).filter(Boolean); if (HOUSEHOLD_ACTION_IDS.includes(action.id) && userParticipant && !userActs) whoNames.unshift(displayName); const whoDesc = whoNames.length > 0 ? whoNames.join(" and ") : "no one — the space is empty"; const imagePrompt = actionImageFn(location?.name || location?.category, whoDesc); generateSceneImage({ location, locationZones, activeZone: actionZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, actionFocusIds: actingPeople.map((c) => c.id).filter(Boolean), showerState: SHOWER_ACTION_IDS.includes(action.id), actionOverridePrompt: imagePrompt }); }
       // An activity with no picture of its own that establishes a room (a nap in the bedroom,
       // a shower in the bathroom) shows that room — one picture, and never beside an action image.

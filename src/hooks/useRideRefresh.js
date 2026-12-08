@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { rideImageRequest, rideViewForAction } from "@/lib/sceneRide";
+import { rideViewForAction } from "@/lib/sceneRide";
+import { sceneRideImageRequest } from "@/lib/sceneTransport";
 
 /**
  * useRideRefresh — the top Scenes picture's Refresh, as it behaves during a ride.
@@ -23,11 +24,14 @@ export function useRideRefresh({ ride, generateSceneImage, refreshImage, sceneBa
     const view = rideViewForAction({ actionId, actorIds: riderIds, seating: ride.seating });
     const shot = { view, visibleIds: riderIds, stopped: false, action: null };
 
+    // A journey by bus, train, taxi or plane is redrawn in the stage the riders are actually
+    // in — the lobby stays the lobby, the boarded aircraft stays the aircraft. The previous
+    // picture is never evidence of where they are.
     return generateSceneImage({
       ...sceneBase,
       strictCastOnly: true,
       supersede: true,
-      ...rideImageRequest(ride, shot),
+      ...sceneRideImageRequest(ride, shot),
     });
   }, [ride, generateSceneImage, refreshImage, sceneBase]);
 }

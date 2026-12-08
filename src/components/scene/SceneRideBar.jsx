@@ -1,6 +1,7 @@
 import React from "react";
 import { Car } from "lucide-react";
 import { carLabel } from "@/lib/ownerBelongings";
+import { isNextStageBoarding, nextTransportStage } from "@/lib/sceneTransport";
 
 /**
  * SceneRideBar — the one line that says the scene is currently a journey.
@@ -19,6 +20,9 @@ export default function SceneRideBar({ ride, onAdvance = null }) {
     const index = ride.stageIndex || 0;
     const stage = stages[index] || null;
     const canAdvance = index < stages.length - 1;
+    // Boarding means physically entering the vehicle. Advancing into an airport lobby, an
+    // information desk or a boarding gate is ordinary progression and is never boarding.
+    const boarding = isNextStageBoarding(ride);
     return (
       <div className="flex items-center gap-2 px-3 py-1.5 border-t border-border bg-primary/10 flex-shrink-0">
         <span className="text-sm leading-none">{option.emoji}</span>
@@ -29,10 +33,10 @@ export default function SceneRideBar({ ride, onAdvance = null }) {
         {canAdvance && onAdvance && (
           <button
             onClick={onAdvance}
-            title={`Continue to ${stages[index + 1]}`}
+            title={boarding ? `Board the ${option.label.toLowerCase()} — ${nextTransportStage(ride)}` : `Continue to ${stages[index + 1]}`}
             className="text-[10px] px-2 py-1 rounded-lg bg-primary text-primary-foreground font-medium flex-shrink-0"
           >
-            {index === 0 ? "Board" : "Continue"}
+            {boarding ? "Board" : "Continue"}
           </button>
         )}
       </div>
