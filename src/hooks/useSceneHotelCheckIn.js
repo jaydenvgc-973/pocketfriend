@@ -6,6 +6,7 @@ import {
   buildReleasePlan,
   expiredGuests,
   checkInLine,
+  findActiveStay,
 } from "@/lib/hotelStay";
 
 /**
@@ -147,6 +148,24 @@ export default function useSceneHotelCheckIn({
     setError(null);
   };
 
+  /**
+   * Go to room — the exact room a guest in this scene checked in to. The stay registry is
+   * the authority: whoever in this scene holds an active stay is taken to that unit.
+   */
+  const goToRoom = () => {
+    const stay = hotelWorkplace
+      ? candidates.map((p) => findActiveStay(location, hotelWorkplace, p.id)).find(Boolean)
+      : null;
+    if (stay) return stay;
+    setMessages?.((prev) => [...prev, {
+      id: `${Date.now()}_goroom_none`,
+      sender: "narrative",
+      content: "No one in this scene is checked in to a room here.",
+      timestamp: new Date().toISOString(),
+    }]);
+    return null;
+  };
+
   const confirm = async ({ unit, nights, participants }) => {
     if (!hotelWorkplace || !unit) return;
     setSaving(true);
@@ -252,5 +271,5 @@ export default function useSceneHotelCheckIn({
     refresh();
   };
 
-  return { show, openCheckIn, close, confirm, checkOut, saving, error, hotelWorkplace, candidates };
+  return { show, openCheckIn, close, confirm, checkOut, goToRoom, saving, error, hotelWorkplace, candidates };
 }

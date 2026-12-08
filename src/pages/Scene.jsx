@@ -2130,6 +2130,7 @@ export default function Scene() {
     // Check In and Check Out are real accommodation events, not narrative flavour.
     if (action?.id === 'hotel_checkin') { hotelCheckIn.openCheckIn(); return; }
     if (action?.id === 'hotel_checkout') { await hotelCheckIn.checkOut(); return; }
+    if (action?.id === 'hotel_room') { const room = hotelCheckIn.goToRoom(); if (room) handleUnitChange(room.unit_id); return; }
     // WALK A PET walks the animal registered on the walker's own profile. An actor without
     // one is told exactly that, and the activity does not happen — no invented animal, no
     // picture, and no effect for something nobody did.

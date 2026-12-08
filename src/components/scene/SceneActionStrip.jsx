@@ -32,7 +32,7 @@ const glowActivation = new Map(); // activityKey → Map(characterId → active)
 
 // Check In and Check Out are real accommodation events, not narrative beats: they open the
 // hotel's own room list in this same scene, whether the user is taking part or watching.
-const ACCOMMODATION_ACTIVITY_IDS = ["hotel_checkin", "hotel_checkout"];
+const ACCOMMODATION_ACTIVITY_IDS = ["hotel_checkin", "hotel_checkout", "hotel_room"];
 
 // The three activity folders, with their established colours. Each control is always in
 // reach: opening one only reveals that folder's own activities in the same horizontal strip.
