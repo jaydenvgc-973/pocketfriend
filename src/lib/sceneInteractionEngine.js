@@ -45,6 +45,10 @@ export function getSceneInteractions(location, activeZone, character, options = 
   const rawActions = generateLocationActions(location, activeZone, hour, {
     isCharacterAsleep: isAsleep,
     sleepStartHour,
+    // The space the scene is actually inside — an apartment, a residence, a workplace.
+    // It decides the venue: a business inside a property is that business, and a living
+    // space inside a property is a living space.
+    spaceId: options.spaceId || getActiveSceneSpaceId() || null,
   });
 
   if (!rawActions || rawActions.length === 0) return [];

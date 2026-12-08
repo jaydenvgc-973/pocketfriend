@@ -769,7 +769,9 @@ export default function Scene() {
   // The strip is built from the same people Who's Here lists, so the two can never
   // disagree about whether this place has staff.
   const staffOptions = { characterWorkers: workerCharacters.length > 0 ? workerCharacters : null, spaceId: activeUnitId || null };
-  useEffect(() => { if (location) { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, { characterWorkers: workerCharacters.length > 0 ? workerCharacters : null, spaceId: activeUnitId || null })); } }, [location?.id, activeZone]);
+  // The strip follows the space on screen: another apartment, residence or workplace is
+  // another venue, even when its room happens to carry the same name as the last one's.
+  useEffect(() => { if (location) { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, { characterWorkers: workerCharacters.length > 0 ? workerCharacters : null, spaceId: activeUnitId || null })); } }, [location?.id, activeZone, activeUnitId]);
 
   // Existing child-supervision check, unchanged in scope: a residence only. When it has
   // assigned (or reused) a caregiver, that caregiver is part of this household, so the
@@ -1441,7 +1443,7 @@ export default function Scene() {
 
   useEffect(() => { const el = bottomRef.current; if (!el) return; const container = el.parentElement; if (container) { const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight; if (distFromBottom < 150) el.scrollIntoView({ behavior: "smooth", block: "end" }); } }, [messages.length]);
 
-  useEffect(() => { if (!location) return; const interval = setInterval(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, staffOptions)); }, 180000); return () => clearInterval(interval); }, [location?.id, activeZone]);
+  useEffect(() => { if (!location) return; const interval = setInterval(() => { setActions(getSceneInteractions(location, activeZone || locationZones[0]?.zone_name, null, staffOptions)); }, 180000); return () => clearInterval(interval); }, [location?.id, activeZone, activeUnitId]);
 
   // ── IMAGE PARTICIPANT SELECTION ──
   // Selects a subset of sceneParticipants by stable ID. The user is already a participant.
@@ -2391,7 +2393,7 @@ export default function Scene() {
       <AnimatePresence>{moneyMode && <SceneMoneyModal mode={moneyMode} actors={activityActors} userBalance={settings.user_balance ?? 0} currentUser={currentUser} onClose={() => setMoneyMode(null)} onCompleted={(line) => { setMessages((prev) => [...prev, { id: `${Date.now()}_money`, sender: "narrative", content: line, timestamp: new Date().toISOString() }]); queryClient.invalidateQueries({ queryKey: ["userSettings"] }); }} />}</AnimatePresence>
       {/* Take a Ride answers every time: the owner selector, then either the ride or the
           reason it cannot happen. Cancelling changes nothing about the scene. */}
-      <SceneRideFlow open={showRidePicker} onClose={() => setShowRidePicker(false)} currentUser={currentUser} displayName={displayName} userPresent={!observeMode} participants={nextSceneParticipants} locations={locationsData} location={location} onConfirm={handleRideConfirm} />
+      <SceneRideFlow open={showRidePicker} onClose={() => setShowRidePicker(false)} currentUser={currentUser} displayName={displayName} userPresent={!observeMode} participants={nextSceneParticipants} locations={locationsData} location={location} activeUnitId={activeUnitId} onConfirm={handleRideConfirm} />
       <MissingBelongingModal open={!!missingBelonging} kind={missingBelonging?.kind} ownerName={missingBelonging?.ownerName} isUser={!!missingBelonging?.isUser} onClose={() => setMissingBelonging(null)} />
       {/* The phone's Map is the Travel page's own map, fed the same account-wide data: the
           same authoritative locations, the same resolved presence, and the same characters.

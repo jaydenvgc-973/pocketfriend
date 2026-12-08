@@ -45,7 +45,9 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
 
   // The hub is the one already configured in this account's locations — never created here.
   const selectTransport = (option) => {
-    const hub = findTransportHub(locations, option);
+    // The hub is this account's own terminal — or the airport / terminal configured inside
+    // the very property the scene is standing in.
+    const hub = findTransportHub(locations, option, { location, spaceId: activeUnitId });
     setTransport({ ...option, hub, hubName: hub?.name || option.hub });
   };
 

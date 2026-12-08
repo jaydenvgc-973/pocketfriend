@@ -22,6 +22,7 @@ import { HOUSEHOLD_ACTION_IDS } from './sceneActionConfig.js';
 import { isOnSiteResidenceZone } from './onsiteResidence.js';
 import { MERCHANDISE_FAMILIES, merchandiseFamiliesForVenue } from './venueMerchandise.js';
 import { resolveZoneVenue } from './venueZoneOptions.js';
+import { getWorkplaceById, isWorkspaceSpaceId } from './locationWorkspaces.js';
 import { zoneHasFireBarrel, zoneHasPortableToilet } from './unhousedLivingSpace.js';
 import { resolveSportsActivities } from './sceneSportsActivities.js';
 
@@ -1013,6 +1014,48 @@ export function resolveWorkplaceVenue(location, activeZone) {
 }
 
 /**
+ * Categories whose internal spaces already keep their own established meaning: a patient
+ * room is a medical space, a cell is a cell, a hotel room belongs to the hotel, a dorm room
+ * to the school, a shelter dormitory to the shelter. Everywhere else a configured
+ * residence is a living space, whatever the property around it is.
+ */
+const NON_LIVING_UNIT_CATEGORIES = new Set(['home', 'hotel', 'medical', 'jail_prison', 'school', 'shelter']);
+
+/**
+ * The residence inside this property that the scene is actually in, or null.
+ *
+ * A living space exists only when the user configured it (Places > residences). The space
+ * the visit carries is authoritative; otherwise the room decides, and a room claimed by a
+ * business — or a room name shared by several residences — never decides anything. An
+ * unhoused living space keeps its own established activities.
+ */
+export function resolveLivingSpaceUnit(location, spaceId, activeZone) {
+  if (!location) return null;
+  if (NON_LIVING_UNIT_CATEGORIES.has(String(location.category || 'generic').toLowerCase())) return null;
+  const units = (location.residential_units || []).filter((u) => u?.unit_id);
+  if (units.length === 0) return null;
+  const isLiving = (u) => u.living_space_kind !== 'unhoused_living_space';
+
+  // The space on screen is the residence itself.
+  if (spaceId && !isWorkspaceSpaceId(spaceId)) {
+    const unit = units.find((u) => u.unit_id === spaceId);
+    if (unit) return isLiving(unit) ? unit : null;
+  }
+
+  const zone = String(activeZone || '').trim().toLowerCase();
+  if (!zone) return null;
+  // A room a business occupies belongs to that business, never to a residence.
+  const claimedByBusiness = (location.workplaces || []).some((w) =>
+    (w.zone_names || []).some((z) => String(z).trim().toLowerCase() === zone));
+  if (claimedByBusiness) return null;
+  const owners = units.filter((u) => [...(u.zone_names || []), u.zone_name]
+    .filter(Boolean)
+    .some((z) => String(z).trim().toLowerCase() === zone));
+  if (owners.length !== 1) return null;
+  return isLiving(owners[0]) ? owners[0] : null;
+}
+
+/**
  * Every venue type this business carries — its primary type plus each additional type
  * assigned to it. The same business is never split into separate stores.
  */
@@ -1028,8 +1071,18 @@ export function generateLocationActions(location, activeZone = null, hour = 12, 
   if (!location) return DEFAULT_ACTIONS;
   if (options.isCharacterAsleep) return [];
 
-  // Venue identity: the business this zone belongs to, or the location itself.
-  const workplace = resolveWorkplaceVenue(location, activeZone);
+  const spaceId = options.spaceId || null;
+
+  // Venue identity: the business whose space the scene is actually in, or the location
+  // itself. The space the visit carries is authoritative — a workplace is recognized by
+  // its own identity even when its rooms are shared with another business or it has no
+  // rooms of its own yet. Only when no space is carried does the room name the business.
+  const selectedWorkplace = getWorkplaceById(location, spaceId);
+  // A residence configured inside this property is a living space wherever it sits — an
+  // apartment inside a business, a home inside a World. Its own space decides, never the
+  // property's category, and the property's commercial identity never replaces it.
+  const livingSpace = selectedWorkplace ? null : resolveLivingSpaceUnit(location, spaceId, activeZone);
+  const workplace = selectedWorkplace || (livingSpace ? null : resolveWorkplaceVenue(location, activeZone));
   // The business keeps every venue type assigned to it — never only the primary one.
   const venue = workplace
     ? {
@@ -1045,7 +1098,8 @@ export function generateLocationActions(location, activeZone = null, hour = 12, 
   // exactly one of them, that venue type is the setting — its own established library,
   // prices and staff rules. An ambiguous or unrecognized space changes nothing, and the
   // precise zone decides, so one venue's activities never spread across the property.
-  const zoneVenue = resolveZoneVenue(venue, activeZone);
+  // A resolved workplace is already the precise space: all of its types are its own.
+  const zoneVenue = workplace ? venue : resolveZoneVenue(venue, activeZone);
 
   // A confinement facility is a prison/jail whatever its category says: its activities
   // are the facility's own.
@@ -1055,13 +1109,25 @@ export function generateLocationActions(location, activeZone = null, hour = 12, 
   // zones the established home activities are the strip — exactly what any other home
   // shows — and the business's own activities stay in the business's zones. A zone the
   // user never assigned to the residence is untouched.
-  const inOnSiteResidence = !isConfinementVenue && isOnSiteResidenceZone(location, activeZone);
+  const inOnSiteResidence = !isConfinementVenue && (!!livingSpace || isOnSiteResidenceZone(location, activeZone));
   // Every assigned venue type contributes its library; the primary type's library is the
   // venue's own strip, and the shopping actions below are built from all of them.
   const libraries = isConfinementVenue
     ? [JAIL_ACTIONS]
     : inOnSiteResidence ? [HOME_ACTIONS] : resolveActionLibraries(zoneVenue);
   let actions = libraries[0];
+
+  // A workspace carrying several business types offers the activities of EVERY one of
+  // them: a thrift store never silences the airport beside it, and the airport never
+  // silences the thrift store. Identical controls appear once.
+  if (!isConfinementVenue && !inOnSiteResidence && workplace && libraries.length > 1) {
+    const seenIds = new Set();
+    actions = libraries.flat().filter((a) => {
+      if (seenIds.has(a.id)) return false;
+      seenIds.add(a.id);
+      return true;
+    });
+  }
 
   // The store determines what can be shopped for. Every venue type the business carries
   // gets its own purchase action, and Buy Something draws from all of them. A venue that

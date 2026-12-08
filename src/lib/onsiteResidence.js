@@ -18,6 +18,16 @@ export function getOnSiteResidence(location) {
   return environments.find((env) => env?.type === 'residential' && env?.id) || null;
 }
 
+/**
+ * EVERY living space configured on this property, in Places order. A property may hold
+ * more than one residence, each with its own rooms; none of them is a business zone.
+ */
+export function getOnSiteResidences(location) {
+  if (!location || location.category === 'home') return [];
+  const environments = Array.isArray(location.environments) ? location.environments : [];
+  return environments.filter((env) => env?.type === 'residential' && env?.id);
+}
+
 /** Whether this property contains an On-Site Residence at all. */
 export function hasOnSiteResidence(location) {
   return getOnSiteResidence(location) !== null;
@@ -33,10 +43,12 @@ export function getOnSiteResidenceName(location) {
  * A zone the user never assigned to the residence is a business zone, exactly as before.
  */
 export function isOnSiteResidenceZone(location, zoneName) {
-  const residence = getOnSiteResidence(location);
-  if (!residence || !zoneName) return false;
-  const zone = String(zoneName).trim().toLowerCase();
-  return (residence.zone_names || []).some((z) => String(z).trim().toLowerCase() === zone);
+  const zone = String(zoneName || '').trim().toLowerCase();
+  if (!zone) return false;
+  // Every configured living space counts — a second residence's rooms are living spaces
+  // exactly as the first one's are.
+  return getOnSiteResidences(location).some((residence) =>
+    (residence.zone_names || []).some((z) => String(z).trim().toLowerCase() === zone));
 }
 
 /** The residence's zones as the location already stores them, in Places order. */

@@ -28,12 +28,47 @@ export function transportOption(id) {
   return TRANSPORT_OPTIONS.find((o) => o.id === id) || null;
 }
 
+/**
+ * The venue types that make a workspace the place this journey boards from. These are the
+ * existing transportation venue types a business can already be configured as.
+ */
+const TRANSPORT_VENUE_TYPES = {
+  plane: ["airport", "airfield"],
+  bus: ["bus_terminal", "transit_center"],
+  train: ["train_station", "subway_metro_station", "light_rail_station", "transit_center"],
+  taxi: ["taxi_stand", "ride_share_pickup"],
+};
+
+const normalizeVenueType = (t) => String(t || "").toLowerCase().replace(/[\s\-&]+/g, "_");
+
+/** The workspace inside the scene's own property that carries this journey's venue type. */
+function internalTransportWorkspace(location, option, spaceId) {
+  if (!location) return null;
+  const wanted = TRANSPORT_VENUE_TYPES[option?.id] || [];
+  if (wanted.length === 0) return null;
+  const workplaces = Array.isArray(location.workplaces) ? location.workplaces : [];
+  if (workplaces.length === 0) return null;
+  const carries = (w) => [
+    w?.business_type,
+    ...(Array.isArray(w?.business_types) ? w.business_types.map((t) => t?.type) : []),
+  ].filter(Boolean).map(normalizeVenueType).some((t) => wanted.includes(t));
+  // The space on screen decides when it is a workspace of this property.
+  const selected = typeof spaceId === "string" && spaceId.startsWith("workspace:")
+    ? workplaces.find((w) => `workspace:${w.workplace_id}` === spaceId)
+    : null;
+  if (selected) return carries(selected) ? selected : null;
+  return workplaces.find(carries) || null;
+}
+
 /** The existing hub location for an option — matched by name, never created. */
-export function findTransportHub(locations = [], option) {
+export function findTransportHub(locations = [], option, context = {}) {
   if (!option) return null;
   const wanted = String(option.hub || "").toLowerCase();
   const byName = (locations || []).find((l) => String(l?.name || "").toLowerCase().includes(wanted));
   if (byName) return byName;
+  // An airport, terminal or stand configured INSIDE the property the scene is standing in
+  // is this journey's hub — the workspace itself, with the rooms Places already gave it.
+  if (internalTransportWorkspace(context.location, option, context.spaceId)) return context.location;
   // A hub renamed by the user is still the transportation hub it was configured as.
   return (locations || []).find((l) => {
     const cat = String(l?.category || "").toLowerCase();
