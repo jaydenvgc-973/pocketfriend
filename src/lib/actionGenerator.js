@@ -1035,22 +1035,34 @@ export function resolveLivingSpaceUnit(location, spaceId, activeZone) {
   const units = (location.residential_units || []).filter((u) => u?.unit_id);
   if (units.length === 0) return null;
   const isLiving = (u) => u.living_space_kind !== 'unhoused_living_space';
+  const zonesOf = (u) => [...(u.zone_names || []), u.zone_name]
+    .filter(Boolean)
+    .map((z) => String(z).trim().toLowerCase());
+  // A room a business occupies is that business's space — a hotel's room stays the
+  // hotel's room, an office stays the office. A residence is a space no business claims.
+  const claimedByBusiness = (zones) => zones.length > 0 && (location.workplaces || []).some((w) =>
+    (w.zone_names || []).some((z) => zones.includes(String(z).trim().toLowerCase())));
 
   // The space on screen is the residence itself.
   if (spaceId && !isWorkspaceSpaceId(spaceId)) {
     const unit = units.find((u) => u.unit_id === spaceId);
-    if (unit) return isLiving(unit) ? unit : null;
+    if (!unit) return null;
+    if (!isLiving(unit)) return null;
+    const ownZones = zonesOf(unit);
+    if (claimedByBusiness(ownZones)) return null;
+    // A residence whose rooms Places never named is still a residence, unless the room
+    // on screen belongs to a business.
+    if (ownZones.length === 0) {
+      const zone = String(activeZone || '').trim().toLowerCase();
+      if (claimedByBusiness(zone ? [zone] : [])) return null;
+    }
+    return unit;
   }
 
   const zone = String(activeZone || '').trim().toLowerCase();
   if (!zone) return null;
-  // A room a business occupies belongs to that business, never to a residence.
-  const claimedByBusiness = (location.workplaces || []).some((w) =>
-    (w.zone_names || []).some((z) => String(z).trim().toLowerCase() === zone));
-  if (claimedByBusiness) return null;
-  const owners = units.filter((u) => [...(u.zone_names || []), u.zone_name]
-    .filter(Boolean)
-    .some((z) => String(z).trim().toLowerCase() === zone));
+  if (claimedByBusiness([zone])) return null;
+  const owners = units.filter((u) => zonesOf(u).includes(zone));
   if (owners.length !== 1) return null;
   return isLiving(owners[0]) ? owners[0] : null;
 }

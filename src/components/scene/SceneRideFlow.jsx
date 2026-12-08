@@ -19,7 +19,7 @@ import { findTransportHub } from "@/lib/sceneTransport";
  * Bus, Train, Taxi or Airplane opens that same destination modal, and the existing
  * transportation hub's own zones supply the environment. No extra modal is introduced.
  */
-export default function SceneRideFlow({ open, onClose, currentUser, displayName, userPresent, participants = [], locations = [], location = null, onConfirm }) {
+export default function SceneRideFlow({ open, onClose, currentUser, displayName, userPresent, participants = [], locations = [], location = null, activeUnitId = null, onConfirm }) {
   const [belongings, setBelongings] = useState([]);
   const [missing, setMissing] = useState(null);
   const [ride, setRide] = useState(null);
