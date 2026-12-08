@@ -83,15 +83,14 @@ export default function useSceneHotelCheckIn({
       if (p.isUser || p.id === currentUser?.id) return;
       push(p.id, p.name || p.display_name, false);
     });
-    // Present here, by their own authoritative record. Nobody lives at a destination: a
-    // home record pointing at one is not presence, so that person is never offered here.
+    // Present here, by their own authoritative record. Where someone genuinely lives is
+    // never second-guessed: a resident of this place is here, exactly like a visitor.
     (characters || []).forEach((c) => {
       if (!c?.id) return;
       if (c.life_status === "deceased") return;
       if (["deleted", "soft_deleted", "merged", "moved_away"].includes(c.status)) return;
       if (c.character_type === "npc_world_service") return;
       if (c.resolved_current_location_id !== location?.id) return;
-      if (location?.location_type === "destination" && c.resolved_presence_status === "home") return;
       push(c.id, c.name || c.display_name, false);
     });
     // The user is a guest only while their own presence is here.

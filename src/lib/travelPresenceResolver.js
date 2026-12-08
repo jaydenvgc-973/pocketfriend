@@ -307,11 +307,8 @@ export function getPresenceAtLocation(location, presenceEntities = []) {
       : entity.resolved_current_location_id;
     if (authoritative !== location.id) return false;
     if (entity.authoritative_location_id === undefined && !entity.is_currently_present) return false;
-    // A destination is a place people travel to, never a place they live. A home record
-    // that points at a destination is a housing assignment pointing at a place, not
-    // presence in it: that person is not here and is never offered here. Whoever actually
-    // arrived is 'visiting' and keeps their place.
-    if (location.location_type === 'destination' && entity.resolved_presence_status === 'home') return false;
+    // Where a person genuinely lives is never second-guessed: a resident of this place is
+    // here, exactly like a visitor who arrived. Presence is decided by the record alone.
     return true;
   });
   
