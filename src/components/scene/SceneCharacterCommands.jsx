@@ -102,6 +102,22 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
     [people, currentUser?.id]
   );
 
+  // The account holder's own home assignment — the homes they hold a key to. A user has
+  // home assignments like anyone else, so Go Home offers them beside the characters.
+  const [userHome, setUserHome] = useState(undefined);
+  useEffect(() => {
+    if (command !== "home" || !currentUser?.email) { setUserHome(undefined); return; }
+    let live = true;
+    base44.entities.UserSettings.filter({ owner_email: currentUser.email })
+      .then((rows) => {
+        if (!live) return;
+        const keys = rows?.[0]?.home_key_holders || [];
+        setUserHome(keys.find((k) => k.location_id) || null);
+      })
+      .catch(() => { if (live) setUserHome(null); });
+    return () => { live = false; };
+  }, [command, currentUser?.email]);
+
   // The authoritative records for the people being asked about. A scene entry may carry
   // only identity; employment, presence and the workplace link live on the full record.
   const idsKey = characters.map((p) => p.id).join(",");
@@ -201,6 +217,18 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
     return { status, actions };
   }, [command, fullRecords, records, locations]);
 
+  // The user's own home assignment, shown on their row so they know where home is — or
+  // that none is assigned, which is the one case where they cannot be sent home.
+  const homeState = useMemo(() => {
+    if (command !== "home" || !currentUser?.id || userHome === undefined) return {};
+    const name = userHome ? (locationMap?.[userHome.location_id]?.name || userHome.location_name || "Home") : null;
+    return {
+      [currentUser.id]: userHome
+        ? { label: `Home: ${name}` }
+        : { label: "No home assigned", tone: "muted" },
+    };
+  }, [command, currentUser?.id, userHome, locationMap]);
+
   const config = useMemo(() => {
     if (!command) return null;
     if (command === "sleep") {
@@ -212,7 +240,7 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
       return { label: "Wake Up", emoji: "☀️", heading: "Wake Up — who?", hint: "Who is waking up now.", targets: people.filter((p) => isSleepingCharacter(p)), unavailable: null, confirmLabel: "Wake Up" };
     }
     if (command === "home") {
-      return { label: "Go Home", emoji: "🏠", heading: "Go Home — who?", hint: "Who is going home now.", targets: characters, unavailable: null, confirmLabel: "Go Home" };
+      return { label: "Go Home", emoji: "🏠", heading: "Go Home — who?", hint: "Who is going home now.", targets: people, unavailable: null, confirmLabel: "Go Home" };
     }
     if (command === "endwork") {
       // Finishing a workday only takes someone off the clock. It never sends them home and
@@ -253,6 +281,21 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
             if (!userAsleep) { lines.push("You are already awake."); continue; }
             setUserAsleep?.(false);
             lines.push("You wake up.");
+          } else if (type === "home") {
+            // The user goes to their own home assignment, written to their own presence
+            // record — the same two fields every screen already reads.
+            if (!userHome?.location_id) { lines.push("You don't have a home assigned."); continue; }
+            const homeName = locationMap?.[userHome.location_id]?.name || userHome.location_name || "home";
+            const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser?.email });
+            if (!rows?.[0]) { lines.push("Your home could not be reached right now."); continue; }
+            await base44.entities.UserSettings.update(rows[0].id, {
+              user_current_location_id: userHome.location_id,
+              user_current_location_name: homeName,
+              user_presence_status: "present",
+              user_presence_updated_at: new Date().toISOString(),
+            });
+            queryClient?.invalidateQueries({ queryKey: ["userSettings", currentUser?.email] });
+            lines.push(`You head home to ${homeName}.`);
           }
           continue;
         }
@@ -345,7 +388,7 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
       hint={config.hint}
       multiple
       unavailable={config.unavailable}
-      status={workState.status}
+      status={{ ...workState.status, ...homeState }}
       rowActions={workState.actions}
       confirmLabel={config.confirmLabel}
       onConfirm={run}
