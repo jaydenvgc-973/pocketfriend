@@ -976,7 +976,7 @@ export default function Scene() {
     }];
   }, [observeMode, currentUser?.id, currentUser?.avatar_url, displayName, userPresentActors.map((c) => c.id).join(',')]);
   // The existing Check In / Check Out activities, connected to this hotel's real rooms.
-  const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, guests: sceneParticipants, userPresentHere: !observeMode && !!currentUser?.id && getPresenceAtLocation(location, unifiedPresenceEntities).some((e) => isUserPresenceEntity(e, currentUser.id)), activeZone, setMessages });
+  const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, guests: sceneParticipants, selectedCast: observeMode ? observeCast : selectedPeopleHere, userPresentHere: !observeMode && !!currentUser?.id && getPresenceAtLocation(location, unifiedPresenceEntities).some((e) => isUserPresenceEntity(e, currentUser.id)), activeZone, setMessages });
 
   // ── THE PLACE IS POPULATED ──
   // A public venue keeps its ordinary people — its staff and its patrons — whether the

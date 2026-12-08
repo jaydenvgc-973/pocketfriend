@@ -33,6 +33,10 @@ export default function useSceneHotelCheckIn({
   // Everyone taking part in this scene, exactly as the scene itself resolves them —
   // including whoever traveled here, whose own record may not have caught up yet.
   guests = [],
+  // The people SELECTED on this page — the observe cast while watching, the chosen
+  // characters while taking part. They are in this scene because the user put them in it,
+  // whether or not their own record has caught up with the travel yet.
+  selectedCast = [],
   // The account holder's own presence at this place, as the scene resolves it.
   userPresentHere = false,
   activeZone = null,
@@ -60,6 +64,12 @@ export default function useSceneHotelCheckIn({
       seen.add(id);
       list.push({ id, name: name || "Guest", isUser: !!isUser });
     };
+    // The cast chosen on this page comes first: whoever the user selected is in this scene.
+    (selectedCast || []).forEach((p) => {
+      if (!p?.id) return;
+      if (p.isUser || p.id === currentUser?.id) return;
+      push(p.id, p.name || p.display_name, false);
+    });
     // Everyone in this scene: the characters present here and the ones selected into it.
     (guests || []).forEach((p) => {
       if (!p?.id) return;
@@ -85,6 +95,7 @@ export default function useSceneHotelCheckIn({
     if (userPresentHere && currentUser?.id) push(currentUser.id, currentUser.full_name || "You", true);
     return list;
   }, [
+    (selectedCast || []).map((p) => p.id).join(","),
     (guests || []).map((p) => p.id).join(","),
     (activityActors || []).map((p) => p.id).join(","),
     (characters || []).map((c) => `${c.id}:${c.resolved_current_location_id || ""}`).join(","),
@@ -167,7 +178,9 @@ export default function useSceneHotelCheckIn({
       // Each character keeps their own existing Vacation Mode record — activated, with the
       // destination and the exact room, and the established one-day-later duration.
       for (const id of plan.characterIds) {
-        const char = (characters || []).find((c) => c.id === id) || (activityActors || []).find((p) => p.id === id);
+        const char = (characters || []).find((c) => c.id === id)
+          || (selectedCast || []).find((p) => p.id === id)
+          || (activityActors || []).find((p) => p.id === id);
         const existingIds = Array.isArray(char?.vacation_location_ids) ? char.vacation_location_ids : [];
         await base44.entities.Character.update(id, {
           vacation_mode: true,
