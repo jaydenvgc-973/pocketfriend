@@ -12,6 +12,10 @@ import {
  * useSceneHotelCheckIn — the existing Check In and Check Out activities, connected to the
  * hotel's real accommodations.
  *
+ * WHO MAY CHECK IN: everyone actually taking part in this scene — the characters present at
+ * this place and the ones selected into it — plus the user whenever their own presence is
+ * here. Presence decides who is selectable, never an avatar and never a profile.
+ *
  * Checking in establishes an actual stay in the exact room chosen, configures each
  * character's existing Vacation Mode (destination, that room as the Vacation Home, and the
  * established one-day-later vacation duration), and records the user's own stay without
@@ -32,19 +36,53 @@ export default function useSceneHotelCheckIn({
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // The user's own presence at this place, read from the record that owns it.
+  const [userPresentHere, setUserPresentHere] = useState(false);
 
   const hotelWorkplace = useMemo(
     () => hotelWorkplaceFor(location, activeZone),
     [location?.id, (location?.workplaces || []).map((w) => w.workplace_id).join(","), activeZone]
   );
 
-  // Who may check in: the people actually here, the user included.
-  const candidates = useMemo(
-    () => (activityActors || [])
-      .filter((p) => p?.id && (p.isUser || !p.isNpc))
-      .map((p) => ({ id: p.id, name: p.name || p.display_name || "Guest", isUser: !!p.isUser })),
-    [activityActors.map((p) => p.id).join(",")]
-  );
+  /**
+   * Everyone who may check in. A character standing in this hotel is selectable whether or
+   * not they were picked in Who's Here; the people selected into the scene are selectable;
+   * and the user is selectable only while their own presence is at this place.
+   */
+  const candidates = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const push = (id, name, isUser) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      list.push({ id, name: name || "Guest", isUser: !!isUser });
+    };
+    // Selected into this scene.
+    (activityActors || []).forEach((p) => {
+      if (!p?.id) return;
+      if (p.isUser || p.id === currentUser?.id) return;
+      push(p.id, p.name || p.display_name, false);
+    });
+    // Present here, by their own authoritative record.
+    (characters || []).forEach((c) => {
+      if (!c?.id) return;
+      if (c.life_status === "deceased") return;
+      if (["deleted", "soft_deleted", "merged", "moved_away"].includes(c.status)) return;
+      if (c.character_type === "npc_world_service") return;
+      if (c.resolved_current_location_id !== location?.id) return;
+      push(c.id, c.name || c.display_name, false);
+    });
+    // The user is a guest only while their own presence is here.
+    if (userPresentHere && currentUser?.id) push(currentUser.id, currentUser.full_name || "You", true);
+    return list;
+  }, [
+    (activityActors || []).map((p) => p.id).join(","),
+    (characters || []).map((c) => `${c.id}:${c.resolved_current_location_id || ""}`).join(","),
+    location?.id,
+    userPresentHere,
+    currentUser?.id,
+    currentUser?.full_name,
+  ]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["locations"] });
@@ -60,6 +98,18 @@ export default function useSceneHotelCheckIn({
     await base44.entities.LocationReference.update(location.id, plan.locationPatch);
   };
 
+  /** Is the account holder's own presence at this place right now? */
+  const readUserPresence = async () => {
+    if (!currentUser?.email || !location?.id) return false;
+    try {
+      const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
+      const s = rows[0];
+      return s?.user_presence_status === "present" && s?.user_current_location_id === location.id;
+    } catch {
+      return false;
+    }
+  };
+
   const openCheckIn = async () => {
     setError(null);
     // A place with no hotel has no guest rooms to offer. It is answered plainly instead of
@@ -73,6 +123,7 @@ export default function useSceneHotelCheckIn({
       }]);
       return;
     }
+    setUserPresentHere(await readUserPresence());
     setShow(true);
     try {
       await releaseExpired();
@@ -119,7 +170,7 @@ export default function useSceneHotelCheckIn({
       // Each character keeps their own existing Vacation Mode record — activated, with the
       // destination and the exact room, and the established one-day-later duration.
       for (const id of plan.characterIds) {
-        const char = characters.find((c) => c.id === id) || activityActors.find((p) => p.id === id);
+        const char = (characters || []).find((c) => c.id === id) || (activityActors || []).find((p) => p.id === id);
         const existingIds = Array.isArray(char?.vacation_location_ids) ? char.vacation_location_ids : [];
         await base44.entities.Character.update(id, {
           vacation_mode: true,
@@ -141,6 +192,7 @@ export default function useSceneHotelCheckIn({
         const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
         if (rows[0]) await base44.entities.UserSettings.update(rows[0].id, patch);
         else await base44.entities.UserSettings.create({ owner_email: currentUser.email, owner_user_id: currentUser.id, ...patch });
+        setUserPresentHere(true);
       }
 
       const names = participants.map((p) => (p.isUser ? "You" : p.name)).filter(Boolean);
@@ -163,8 +215,7 @@ export default function useSceneHotelCheckIn({
   /** Check Out — only the people actually checking out lose their own accommodation. */
   const checkOut = async () => {
     if (!location) return;
-    const people = (activityActors || []).filter((p) => p?.id);
-    const ids = people.map((p) => p.id);
+    const ids = candidates.map((p) => p.id);
     if (ids.length === 0) return;
     const plan = buildReleasePlan({ location, guestIds: ids });
     if (plan.released.length === 0) {
