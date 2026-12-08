@@ -62,6 +62,17 @@ export default function useSceneHotelCheckIn({
 
   const openCheckIn = async () => {
     setError(null);
+    // A place with no hotel has no guest rooms to offer. It is answered plainly instead of
+    // opening nothing at all.
+    if (!hotelWorkplace) {
+      setMessages?.((prev) => [...prev, {
+        id: `${Date.now()}_checkin_nohotel`,
+        sender: "narrative",
+        content: `${location?.name || "This place"} has no hotel with guest rooms.`,
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
     setShow(true);
     try {
       await releaseExpired();
