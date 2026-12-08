@@ -1,4 +1,5 @@
 import ApartmentSwitcher from "@/components/scene/ApartmentSwitcher";
+import { communalSpaces } from "@/lib/communalSpaces";
 
 /**
  * ScenePresenceStrip — who is in this scene, and the space switcher when the property has
@@ -25,11 +26,15 @@ export default function ScenePresenceStrip({
   const present = (observeMode ? observeCast : [...traveledWithChars, ...selectedNpcs, ...extraNpcs])
     .filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
 
+  // A Communal / Public Space inside this property is a selectable space of its own,
+  // alongside its apartments and businesses.
+  const locationCommunalSpaces = communalSpaces(location);
+
   return (
     <div className="flex items-center gap-2 px-2 sm:px-4 py-1.5 sm:py-2 border-b border-border bg-card/50 flex-shrink-0 overflow-x-auto scrollbar-hide">
-      {(locationUnits.length > 0 || locationWorkplaces.length > 0) && (
+      {(locationUnits.length > 0 || locationWorkplaces.length > 0 || locationCommunalSpaces.length > 0) && (
         <>
-          <ApartmentSwitcher units={locationUnits} workspaces={locationWorkplaces} activeUnitId={activeUnitId} onSelect={onSelectUnit} location={location} allowNone />
+          <ApartmentSwitcher units={locationUnits} workspaces={locationWorkplaces} communalSpaces={locationCommunalSpaces} activeUnitId={activeUnitId} onSelect={onSelectUnit} location={location} allowNone />
           <div className="w-px h-6 bg-border flex-shrink-0" />
         </>
       )}

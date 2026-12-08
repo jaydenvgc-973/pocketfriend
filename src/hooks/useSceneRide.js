@@ -97,7 +97,16 @@ export function useSceneRide({
   // Every ride picture — the first one and every one after it — comes from the same
   // references, the same seating and the same authoritative hour: the owner's vehicle for a
   // car ride, the stage the riders are actually standing in for a bus, train, taxi or plane.
-  const drawRide = (currentRide, shot) => drawImage(sceneRideImageRequest(currentRide, shot));
+  // A journey carried in from another scene knows its terminal by name only. The scene it
+  // opens in IS that terminal, so its own record supplies the rooms and reference pictures
+  // the stage is drawn in — never an invented building.
+  const withHub = (currentRide) => {
+    if (!currentRide?.transport || currentRide.hub || !location?.id) return currentRide;
+    const same = String(currentRide.hubName || "").toLowerCase() === String(location.name || "").toLowerCase();
+    return same ? { ...currentRide, hub: location } : currentRide;
+  };
+
+  const drawRide = (currentRide, shot) => drawImage(sceneRideImageRequest(withHub(currentRide), shot));
 
   const handleRideConfirm = (payload) => {
     const owner = payload?.ride || null;
@@ -250,7 +259,7 @@ export function useSceneRide({
     if ((ride.stageIndex || 0) >= lastStage) return;
     const nextRide = { ...ride, stageIndex: (ride.stageIndex || 0) + 1 };
     setRide(nextRide);
-    const shot = transportStageImageRequest(nextRide);
+    const shot = transportStageImageRequest(withHub(nextRide));
     if (shot) drawImage(shot);
   };
 

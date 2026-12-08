@@ -29,6 +29,7 @@ const MENU_CHROME = 44; // header + padding
 export default function ApartmentSwitcher({
   units = [],
   workspaces = [],
+  communalSpaces = [],
   activeUnitId = null,
   onSelect = () => {},
   location = null,
@@ -86,16 +87,17 @@ export default function ApartmentSwitcher({
     const available = up ? spaceAbove : spaceBelow;
     // Four apartments stay visible; the optional "whole building" row sits on top of them,
     // and each workspace adds its own row plus the section labels.
-    const rows = VISIBLE_ROWS + (allowNone ? 1 : 0) + (workspaces.length > 0 ? workspaces.length + 2 : 0);
+    const rows = VISIBLE_ROWS + (allowNone ? 1 : 0) + (workspaces.length > 0 ? workspaces.length + 2 : 0)
+      + (communalSpaces.length > 0 ? communalSpaces.length + 2 : 0);
     const listMax = Math.max(ROW_HEIGHT, Math.min(rows * ROW_HEIGHT, available - MENU_CHROME));
     const width = Math.min(window.innerWidth - 16, Math.max(MENU_WIDTH, r.width));
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     setPos(up
       ? { left, width, bottom: window.innerHeight - r.top + 6, listMax }
       : { left, width, top: r.bottom + 6, listMax });
-  }, [open, direction, allowNone, workspaces.length]);
+  }, [open, direction, allowNone, workspaces.length, communalSpaces.length]);
 
-  if (units.length === 0 && workspaces.length === 0) return null;
+  if (units.length === 0 && workspaces.length === 0 && communalSpaces.length === 0) return null;
 
   const kind = getUnitKind(location);
   const noneText = noneLabel || kind.none;
@@ -107,11 +109,12 @@ export default function ApartmentSwitcher({
     : location?.category === "generic"
       ? getUnitGroups(location, units)
       : [{ key: "all", label: kind.plural, units }];
-  const showGroupLabels = unitGroups.length > 1 || workspaces.length > 0;
+  const showGroupLabels = unitGroups.length > 1 || workspaces.length > 0 || communalSpaces.length > 0;
   const activeWorkspace = workspaces.find((w) => w.unit_id === activeUnitId) || null;
+  const activeCommunal = communalSpaces.find((s) => s.spaceId === activeUnitId) || null;
   const active = units.find((u) => u.unit_id === activeUnitId) || null;
   // A workplace is shown by its own name, exactly as Places stores it.
-  const buttonLabel = activeWorkspace ? activeWorkspace.name : active ? getUnitLabel(active.unit_name, location) : noneText;
+  const buttonLabel = activeWorkspace ? activeWorkspace.name : activeCommunal ? activeCommunal.name : active ? getUnitLabel(active.unit_name, location) : noneText;
 
   const choose = (unitId) => {
     setOpen(false);
@@ -131,7 +134,7 @@ export default function ApartmentSwitcher({
         aria-expanded={open}
         aria-haspopup="listbox"
         className={`max-w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-          (active || activeWorkspace)
+          (active || activeWorkspace || activeCommunal)
             ? "bg-primary/10 border-primary/40 text-primary"
             : "bg-secondary border-border text-muted-foreground hover:text-foreground"
         }`}
@@ -155,9 +158,9 @@ export default function ApartmentSwitcher({
           </div>
           <div className="overflow-y-auto py-1" style={{ maxHeight: pos.listMax }}>
             {allowNone && (
-              <button onClick={() => choose(null)} className={optionClass(!active && !activeWorkspace)}>
+              <button onClick={() => choose(null)} className={optionClass(!active && !activeWorkspace && !activeCommunal)}>
                 <span className="flex-1 truncate">{noneText}</span>
-                {!active && !activeWorkspace && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
+                {!active && !activeWorkspace && !activeCommunal && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
               </button>
             )}
             {unitGroups.map((group) => (
@@ -188,6 +191,22 @@ export default function ApartmentSwitcher({
                   return (
                     <button key={workspace.unit_id} onClick={() => choose(workspace.unit_id)} className={optionClass(isActive)}>
                       <span className="flex-1 truncate">{workspace.name}</span>
+                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+            {communalSpaces.length > 0 && (
+              <>
+                <p className="px-3 pt-2 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider border-t border-border mt-1">
+                  Public spaces
+                </p>
+                {communalSpaces.map((space) => {
+                  const isActive = space.spaceId === activeUnitId;
+                  return (
+                    <button key={space.spaceId} onClick={() => choose(space.spaceId)} className={optionClass(isActive)}>
+                      <span className="flex-1 truncate">{space.name}</span>
                       {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
                     </button>
                   );

@@ -1,6 +1,7 @@
 import { isCharacterHome } from "@/lib/travelAvailability";
 import { isExplicitCampusResident } from "@/lib/campusResidencyResolver";
 import { getGenericUnitKind } from "@/lib/genericParentLocation";
+import { getCommunalSpaceBySpaceId, getCommunalSpaceZoneName } from "@/lib/communalSpaces";
 
 /**
  * UNIT ASSIGNMENTS (apartments, patient rooms, prison cells)
@@ -206,6 +207,9 @@ export function getActiveUnitOccupantIds(location, unit, characters = []) {
 export function getUnitZoneName(location, unitId = null) {
   const zones = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
   if (zones.length === 0) return null;
+  // A Communal / Public Space is shown through its own room, never the property's.
+  const communal = getCommunalSpaceBySpaceId(location, unitId);
+  if (communal) return getCommunalSpaceZoneName(location, communal) || null;
   if (location.category === 'medical') return zones.find((z) => /patient room/i.test(z)) || null;
   if (location.category === 'jail_prison') {
     return zones.find((z) => /^cell$/i.test(z)) || zones.find((z) => /\bcell\b/i.test(z)) || null;

@@ -69,7 +69,8 @@ export async function runNextSceneTransition(payload, deps) {
     if (journey.originName) params.set("from", journey.originName);
   }
   if (observeMode || mode === "watch" || (payload?.follow && mode === "send")) params.set("observe", "1");
-  if (leftFrom) params.set("from", leftFrom);
+  // A journey keeps the place it set out from; an ordinary scene records where it just left.
+  if (leftFrom && !journey?.transport?.id) params.set("from", leftFrom);
   // Marks this as a scene of its own even when it happens to share the same place and
   // cast — a confirmed transition always starts the destination scene.
   params.set("started", String(Date.now()));

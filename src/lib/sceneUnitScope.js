@@ -14,6 +14,7 @@
  * assignments. Nothing is created, moved, reassigned, renamed, or removed.
  */
 import { getUnitById, getUnitLabel } from '@/lib/residentialUnits';
+import { getCommunalSpaceBySpaceId } from '@/lib/communalSpaces';
 
 const NOUNS = {
   home: { unit: 'apartment', units: 'apartments', facility: 'building' },
@@ -29,6 +30,10 @@ const NOUNS = {
  */
 export function getSceneUnitScope(location, unitId) {
   if (!location || !unitId) return null;
+  // A Communal / Public Space is its own place inside the property, exactly like a
+  // residence or a business: the scene inside it is that space, not the whole property.
+  const communal = getCommunalSpaceBySpaceId(location, unitId);
+  if (communal) return getCommunalSceneScope(location, communal);
   const unit = getUnitById(location, unitId);
   if (!unit) return null;
   const nouns = NOUNS[location.category] || NOUNS.home;
@@ -39,6 +44,24 @@ export function getSceneUnitScope(location, unitId) {
     unitNounPlural: nouns.units,
     facilityName: location.name || 'the building',
     facilityNoun: nouns.facility,
+  };
+}
+
+/**
+ * The space this scene is inside when it is ONE COMMUNAL / PUBLIC SPACE of a property —
+ * a park, a plaza, a courtyard, a beach. Same mechanism, its own wording: living in the
+ * property does not put anyone in the park, and the park is not the whole property.
+ */
+export function getCommunalSceneScope(location, space) {
+  if (!location || !space?.space_id) return null;
+  return {
+    unitId: space.spaceId,
+    unitLabel: space.name,
+    unitNoun: 'communal space',
+    unitNounPlural: 'communal spaces',
+    facilityName: location.name || 'the property',
+    facilityNoun: 'property',
+    isCommunal: true,
   };
 }
 
@@ -75,7 +98,9 @@ export function scopeCanonicalContext(text, scope) {
   if (!text || !scope) return text;
   const elsewherePhrase = scope.isWorkspace
     ? `so anyone in another part of the ${scope.facilityNoun} — another workplace or an apartment — is elsewhere right now`
-    : `so anyone in another ${scope.unitNoun} is elsewhere right now`;
+    : scope.isCommunal
+      ? `so anyone elsewhere in the ${scope.facilityNoun} — in a residence, a business or another public area — is elsewhere right now`
+      : `so anyone in another ${scope.unitNoun} is elsewhere right now`;
   return String(text)
     .replace(/\nOTHER VERIFIED CHARACTERS PRESENT HERE:[\s\S]*?You must recognize these characters as physically present with you\.\n/g, '\n')
     .replace(/\nOTHERS PRESENT: [^\n]*\n/g, '\n')
@@ -130,6 +155,16 @@ This moment happens inside ${unitLabel}, a workplace inside ${facilityName}${sco
 - Someone employed at ${unitLabel} who is not working now is not here. No one is described as on shift unless they actually are.
 - A visit that really happened stays true. If someone did come into ${unitLabel} — earlier in this scene, in a recorded memory, or in a story these people already told — they really did visit, remember it, and speak about it normally.
 - This is a working place, not a residence: no one lives here, and no one treats ${unitLabel} as home.
+===`;
+  }
+  if (scope.isCommunal) {
+    return `\n=== THE SPACE THIS SCENE IS IN (ONE COMMUNAL SPACE, NOT THE WHOLE ${String(facilityNoun).toUpperCase()}) ===
+This moment happens in ${unitLabel}, a communal / public space inside ${facilityName}.
+- It is a place of its own, open to whoever actually comes to it. Who is here is decided by this scene, not by who lives, works or stays elsewhere in the ${facilityNoun}.
+- Living in ${facilityName}, working in one of its businesses, or staying in one of its rooms does not put anyone in ${unitLabel}. Anyone here actually came here.
+- Its other spaces — residences, businesses and other public areas of the ${facilityNoun} — are elsewhere right now and are never present or watching.
+- Anyone actually here (the people listed as present, plus anyone who genuinely is in this space) really is here, and that stands.
+- A visit that really happened stays true. If someone did come to ${unitLabel} — earlier in this scene, in a recorded memory, or in a story these people already told — they really did come, remember it, and speak about it normally.
 ===`;
   }
   return `\n=== THE SPACE THIS SCENE IS IN (NOT THE WHOLE ${String(facilityNoun).toUpperCase()}) ===
