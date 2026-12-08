@@ -50,6 +50,7 @@ export const ACTION_IMAGE_PROMPTS = {
   // never a swimming pool, and nobody is put in swimwear for it.
   play_pool:       (loc, who) => `${who} playing billiards at a pool table in ${loc} — leaning over the green felt, cue stick lined up on the cue ball, the other billiard balls on the table, mid-shot, wearing exactly the ordinary clothes they are already dressed in (never swimwear), the room's own furnishings and lighting behind them, photorealistic. They are actively playing, not standing beside the table. No other people.`,
   bowl:            (loc, who) => `${who} bowling in ${loc} — mid-approach on a wooden lane, a bowling ball in hand at the release, pins standing at the far end of the lane, bowling shoes on, the lanes and seating of this bowling alley behind them, photorealistic. They are actively bowling, not standing beside the lane. No other people.`,
+  play_basketball: (loc, who) => `${who} playing basketball in ${loc} — dribbling or rising to shoot at a hoop, the backboard and hoop they are actually playing at, athletic movement, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the court. No other people.`,
   play_tennis:     (loc, who) => `${who} playing tennis in ${loc} — racket in hand mid-swing, a tennis ball in play, the net and court markings visible on the ground they are actually standing on, athletic stance and movement, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the court. No other people.`,
   play_table_tennis:(loc, who) => `${who} playing table tennis in ${loc} — a table tennis table with its net between them, a paddle in hand striking the ball, the table set up in its table tennis configuration (a dedicated table tennis table, or a convertible table fitted with its table tennis top and net), photorealistic. They are actively playing, not standing beside the table. No other people.`,
   play_volleyball: (loc, who) => `${who} playing volleyball in ${loc} — reaching up to strike the ball over the net, dynamic athletic movement, the court or open ground they are actually playing on, their own clothing and footwear, photorealistic. They are actively playing, not standing beside the net. No other people.`,
@@ -347,6 +348,11 @@ export const IN_WORLD_ACTIVITY_TEXT = {
     direction: "the person is bowling — taking their approach on the lane and rolling a bowling ball at the pins",
     past: "is bowling",
     pair: "is bowling with",
+  },
+  play_basketball: {
+    direction: "the person is playing basketball — dribbling and shooting at the hoop on the court they are on",
+    past: "is playing basketball",
+    pair: "is playing basketball with",
   },
   play_tennis: {
     direction: "the person is playing tennis — racket in hand, hitting the ball across the net on the court they are on",

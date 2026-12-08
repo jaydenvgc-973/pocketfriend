@@ -30,14 +30,17 @@ export default function useSceneHotelCheckIn({
   locationsData = [],
   characters = [],
   activityActors = [],
+  // Everyone taking part in this scene, exactly as the scene itself resolves them —
+  // including whoever traveled here, whose own record may not have caught up yet.
+  guests = [],
+  // The account holder's own presence at this place, as the scene resolves it.
+  userPresentHere = false,
   activeZone = null,
   setMessages,
 }) {
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  // The user's own presence at this place, read from the record that owns it.
-  const [userPresentHere, setUserPresentHere] = useState(false);
 
   const hotelWorkplace = useMemo(
     () => hotelWorkplaceFor(location, activeZone),
@@ -57,6 +60,12 @@ export default function useSceneHotelCheckIn({
       seen.add(id);
       list.push({ id, name: name || "Guest", isUser: !!isUser });
     };
+    // Everyone in this scene: the characters present here and the ones selected into it.
+    (guests || []).forEach((p) => {
+      if (!p?.id) return;
+      if (p.isUser || p.id === currentUser?.id) return;
+      push(p.id, p.name || p.display_name, false);
+    });
     // Selected into this scene.
     (activityActors || []).forEach((p) => {
       if (!p?.id) return;
@@ -76,6 +85,7 @@ export default function useSceneHotelCheckIn({
     if (userPresentHere && currentUser?.id) push(currentUser.id, currentUser.full_name || "You", true);
     return list;
   }, [
+    (guests || []).map((p) => p.id).join(","),
     (activityActors || []).map((p) => p.id).join(","),
     (characters || []).map((c) => `${c.id}:${c.resolved_current_location_id || ""}`).join(","),
     location?.id,
@@ -98,18 +108,6 @@ export default function useSceneHotelCheckIn({
     await base44.entities.LocationReference.update(location.id, plan.locationPatch);
   };
 
-  /** Is the account holder's own presence at this place right now? */
-  const readUserPresence = async () => {
-    if (!currentUser?.email || !location?.id) return false;
-    try {
-      const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
-      const s = rows[0];
-      return s?.user_presence_status === "present" && s?.user_current_location_id === location.id;
-    } catch {
-      return false;
-    }
-  };
-
   const openCheckIn = async () => {
     setError(null);
     // A place with no hotel has no guest rooms to offer. It is answered plainly instead of
@@ -123,7 +121,6 @@ export default function useSceneHotelCheckIn({
       }]);
       return;
     }
-    setUserPresentHere(await readUserPresence());
     setShow(true);
     try {
       await releaseExpired();
@@ -192,7 +189,6 @@ export default function useSceneHotelCheckIn({
         const rows = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
         if (rows[0]) await base44.entities.UserSettings.update(rows[0].id, patch);
         else await base44.entities.UserSettings.create({ owner_email: currentUser.email, owner_user_id: currentUser.id, ...patch });
-        setUserPresentHere(true);
       }
 
       const names = participants.map((p) => (p.isUser ? "You" : p.name)).filter(Boolean);

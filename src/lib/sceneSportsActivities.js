@@ -69,6 +69,15 @@ export const SPORTS_ACTIVITY_DEFS = [
     keywords: ['bowling', 'bowling alley', 'bowling lane', 'bowling lanes', 'bowling center', 'tenpin', 'lanes'],
   },
   {
+    id: 'play_basketball',
+    label: 'Play Basketball',
+    emoji: '🏀',
+    setting: 'both',
+    openOutdoor: true,
+    venueKinds: [...GYM_KINDS, ...SCHOOL_KINDS, ...COMMUNITY_KINDS, ...FIELD_KINDS, 'basketball_court', 'sports_court', 'recreation_center'],
+    keywords: ['basketball', 'basketball court', 'basketball hoop', 'basketball hoops', 'hoop', 'hoops', 'backboard', 'half court', 'half-court', 'sports court', 'fitness center', 'fitness centre'],
+  },
+  {
     id: 'play_tennis',
     label: 'Play Tennis',
     emoji: '🎾',
