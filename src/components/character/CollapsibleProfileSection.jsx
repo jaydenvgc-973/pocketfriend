@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react';
  * Wrapper for collapsible profile sections.
  * Preserves existing section UI when expanded.
  */
-export default function CollapsibleProfileSection({ icon: Icon, title, children }) {
+export default function CollapsibleProfileSection({ icon: Icon, title, status = null, children }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   return (
@@ -16,6 +16,9 @@ export default function CollapsibleProfileSection({ icon: Icon, title, children 
       >
         {Icon && <Icon className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
         <span className="text-sm font-medium text-foreground flex-1">{title}</span>
+        {status && (
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary flex-shrink-0">{status}</span>
+        )}
         <ChevronDown
           className={`w-4 h-4 text-muted-foreground flex-shrink-0 transition-transform ${
             isExpanded ? 'rotate-180' : ''

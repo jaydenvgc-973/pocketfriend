@@ -945,7 +945,7 @@ export default function CharacterProfile() {
             <p className="text-[10px] font-bold uppercase tracking-widest text-primary">How Their Life Functions</p>
           </div>
 
-          <CollapsibleProfileSection icon={Plane} title="Vacation Mode">
+          <CollapsibleProfileSection icon={Plane} title="Vacation Mode" status={character?.vacation_mode === true ? "On" : "Off"}>
             <VacationModeToggle character={character} />
           </CollapsibleProfileSection>
 

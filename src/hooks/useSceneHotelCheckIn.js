@@ -108,6 +108,7 @@ export default function useSceneHotelCheckIn({
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["locations"] });
+    queryClient.invalidateQueries({ queryKey: ["character"] });
     queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
     queryClient.invalidateQueries({ queryKey: ["userSettings", currentUser?.email] });
   };
@@ -195,18 +196,24 @@ export default function useSceneHotelCheckIn({
       await base44.entities.LocationReference.update(location.id, plan.locationPatch);
 
       // Each character keeps their own existing Vacation Mode record — activated, with the
-      // destination and the exact room, and the established one-day-later duration.
+      // destination and the exact room, and the established one-day-later duration. Every
+      // character checking in is activated from their OWN fresh record, so a vacation
+      // location they already chose is never lost, and one guest's record never prevents
+      // the others from being switched on.
+      const notActivated = [];
       for (const id of plan.characterIds) {
-        const char = (characters || []).find((c) => c.id === id)
-          || (selectedCast || []).find((p) => p.id === id)
-          || (activityActors || []).find((p) => p.id === id);
-        const existingIds = Array.isArray(char?.vacation_location_ids) ? char.vacation_location_ids : [];
-        await base44.entities.Character.update(id, {
-          vacation_mode: true,
-          vacation_location_ids: [...new Set([...existingIds, plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))],
-          vacation_home_location_id: plan.vacation.homeLocationId,
-          vacation_home_unit_id: plan.vacation.unitId,
-        });
+        try {
+          const record = await base44.entities.Character.get(id);
+          const existingIds = Array.isArray(record?.vacation_location_ids) ? record.vacation_location_ids : [];
+          await base44.entities.Character.update(id, {
+            vacation_mode: true,
+            vacation_location_ids: [...new Set([...existingIds, plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))],
+            vacation_home_location_id: plan.vacation.homeLocationId,
+            vacation_home_unit_id: plan.vacation.unitId,
+          });
+        } catch {
+          notActivated.push(String(participants.find((p) => p.id === id)?.name || "a guest").trim());
+        }
       }
 
       // The user's own stay and presence — command-driven, no Life Needs, no automation.
@@ -227,7 +234,7 @@ export default function useSceneHotelCheckIn({
       setMessages?.((prev) => [...prev, {
         id: `${Date.now()}_checkin`,
         sender: "narrative",
-        content: `${checkInLine(plan, names)} ${nights} ${nights === 1 ? "night" : "nights"}, until ${new Date(plan.checkOutAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}.`,
+        content: `${checkInLine(plan, names)} ${nights} ${nights === 1 ? "night" : "nights"}, until ${new Date(plan.checkOutAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}.${notActivated.length ? ` Vacation Mode could not be switched on for ${notActivated.join(", ")}.` : ""}`,
         timestamp: new Date().toISOString(),
       }]);
 
