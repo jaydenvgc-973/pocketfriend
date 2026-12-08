@@ -326,7 +326,8 @@ export default function Scene() {
       }
     });
     return withBrought;
-  }, [currentUser?.id, activeChars, backendNpcFictitious, rlsNpcFictitious, familyByCreatedBy, familyByOwner, npcRegular, sharedLocationEmployees, sharedLocationVisitors, locationsData, broughtCharacters, locationId, location?.name]);
+    // The account holder's own presence lives on their settings record: without these the list is built before settings arrive and the user is never in it.
+  }, [currentUser?.id, activeChars, backendNpcFictitious, rlsNpcFictitious, familyByCreatedBy, familyByOwner, npcRegular, sharedLocationEmployees, sharedLocationVisitors, locationsData, broughtCharacters, locationId, location?.name, settings?.id, settings?.user_presence_status, settings?.user_current_location_id, settings?.user_current_location_name, settings?.fictional_world_name]);
 
   // The household's temporary child-care caregiver, exactly as the existing
   // child-supervision system maintains them. The assignment (is_sitter + the home it is
@@ -976,7 +977,7 @@ export default function Scene() {
     }];
   }, [observeMode, currentUser?.id, currentUser?.avatar_url, displayName, userPresentActors.map((c) => c.id).join(',')]);
   // The existing Check In / Check Out activities, connected to this hotel's real rooms.
-  const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, guests: sceneParticipants, selectedCast: observeMode ? observeCast : selectedPeopleHere, userPresentHere: !observeMode && !!currentUser?.id && getPresenceAtLocation(location, unifiedPresenceEntities).some((e) => isUserPresenceEntity(e, currentUser.id)), activeZone, setMessages });
+  const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, guests: sceneParticipants, selectedCast: observeMode ? observeCast : selectedPeopleHere, userPresentHere: !!currentUser?.id && getPresenceAtLocation(location, unifiedPresenceEntities).some((e) => isUserPresenceEntity(e, currentUser.id)), userDisplayName: displayName, activeZone, setMessages });
 
   // ── THE PLACE IS POPULATED ──
   // A public venue keeps its ordinary people — its staff and its patrons — whether the
@@ -2423,15 +2424,7 @@ export default function Scene() {
           shopping activities what this shopper is looking for. */}
       <ShoppingPreferencesGate visit={shoppingVisit} />
       {governmentVenueType && (
-        <GovernmentVenueSetupModal
-          open={showVenueSetup}
-          venueType={governmentVenueType}
-          location={location}
-          characters={governmentVenueType === "courthouse" ? courtCharacters : characters}
-          currentUser={currentUser}
-          onClose={() => setShowVenueSetup(false)}
-          onBegin={handleBeginGovernmentVisit}
-        />
+        <GovernmentVenueSetupModal open={showVenueSetup} venueType={governmentVenueType} location={location} characters={governmentVenueType === "courthouse" ? courtCharacters : characters} currentUser={currentUser} onClose={() => setShowVenueSetup(false)} onBegin={handleBeginGovernmentVisit} />
       )}
       <MarriageConfirmationModal
         open={!!marriageModal}

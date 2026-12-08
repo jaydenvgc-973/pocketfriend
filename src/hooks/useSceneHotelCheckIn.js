@@ -40,6 +40,8 @@ export default function useSceneHotelCheckIn({
   selectedCast = [],
   // The account holder's own presence at this place, as the scene resolves it.
   userPresentHere = false,
+  // The name the account holder goes by in this world — the same name the scene shows.
+  userDisplayName = null,
   activeZone = null,
   setMessages,
 }) {
@@ -94,7 +96,7 @@ export default function useSceneHotelCheckIn({
       push(c.id, c.name || c.display_name, false);
     });
     // The user is a guest only while their own presence is here.
-    if (userPresentHere && currentUser?.id) push(currentUser.id, currentUser.full_name || "You", true);
+    if (userPresentHere && currentUser?.id) push(currentUser.id, userDisplayName || currentUser.full_name || "You", true);
     return list;
   }, [
     (selectedCast || []).map((p) => p.id).join(","),
@@ -103,6 +105,7 @@ export default function useSceneHotelCheckIn({
     (characters || []).map((c) => `${c.id}:${c.resolved_current_location_id || ""}`).join(","),
     location?.id,
     userPresentHere,
+    userDisplayName,
     currentUser?.id,
     currentUser?.full_name,
   ]);

@@ -551,16 +551,31 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     });
   };
 
+  // The Destination the account holder's own presence is already inside, if any. Being
+  // there is what makes entering it a walk, not a journey.
+  const userPresenceDestination = (() => {
+    if (userPresence.isAway || !userPresence.locationId) return null;
+    const here = locationsData.find((l) => l.id === userPresence.locationId) || { id: userPresence.locationId };
+    return destinationOf(here, locationsData);
+  })();
+
   const handleTravel = async () => {
     // Going with companions (or alone) means the user is one of the travellers. If they
     // have deselected themselves, this option cannot carry them along.
     if (!selectedLocation || !userIncluded) return;
+    // The account holder's own presence is already inside this Destination: entering it is
+    // not travel. Nothing stands between them and the place they are already at — no plane,
+    // no Vacation Mode arrangement for themselves, no closing time on the Destination itself.
+    const selectedDestination = destinationOf(selectedLocation, locationsData);
+    const alreadyAtDestination = userPresence.locationId === selectedLocation.id
+      || (!!selectedDestination && userPresenceDestination?.id === selectedDestination.id);
+    const enteringDestinationItself = alreadyAtDestination && selectedLocation.id === selectedDestination.id;
     // A guest who is checked in somewhere departs through Plane or Next Scene. Selecting a
     // place outside that Destination is not a departure, so presence is not changed — the
     // real circumstances are explained instead. Inside the Destination nothing is blocked.
     const userStay = findStayForPerson(locationsData, currentUser?.id);
     const stayDestination = userStay?.destination;
-    if (stayDestination?.location_type === 'destination') {
+    if (!alreadyAtDestination && stayDestination?.location_type === 'destination') {
       const targetDestination = selectedLocation.id === stayDestination.id
         ? stayDestination
         : destinationOf(selectedLocation, locationsData);
@@ -578,7 +593,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     // business hours. Same rule the environment-selection modal uses.
     const selectedEnvAccessible = !!selectedEnvironment && isEnvironmentAccessibleNow(selectedEnvironment, isOpen);
     // A chosen dorm room or apartment is where a student lives — never closed by school hours.
-    if (isOpen === false && !selectedEnvAccessible && !isStudentHousingSpace(selectedLocation, selectedUnitId)) {
+    if (!enteringDestinationItself && isOpen === false && !selectedEnvAccessible && !isStudentHousingSpace(selectedLocation, selectedUnitId)) {
       const hoursStr = formatOperatingHours(selectedLocation);
       setUnavailablePopup([{
         character: { id: "closed", name: selectedLocation.name, avatar_url: null },
@@ -691,8 +706,11 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     const location = locationsData.find(l => l.id === locationId);
     if (!location) return;
 
+    // Already standing inside this Destination: entering it is not travel, so its own
+    // closing time is not something that can keep the account holder out of it.
+    const insideItsDestination = location.id === userPresenceDestination?.id;
     const isOpen = isLocationActiveNow(location);
-    if (isOpen === false && !isStudentHousingSpace(location, selectedUnitId)) {
+    if (!insideItsDestination && isOpen === false && !isStudentHousingSpace(location, selectedUnitId)) {
       const hoursStr = formatOperatingHours(location);
       setUnavailablePopup([{
         character: { id: "closed", name: location.name, avatar_url: null },
