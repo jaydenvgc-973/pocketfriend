@@ -20,6 +20,7 @@ import { getCharacterSleepState } from '@/lib/characterSleepState';
 import { detectUnsupportedFormat } from '@/lib/imageFormatValidator';
 import { isUnhousedLivingSpace, isUnhousedSpaceForCharacter } from '@/lib/unhousedLivingSpace';
 import { hasVerifiedSchoolEnrollment, resolveSchoolSchedule } from '@/lib/schoolScheduleResolver';
+import { shiftForCharacterAtLocation } from '@/lib/employmentAuthority';
 
 /**
  * Main resolution function: determine ONE true current location for a character
@@ -449,7 +450,9 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
         continue;
       }
       if (isLocationOpen(workLocation, currentTime) === false) continue;
-      const locationShift = workLocation.worker_shifts?.[character.id];
+      // The shift that genuinely belongs to this person here. A parent-level shift left
+      // behind by a removed business is never theirs (employment authority).
+      const locationShift = shiftForCharacterAtLocation(workLocation, character.id);
       if (locationShift) {
         if (isOnShiftNow(locationShift, currentTime, character.work_days)) {
           return {
@@ -1014,7 +1017,7 @@ function _isCharacterCurrentlyOnAnyShift(character, locationMap = {}, currentTim
     if (_primaryLocId) {
       const loc = locationMap[_primaryLocId];
       if (loc) {
-        const shift = loc.worker_shifts?.[character.id];
+        const shift = shiftForCharacterAtLocation(loc, character.id);
         if (shift && isOnShiftNow(shift, etTime, character.work_days)) return true;
       }
     }
@@ -1031,7 +1034,7 @@ function _isCharacterCurrentlyOnAnyShift(character, locationMap = {}, currentTim
       if (entry.location_id) {
         const loc = locationMap[entry.location_id];
         if (loc) {
-          const shift = loc.worker_shifts?.[character.id];
+          const shift = shiftForCharacterAtLocation(loc, character.id);
           if (shift && isOnShiftNow(shift, etTime, character.work_days)) return true;
         }
       } else if (entry.is_rabbit_hole === true && entry.shift_start && entry.shift_end) {
@@ -1271,7 +1274,7 @@ export function resolveActiveWorkJob(character, locationMap = {}, currentTime = 
     }
     const loc = locationMap[job.locId];
     if (!loc) continue;
-    const locShift = loc.worker_shifts?.[character.id];
+    const locShift = shiftForCharacterAtLocation(loc, character.id);
     if (locShift?.start && locShift?.end) {
       if (isOnShiftNow(locShift, etTime, character.work_days)) {
         return { locationId: loc.id, locationName: loc.name, shift: locShift };

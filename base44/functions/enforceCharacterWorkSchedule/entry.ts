@@ -120,6 +120,26 @@ function getMinutesUntilShiftEnd(shift, clock) {
   return diff;
 }
 
+/**
+ * THE SHIFT THAT GENUINELY BELONGS TO THIS PERSON AT THIS LOCATION.
+ *
+ * A property that keeps its employment in its own businesses (`workplaces`) is a building,
+ * not an employer: its property-level roster, shifts and job titles are the union of those
+ * businesses. A business that has been removed no longer employs anyone, so a shift left
+ * behind in that union is not this person's shift and must never place them at work.
+ */
+function authoritativeLocationShift(loc, characterId) {
+  if (!loc || !characterId) return null;
+  const workplaces = Array.isArray(loc.workplaces)
+    ? loc.workplaces.filter((w) => w?.workplace_id && w?.name)
+    : [];
+  if (workplaces.length > 0) {
+    const claimed = workplaces.some((w) => (w.worker_character_ids || []).includes(characterId));
+    if (!claimed) return null;
+  }
+  return loc.worker_shifts?.[characterId] || null;
+}
+
 function computeNextWorkExecutionTime(character, orderedJobs, locMap, clock, now) {
   let earliestMinutes = null;
 
@@ -484,7 +504,7 @@ Deno.serve(async (req) => {
           if (_job.type === 'linked') {
             const _loc = singleLocMap[_job.locId];
             if (!_loc) continue;
-            const _locShift = _loc.worker_shifts?.[characterId];
+            const _locShift = authoritativeLocationShift(_loc, characterId);
             _shift = (_locShift && _locShift.start && _locShift.end) ? _locShift : _job.shift;
           } else {
             _shift = _job.shift;
@@ -525,7 +545,7 @@ Deno.serve(async (req) => {
         if (job.type === 'linked') {
           const loc = singleLocMap[job.locId];
           if (!loc) continue;
-          const locationShift = loc.worker_shifts?.[characterId];
+          const locationShift = authoritativeLocationShift(loc, characterId);
           if (locationShift && locationShift.start && locationShift.end) {
             if (isLocationShiftActiveNow(locationShift, singleClock)) { singleActiveJob = { ...job, shift: locationShift }; break; }
             continue;
@@ -808,7 +828,7 @@ Deno.serve(async (req) => {
           if (locId === singleCurrentWorkLocId) continue;
           const loc = singleLocMap[locId];
           if (!loc) continue;
-          const _ls = loc.worker_shifts?.[characterId];
+          const _ls = authoritativeLocationShift(loc, characterId);
           const _sh = (_ls && _ls.start && _ls.end) ? _ls : (singleJobSchedules[locId] && singleJobSchedules[locId].start && singleJobSchedules[locId].end ? singleJobSchedules[locId] : null);
           if (!_sh) continue;
           const [sh, sm] = _sh.start.split(':').map(Number);

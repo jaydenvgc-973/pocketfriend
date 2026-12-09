@@ -52,45 +52,16 @@ export function resolveSceneRole(person, opts = {}) {
  * Check whether a character is actually employed at a specific location
  * (not merely having a generic work schedule somewhere).
  *
- * Employment at this location requires ONE of:
+ * The decision lives in the shared employment authority, which reads the same records:
  *   - A shift defined in location.worker_shifts[characterId]
  *   - occupation_location_id === location.id
  *   - additional_occupation_locations includes location.id
+ *   - location.worker_character_ids includes the character
  *
- * This prevents a character employed elsewhere from being classified as
- * an employee at a location they merely happen to be visiting.
+ * RESIDENCE IS NOT EMPLOYMENT, AND AN OBSOLETE ASSOCIATION IS NOT EMPLOYMENT. A property
+ * that keeps businesses inside it is a building, not an employer: its property-level
+ * roster, shifts and job titles are the union of those businesses' staff. On such a
+ * property only a business that actually claims this character establishes employment —
+ * a leftover entry from a removed business never does.
  */
-export function isEmployedAtLocation(character, location) {
-  if (!character || !location) return false;
-
-  // Shift defined at this location
-  if (location.worker_shifts?.[character.id]) return true;
-
-  // Occupation linked to this location
-  if (character.occupation_location_id === location.id) return true;
-
-  // Additional occupation locations
-  if (character.additional_occupation_locations?.some(a => a.location_id === location.id)) return true;
-
-  // Location record lists this character as a worker here.
-  // This is the same employment signal Who's Here already recognizes via
-  // worker_character_ids. Without this check, a character employed via
-  // worker_character_ids (but without occupation_location_id or worker_shifts
-  // on their own record) is lost to image-generation role classification and
-  // falls through to visitor — even when Who's Here shows them as staff.
-  // worker_character_ids establishes employment at this location; it does NOT
-  // establish that the character is currently on shift. On-shift determination
-  // still requires isCharacterAtWork (the existing authoritative check).
-  //
-  // RESIDENCE IS NOT EMPLOYMENT. A property that keeps businesses inside it is a
-  // building, not an employer: the property-level roster is the union of those
-  // businesses' staff, so on such a property only a business that actually claims
-  // this character establishes employment here. Living in the building never does.
-  const workplaces = Array.isArray(location.workplaces) ? location.workplaces : [];
-  if (workplaces.some((w) => w?.workplace_id || w?.name)) {
-    return workplaces.some((w) => (w?.worker_character_ids || []).includes(character.id));
-  }
-  if (location.worker_character_ids?.includes(character.id)) return true;
-
-  return false;
-}
+export { isEmployedAtLocation } from '@/lib/employmentAuthority';

@@ -92,6 +92,10 @@ import { getAssignableUnits, getUnitPresentOccupantIds, getUnitById, getUnitForC
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName, getResidentialZoneName } from "@/lib/locationWorkspaces";
 import { spaceCity } from "@/lib/residentialCity";
 import { getSceneUnitScope, getWorkspaceSceneScope, scopeCanonicalContext, buildUnitBoundaryBlock } from "@/lib/sceneUnitScope";
+import { isCharacterInSceneSpace } from "@/lib/sceneSpacePresence";
+import { whoIsHereStatus } from "@/lib/whoIsHereStatus";
+import { useSceneSpacePresence } from "@/hooks/useSceneSpacePresence";
+import { useSceneWorkers } from "@/hooks/useSceneWorkers";
 import GovernmentVenueSetupModal from "@/components/government/GovernmentVenueSetupModal";
 import MarriageConfirmationModal from "@/components/government/MarriageConfirmationModal";
 import JudicialOutcomeModal from "@/components/government/JudicialOutcomeModal";
@@ -396,67 +400,25 @@ export default function Scene() {
     [location?.id, activeUnitId, locationUnits.length, locationWorkplaces.length, characters.length, unifiedPresenceEntities]
   );
 
-  // WHO IS IN THIS SPACE RIGHT NOW — the physical-presence half of Who's Here.
-  // Inside an open apartment / room / cell the space is that unit alone; everywhere else
-  // (the whole property, a venue, a workplace) it is whoever is genuinely present there.
-  // The user, characters who traveled here with the user (they are already selected), and
-  // background placeholders are not part of this.
-  const presentHereIds = useMemo(() => {
-    if (!location?.id) return [];
-    if (activeUnit) return unitPresentOccupantIds;
-    const present = getPresenceAtLocation(location, unifiedPresenceEntities)
-      .filter((e) => e?.id
-        && !isUserPresenceEntity(e, currentUser?.id)
-        && !String(e.id).startsWith("npc_")
-        // Inside a private space of the property — a patient room, a cell, an apartment,
-        // a workplace — they are not in the immediate area the scene opens in.
-        && !privateSpaceOccupantIds.has(e.id)
-        // A Regular NPC who is here is listed in Who's Here; they are never auto-selected.
-        && !regularNpcIds.has(e.id)
-        && !characterIds.includes(e.id));
-    // ONE WORKPLACE: the chosen space is this establishment, not the property around it.
-    // The people in it are its own people whose existing shift has them working here now.
-    // A resident of an apartment in the same building is elsewhere, not in this room —
-    // they stay available through Who's Here and join only when actually selected.
-    if (activeWorkspace) {
-      return present
-        .filter((e) => {
-          if (!workspaceEmployeeIds.has(e.id)) return false;
-          const c = characters.find((x) => x.id === e.id) || e;
-          return isEmployedAtLocation(c, location) && (isCharacterAtWork(c, location) || (c.resolved_presence_status === 'at_work' && c.resolved_current_location_id === locationId)) && !isCharacterAsleep(c);
-        })
-        .map((e) => e.id);
-    }
-    // In a residence, someone working or at school inside this same property is at that
-    // workplace or school, not here — they are not offered as someone present in the home.
-    return present
-      .filter((e) => !(isResidentialSpace && (e.resolved_presence_status === "at_work" || e.resolved_presence_status === "at_school")))
-      .map((e) => e.id);
-  }, [location?.id, activeUnitId, activeWorkspace?.workplace_id, isResidentialSpace, unitPresentOccupantIds.join(','), privateSpaceOccupantIds, unifiedPresenceEntities, currentUser?.id, characters.length, regularNpcIds]);
-
-  // Presence decides who is AVAILABLE and initially selected; the selection itself decides
-  // who actually participates. Entering a location or one of its units preselects the
-  // characters actually there through the existing Who's Here list. A character the user
-  // deselects is never re-selected for that space, and moving to another space starts a
-  // fresh automatic selection for it.
-  useEffect(() => {
-    if (!location?.id) return;
-    // Moving to another apartment releases the previous space's automatic picks.
-    if (previousUnitIdRef.current !== activeUnitId) {
-      previousUnitIdRef.current = activeUnitId;
-      unitManualDeselectRef.current = new Set();
-    }
-    const nextAuto = [...new Set(presentHereIds)].filter((id) => !unitManualDeselectRef.current.has(id));
-    const previousAuto = unitAutoSelectedIdsRef.current;
-    unitAutoSelectedIdsRef.current = nextAuto;
-    setSelectedNpcIds((prev) => {
-      const current = prev || [];
-      const base = current.filter((id) => !previousAuto.includes(id) || nextAuto.includes(id));
-      const merged = [...new Set([...base, ...nextAuto])];
-      if (merged.length === current.length && merged.every((id) => current.includes(id))) return prev;
-      return merged;
-    });
-  }, [activeUnitId, location?.id, presentHereIds.join(',')]);
+  // WHO IS IN THIS SPACE RIGHT NOW, and the automatic preselection that follows from it.
+  // The space the scene occupies decides it — never the parent World, never a dwelling
+  // assignment. See useSceneSpacePresence.
+  const { presenceById, presentHereIds } = useSceneSpacePresence({
+    location,
+    locationId,
+    activeUnitId,
+    characters,
+    unifiedPresenceEntities,
+    currentUser,
+    regularNpcIds,
+    characterIds,
+    isResidentialSpace,
+    privateSpaceOccupantIds,
+    setSelectedNpcIds,
+    unitAutoSelectedIdsRef,
+    unitManualDeselectRef,
+    previousUnitIdRef,
+  });
 
   // Choosing an apartment is a move between units, not a change of zone: the property's
   // zone references and images stay exactly as they are.
@@ -512,37 +474,16 @@ export default function Scene() {
     return { id: `npc_family_${fm.name.replace(/\s+/g, '_')}`, name: fm.name, role: fm.relationship_type || 'Family', isNpc: true, character_type: 'family_npc', avatar_url: photoUrl };
   });
 
-  const workerCharacters = (() => {
-    if (!location) return [];
-    const canonicalLocById = {};
-    unifiedPresenceEntities.forEach((e) => { if (e.id) canonicalLocById[e.id] = e.resolved_current_location_id; });
-    const onShift = characters.filter((c) => {
-      if (characterIds.includes(c.id)) return false;
-      if (isCharacterAsleep(c)) return false;
-      if (c.resolved_presence_status === 'hospitalized') return false;
-      if (['incarcerated', 'confined', 'house_arrest'].includes(c.resolved_presence_status)) return false;
-      if (!isEmployedAtLocation(c, location)) return false;
-      // Authoritative presence outranks a descriptive activity line: records that place them
-      // at work HERE mean they are on shift here, even if an earlier activity string says home.
-      if (!isCharacterAtWork(c, location) && !(c.resolved_presence_status === 'at_work' && (canonicalLocById[c.id] || c.resolved_current_location_id) === locationId)) return false;
-      const canonicalLocId = canonicalLocById[c.id] || c.resolved_current_location_id;
-      if (canonicalLocId && canonicalLocId !== locationId) return false;
-      return true;
-    });
-    if (location.is_confinement_facility || location.category === 'jail_prison') return onShift.slice(0, 4);
-    return onShift;
-  })();
-
-  const onShiftIds = new Set(workerCharacters.map((w) => w.id));
-  // A property's own units are home for their people even when it is a city, not one household.
-  const homeResidentIds = new Set([...homeResidentsPresent.map((r) => r.id), ...locationUnits.flatMap((u) => u.occupant_character_ids || [])]);
-  const vgcDistributedNpcs = characters.filter((c) => {
-    if (!c.character_type) return false;
-    if (!['npc', 'family_npc', 'background', 'promoted_npc'].includes(c.character_type)) return false;
-    if (characterIds.includes(c.id)) return false;
-    if (c.resolved_current_location_id !== locationId) return false;
-    if (c.presence_state === 'in_transit') return false;
-    return true;
+  // Who is genuinely on shift here, read from the employment authority and the presence
+  // records — never from a leftover association with a business that no longer exists.
+  const { workerCharacters, onShiftIds, homeResidentIds, vgcDistributedNpcs } = useSceneWorkers({
+    location,
+    locationId,
+    characters,
+    characterIds,
+    unifiedPresenceEntities,
+    homeResidentsPresent,
+    locationUnits,
   });
 
   // Change Clothes targets only the people actually taking part in THIS scene (declared
@@ -649,6 +590,15 @@ export default function Scene() {
       // elsewhere in the building — never a witness to what happens in the shared area.
       // They join only when the user selects them.
       if (!activeUnitId && !characterIds.includes(entity.id) && privateSpaceOccupantIds.has(entity.id)) continue;
+      // INSIDE ONE SPACE: a person elsewhere in the same property — another apartment,
+      // their own business, a different communal space — is not in this scene.
+      if (activeUnitId && !characterIds.includes(entity.id)
+        && !isCharacterInSceneSpace({
+          location,
+          spaceId: activeUnitId,
+          person: characters.find((c) => c.id === entity.id) || entity,
+          presenceById,
+        })) continue;
       // Visiting ONE workplace: the people here are that establishment's own people —
       // its employees whose existing shift says they are working now — plus whoever
       // traveled in. The property's residents, another business's employees, and staff
@@ -747,9 +697,43 @@ export default function Scene() {
   // Choosing someone from Who's Here puts them in the conversation. In a watched scene
   // that choice is also the moment's cast, so picking a background person actually
   // brings them into it instead of only changing a highlight.
-  const toggleNpc = (npcId) => {
+  const toggleNpc = async (npcId) => {
     const current = selectedNpcIds ?? [];
     const removing = current.includes(npcId);
+    // SELECTING SOMEONE WHO IS NOT HERE IS AN INVITATION. The established invitation
+    // authority asks them; they join this scene only once their own presence has actually
+    // changed. Nobody is added to the cast, the narrative or the picture before they arrive.
+    if (!removing && !String(npcId).startsWith("npc_") && !presentHereIds.includes(npcId)) {
+      const person = allPossibleNpcs.find((n) => n.id === npcId) || characters.find((c) => c.id === npcId);
+      if (person?.id) {
+        setShowNpcDropdown(false);
+        try {
+          const res = await base44.functions.invoke('inviteCharacterToLocation', {
+            inviteeId: npcId,
+            inviteeName: person.name,
+            inviteeType: 'character',
+            locationId: location.id,
+            locationName: location.name,
+            locationCategory: location.category,
+            userDisplayName: displayName,
+          });
+          const data = res?.data || {};
+          const decision = data.decision || 'declined';
+          const line = decision === 'coming_now'
+            ? `${person.name} is on their way to ${location.name}.`
+            : decision === 'coming_later'
+              ? `${person.name} says they'll come later.`
+              : decision === 'maybe'
+                ? `${person.name} isn't sure yet.`
+                : `${person.name} can't make it right now.`;
+          setMessages((prev) => [...prev, { id: `invite_${Date.now()}`, sender: "narrative", content: line, timestamp: new Date().toISOString() }]);
+          queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
+        } catch {
+          setMessages((prev) => [...prev, { id: `invite_err_${Date.now()}`, sender: "narrative", content: `${person.name} doesn't respond.`, timestamp: new Date().toISOString() }]);
+        }
+        return;
+      }
+    }
     // An explicit choice overrides the apartment's automatic pick — the unit switch
     // never re-selects someone the user deliberately removed.
     if (removing) unitManualDeselectRef.current.add(npcId); else unitManualDeselectRef.current.delete(npcId);
@@ -2238,8 +2222,18 @@ export default function Scene() {
   // The effective selection is the authority: a caregiver the supervision system has on
   // duty in this household is selected from the first render, so Who's Here must show it
   // as selected rather than requiring the user to pick them by hand.
+  // Where a person LIVES is the heading above their row. What they are actually doing and
+  // where they actually are is the row's own status, read from the same authoritative
+  // presence the Homepage card and the Travel location card display.
+  const npcStatus = (npc) => whoIsHereStatus({
+    person: npc,
+    record: characters.find((c) => c.id === npc.id) || null,
+    locationMap,
+    inThisSpace: presentHereIds.includes(npc.id),
+    userPresent: !observeMode,
+  });
   const renderNpc = (npc) => (
-    <SceneNpcRow npc={npc} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
+    <SceneNpcRow npc={npc} status={npcStatus(npc)} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
   );
 
   if (!location) {

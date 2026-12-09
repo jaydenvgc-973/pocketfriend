@@ -6,10 +6,15 @@ import { isCharacterAsleep } from "@/lib/sleepUtils";
  * Display only: whether this character is selected and what tapping the row does are
  * decided by Scenes and passed in. The row never changes presence itself.
  */
-export default function SceneNpcRow({ npc, isSelected, onToggle }) {
+export default function SceneNpcRow({ npc, isSelected, onToggle, status = null }) {
   // Someone who is asleep is still here — they are simply asleep. The row says so with
   // the existing sleep state, so the room reads correctly without hiding anyone.
   const asleep = isCharacterAsleep(npc) || ['sleeping', 'napping', 'passed_out'].includes(npc?.resolved_presence_status);
+  // WHERE THEY LIVE AND WHERE THEY ARE are two different facts. The dwelling heading
+  // above the row already says where they live; this line says what they are doing and
+  // where they actually are right now.
+  const statusText = status?.label || npc.unit_name || npc.mood || null;
+  const statusDetail = status?.detail || (status ? null : (npc.mood ? npc.unit_name : null));
   return (
     <button
       onClick={onToggle}
@@ -25,7 +30,12 @@ export default function SceneNpcRow({ npc, isSelected, onToggle }) {
           {npc.name}
           {asleep && <span className="ml-1 text-[9px] text-muted-foreground font-normal">Zzz</span>}
         </p>
-        {(npc.mood || npc.unit_name) && <p className="text-[10px] text-muted-foreground truncate">{npc.mood || npc.unit_name}</p>}
+        {statusText && (
+          <p className="text-[10px] text-muted-foreground truncate">
+            <span className={status?.state === 'here' ? "text-primary/80" : status?.state === 'out' ? "text-amber-400/80" : ""}>{statusText}</span>
+            {statusDetail ? <span className="text-muted-foreground/70"> · {statusDetail}</span> : null}
+          </p>
+        )}
       </div>
       {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
     </button>
