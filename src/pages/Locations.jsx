@@ -75,9 +75,7 @@ import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import { getWorkerAvailabilityV2 } from "@/lib/workerAvailability";
 import { syncResidentialCity } from "@/lib/residentialCity";
 
-// Zone presets, categories and subtypes live in src/lib/locationFormConfig.js
-
-// Assignable types and category list live in src/lib/locationFormConfig.js
+// Zone presets, categories, subtypes and assignable types live in src/lib/locationFormConfig.js
 
 function LocationCard({ location, onDelete, onEdit, characters = [], currentUser = {}, onLocationUpdate, sharedOccupancy = null, onManageResidency = null, onManageStudents = null }) {
   const isShared = location.scope === 'shared';
@@ -1470,6 +1468,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         environments={form.environments || []}
         onChange={(list) => update("environments", list)}
         zones={form.zones}
+        onChangeZones={(list) => update("zones", list)}
         housingContext={form.resident_housing_context || {}}
         onChangeHousingContext={(ctx) => update("resident_housing_context", ctx)}
         worldCity={isWorldMode ? form.name : ""}

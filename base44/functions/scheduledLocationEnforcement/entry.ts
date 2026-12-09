@@ -265,7 +265,33 @@ function isLocationCurrentlyOpen(location, etTime) {
   return true;
 }
 
+// ── VACATION AUTHORITY ──────────────────────────────────────────────────────
+// While Vacation Mode is ON with a designated Vacation Home, that home IS the
+// character's home for presence purposes. The permanent residence is not an authorized
+// place for them to be, so no layer of this sweep may resolve it.
+function effectiveHomeId(character) {
+  if (character.vacation_mode === true && character.vacation_home_location_id) {
+    return character.vacation_home_location_id;
+  }
+  if (character.is_temporarily_housed === true && character.temporary_housing_location_id) {
+    return character.temporary_housing_location_id;
+  }
+  return character.current_home_location_id || character.home_location_id || null;
+}
+
 function resolveValidSleepLocationId(character, locationMap) {
+  // The designated Vacation Home is the sleep target. A place missing from this sweep's
+  // own lookup is a lookup gap, never proof it is gone — and the one outcome that is
+  // never acceptable is sleeping at a residence the vacation does not authorize.
+  if (character.vacation_mode === true) {
+    const vacHomeId = character.vacation_home_location_id;
+    if (vacHomeId && locationMap[vacHomeId]) return vacHomeId;
+    const permanent = [character.current_home_location_id, character.home_location_id].filter(Boolean);
+    if (character.resolved_current_location_id && !permanent.includes(character.resolved_current_location_id)) {
+      return character.resolved_current_location_id;
+    }
+    return vacHomeId || null;
+  }
   if (character.temporary_housing_location_id && locationMap[character.temporary_housing_location_id]) {
     return character.temporary_housing_location_id;
   }
@@ -390,7 +416,7 @@ function computeResolved(character, locationMap, etTime) {
       if (sleepHomeId) {
         return {
           resolved_current_location_id: sleepHomeId,
-          resolved_current_location_name: sleepHomeLoc?.name || 'Home',
+          resolved_current_location_name: sleepHomeLoc?.name || character.resolved_current_location_name || 'Home',
           resolved_location_type: 'home',
           resolved_presence_status: character.resolved_presence_status, // preserve sleeping/napping
           resolved_source_reason: 'energy_driven_sleep_preserved',
@@ -532,7 +558,7 @@ function computeResolved(character, locationMap, etTime) {
   // are NEVER preserved — they are stale and must always fall through to home.
   // Only user-initiated visits at non-sleep locations are preserved (and only outside pre-sleep window).
   // CLOSED LOCATION RULE: Any visit to a currently-closed location is NEVER preserved, regardless of source.
-  const homeId = character.current_home_location_id || character.home_location_id;
+  const homeId = effectiveHomeId(character);
   const resolvedLocId = character.resolved_current_location_id;
   const isAwayFromHome = resolvedLocId && resolvedLocId !== homeId;
 
@@ -608,12 +634,7 @@ function computeResolved(character, locationMap, etTime) {
   }
 
   // Resolve home base for fallback
-  let resolvedHomeId = null;
-  if (character.is_temporarily_housed === true && character.temporary_housing_location_id) {
-    resolvedHomeId = character.temporary_housing_location_id;
-  } else {
-    resolvedHomeId = character.current_home_location_id || character.home_location_id || null;
-  }
+  const resolvedHomeId = effectiveHomeId(character);
 
   // LAYER 7 (old 6 removed — nap now handled above): Home base fallback
   if (resolvedHomeId) {

@@ -410,7 +410,10 @@ function resolveValidSleepLocationId(character, locationMap) {
     if (authorized) return authorized;
     const permanentHomeIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
     if (currentId && !permanentHomeIds.includes(currentId)) return currentId;
-    return null;
+    // The designation is the user's authority. A Vacation Home this lookup does not
+    // contain is a lookup gap — the permanent residence is still never the target, so
+    // this must not fall through to the home chain below.
+    return character.vacation_home_location_id || null;
   }
   if (character.temporary_housing_location_id && locationMap[character.temporary_housing_location_id]) {
     return character.temporary_housing_location_id;
@@ -1821,7 +1824,7 @@ function computeResolvedLocation(character, locationMap, etTime, activeStoryEven
   if (dbSleeping && sleepHomeId) {
     return {
       resolved_current_location_id: sleepHomeId,
-      resolved_current_location_name: sleepHomeLoc?.name || 'Home',
+      resolved_current_location_name: sleepHomeLoc?.name || character.resolved_current_location_name || 'Home',
       resolved_location_type: 'home',
       resolved_presence_status: character.resolved_presence_status,
       resolved_source_reason: 'energy_driven_sleep_preserved',

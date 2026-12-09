@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Users, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SpaceZoneCreator from "@/components/location/SpaceZoneCreator";
 import { communalDescription } from "@/lib/communalSpaces";
 
 /**
@@ -24,6 +25,7 @@ export default function CommunalSpacesSection({
   environments = [],
   onChange,
   zones = [],
+  onChangeZones = null,
   housingContext = {},
   onChangeHousingContext = null,
   worldCity = "",
@@ -80,6 +82,19 @@ export default function CommunalSpacesSection({
     if (description.trim()) setContext(`communal_desc:${id}`, description.trim());
     if (entryPoint) setContext(`space_entry:${id}`, "true");
     resetForm();
+  };
+
+  // A room created here belongs to this space: it is added to the place's own zones and
+  // assigned to the space in one step, so it never has to be created somewhere else first.
+  const addZone = (zoneName) => {
+    const clean = zoneName.trim();
+    if (!clean) return null;
+    const existing = (zones || []).find(
+      (z) => (z?.zone_name || "").trim().toLowerCase() === clean.toLowerCase()
+    );
+    if (existing?.zone_name) return existing.zone_name;
+    if (onChangeZones) onChangeZones([...(zones || []), { zone_name: clean }]);
+    return clean;
   };
 
   const toggleRoom = (envId, zoneName) => {
@@ -200,6 +215,15 @@ export default function CommunalSpacesSection({
                     </div>
                   </div>
                 )}
+
+                {onChangeZones && (
+                  <SpaceZoneCreator
+                    onAdd={(name) => {
+                      const clean = addZone(name);
+                      if (clean) patch(env.id, { zone_names: [...(env.zone_names || []), clean] });
+                    }}
+                  />
+                )}
               </div>
             );
           })}
@@ -274,6 +298,14 @@ export default function CommunalSpacesSection({
                     })}
                   </div>
                 </div>
+              )}
+              {onChangeZones && (
+                <SpaceZoneCreator
+                  onAdd={(name) => {
+                    const clean = addZone(name);
+                    if (clean) setRooms((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+                  }}
+                />
               )}
               <div className="flex gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={resetForm} className="flex-1 rounded-lg">
