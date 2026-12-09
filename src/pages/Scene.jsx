@@ -923,7 +923,7 @@ export default function Scene() {
   // Change Clothes targets only the people taking part in THIS scene: the selected cast,
   // or the watched cast while observing. Never the parent place's unselected residents
   // or employees, and never another account's character unless they were selected.
-  const changeClothesEligibleCharacters = resolveChangeClothesParticipants({ observeMode, observeCast, characters, broughtCharacters });
+  const changeClothesEligibleCharacters = resolveChangeClothesParticipants({ observeMode, observeCast, selectedCast: selectedPeopleHere, characters });
   const toggleObserveCast = (id) => setObserveCastIds((prev) => {
     const base = prev || observeDefaultIds;
     return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
