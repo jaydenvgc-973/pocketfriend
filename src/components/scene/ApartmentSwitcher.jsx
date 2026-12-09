@@ -121,11 +121,22 @@ export default function ApartmentSwitcher({
   const context = location?.resident_housing_context || {};
   const workplaceRefOf = (unitId) => String(context[workplaceRefKey(unitId)] || "").trim();
 
+  // A business is selectable through its PREFIXED space id, but each room records the plain
+  // workplace id. Matching the two ids as-is left every assigned room in no group at all —
+  // the room was neither under its business nor among the property's own homes, so it fell
+  // out of the list entirely. Compare the plain id, and keep the prefixed one for choosing.
+  const workplaceIds = new Set(workspaces.map((w) => w.workspace_id || w.unit_id));
+
   const workplaceGroups = workspaces.map((workplace) => ({
     workplace,
-    rooms: units.filter((u) => workplaceRefOf(u.unit_id) === workplace.unit_id),
+    rooms: units.filter((u) => workplaceRefOf(u.unit_id) === (workplace.workspace_id || workplace.unit_id)),
   }));
-  const ownUnits = units.filter((u) => !workplaceRefOf(u.unit_id));
+  // A room whose business is no longer listed is still a room of this property: it stays
+  // in the list, never hidden because of a designation that no longer resolves.
+  const ownUnits = units.filter((u) => {
+    const ref = workplaceRefOf(u.unit_id);
+    return !ref || !workplaceIds.has(ref);
+  });
   const ownGroups = ownUnits.length === 0
     ? []
     : location?.category === "generic"
