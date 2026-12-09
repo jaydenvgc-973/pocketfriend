@@ -96,6 +96,38 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
     }
   }
 
+  // TEMPORARY NPC PLACEMENT GUARD:
+  // A temporary NPC exists inside the place it was created to inhabit — the bartender in
+  // the bar, the teacher in the school, the passerby in the city. Their committed placement
+  // IS their presence. They are never re-resolved to a residence they do not have, and are
+  // never shown as Away while they are standing in the place they were placed in.
+  if (character.is_temporary_npc === true && character.resolved_current_location_id) {
+    const placed = locationMap[character.resolved_current_location_id];
+    if (placed) {
+      return {
+        resolved_current_location_id: placed.id,
+        resolved_current_location_name: placed.name || character.resolved_current_location_name || 'Present',
+        resolved_location_type: character.resolved_location_type || 'visit',
+        resolved_presence_status: character.resolved_presence_status || 'visiting',
+        resolved_source_reason: character.resolved_source_reason || 'temporary_npc_placement',
+        resolved_zone: null,
+      };
+    }
+    // Their place is temporarily missing from the loaded map — that is a lookup gap, not
+    // proof they left. Keep the placement they were given.
+    if (character.resolved_current_location_name) {
+      return {
+        resolved_current_location_id: character.resolved_current_location_id,
+        resolved_current_location_name: character.resolved_current_location_name,
+        resolved_location_type: character.resolved_location_type || 'visit',
+        resolved_presence_status: character.resolved_presence_status || 'visiting',
+        resolved_source_reason: 'temporary_npc_placement_temporarily_unavailable',
+        resolved_zone: null,
+        location_temporarily_unavailable: true,
+      };
+    }
+  }
+
   // HOME CONTRADICTION GUARD (runs before all layers):
   // If the DB claims resolved_presence_status = home but the resolved location is NOT
   // the character's authoritative effective home, reject the stale state
@@ -359,11 +391,20 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
     (character.presence_stay_lock_reason === 'work_shift' ||
       character.presence_stay_lock_authority === 'enforceCharacterWorkSchedule');
   if (_hasActiveWorkLock && _isCharacterCurrentlyOnAnyShift(character, locationMap, currentTime)) {
-    const _workLocName = character.resolved_current_location_name ||
+    // The lock records the place the enforcement actually committed the shift to. That
+    // place is the authority — never a stale resolved location left from before the shift,
+    // which is what showed a person "at work" in a city they were not working in.
+    const _lockLocId = (character.presence_stay_lock_location_id &&
+      locationMap[character.presence_stay_lock_location_id])
+      ? character.presence_stay_lock_location_id
+      : (character.resolved_current_location_id || null);
+    const _lockLoc = _lockLocId ? locationMap[_lockLocId] : null;
+    const _workLocName = _lockLoc?.name ||
+      character.resolved_current_location_name ||
       character.occupation_location_name ||
       (character.work_details && character.work_details.workplace_type) || 'Work';
     return {
-      resolved_current_location_id: character.resolved_current_location_id || null,
+      resolved_current_location_id: _lockLocId,
       resolved_current_location_name: _workLocName,
       resolved_location_type: 'work',
       resolved_presence_status: 'at_work',
@@ -1534,11 +1575,16 @@ export function getCharacterLivePresence(character, locationMap = {}) {
      character.presence_stay_lock_authority === 'enforceCharacterWorkSchedule') &&
     _isCharacterCurrentlyOnAnyShift(character, locationMap)) {
     // The establishment they work in, when the property holds one that employs them —
-    // the building is only its address.
+    // the building is only its address. The shift's own lock location decides WHICH
+    // place that is; a stale resolved location never does.
+    const _lockedWorkId = (character.presence_stay_lock_location_id &&
+      locationMap[character.presence_stay_lock_location_id])
+      ? character.presence_stay_lock_location_id
+      : character.resolved_current_location_id;
     const _workName = workPlaceName(
       character,
       locationMap,
-      character.resolved_current_location_id,
+      _lockedWorkId,
       character.resolved_current_location_name || character.occupation_location_name
     ) || 'Work';
     return { status: 'at_work', label: 'At work', sublabel: _workName, isTransit: false, isSleeping: false };
