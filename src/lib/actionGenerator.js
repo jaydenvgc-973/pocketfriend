@@ -280,6 +280,9 @@ const HOME_ACTIONS = classifyAll([
 const HOTEL_ACTIONS = classifyAll([
   { id: "hotel_checkin", label: "Check in", emoji: "🔑", cost: 0, type: "functional", suggested_zone: "Front Desk", requires_staff: true },
   { id: "hotel_room", label: "Go to room", emoji: "🛏️", cost: 0, type: "functional", suggested_zone: "Rooms" },
+  // Watch TV is an ordinary, free in-world activity in the room they are staying in.
+  // A suite is a living space, so it keeps the same home activities a residence has.
+  { id: "watch_tv", label: "Watch TV", emoji: "📺", cost: 0, type: "functional" },
   { id: "hotel_dining", label: "Dine at hotel", emoji: "🍽️", cost: 20, type: "functional", payer: "user", action_category: "food", suggested_zone: "Restaurant", requires_staff: true },
   { id: "hotel_drink", label: "Drinks at the bar", emoji: "🍹", cost: 10, type: "functional", payer: "user", action_category: "drink", suggested_zone: "Bar", requires_staff: true },
   { id: "hotel_pool", label: "Use the pool", emoji: "🏊", cost: 0, type: "functional", suggested_zone: "Pool" },
@@ -329,6 +332,8 @@ const COMMUNITY_ACTIONS = classifyAll([
   { id: "community_talk", label: "Talk to someone", emoji: "💬", cost: 0, type: "social" },
   { id: "community_activity", label: "Join an activity", emoji: "🎯", cost: 0, type: "functional" },
   { id: "community_check", label: "Check bulletin board", emoji: "📋", cost: 0, type: "observational" },
+  // A communal lounge has a screen like any living room. Watching it is ordinary and free.
+  { id: "watch_tv", label: "Watch TV", emoji: "📺", cost: 0, type: "functional" },
 ]);
 
 // ── GROCERY STORE ─────────────────────────────────────────────────────────────

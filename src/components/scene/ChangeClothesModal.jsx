@@ -65,6 +65,9 @@ export default function ChangeClothesModal({
   settings,
   isUserSettingsLoading,
   presentCharacters,
+  // The user is a target only while they are physically part of the scene. Watching it
+  // (or having sent the cast without them) means they are not there to change clothes.
+  userPresent = true,
   location,
   currentUser,
   onOutfitChanged,
@@ -79,15 +82,25 @@ export default function ChangeClothesModal({
   const [appliedOutfitId, setAppliedOutfitId] = useState(null);
 
   // ── SELECTED PERSON: authoritative closet via the owner adapter ──────────────
+  // With the user absent from the scene, the selector opens on the first selected
+  // character instead of an owner who is not here.
+  const firstCharacterTarget = presentCharacters?.[0]?.id
+    ? { type: "character", id: presentCharacters[0].id }
+    // Nobody is selected and the user is not here: no closet is offered at all.
+    : { type: "character", id: "__none__" };
+  const activeTarget = userPresent
+    ? selectedTarget
+    : (selectedTarget?.type === "user" ? firstCharacterTarget : selectedTarget);
+
   const owner = useMemo(
-    () => resolveClothingOwner(selectedTarget, { settings, presentCharacters, locationId: location?.id }),
-    [selectedTarget, settings, presentCharacters, location?.id]
+    () => resolveClothingOwner(activeTarget, { settings, presentCharacters, locationId: location?.id }),
+    [activeTarget, settings, presentCharacters, location?.id]
   );
 
   // Loading: user target uses the real query loading flag (not !settings.id).
   // Characters are already loaded by the parent (presentCharacters), so a character
   // target is never in a "loading" state — an empty closet is a genuine empty state.
-  const isLoading = selectedTarget.type === "user" ? !!isUserSettingsLoading : false;
+  const isLoading = activeTarget?.type === "user" ? !!isUserSettingsLoading : false;
 
   const grouped = useMemo(() => {
     const map = {};
@@ -218,23 +231,25 @@ export default function ChangeClothesModal({
             <div className="px-4 pb-3 flex-shrink-0">
               <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 px-1">Who is changing?</p>
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-                <button
-                  onClick={() => selectTarget(TARGET_USER)}
-                  className={`flex flex-col items-center gap-1 px-3 py-2 rounded-xl border flex-shrink-0 transition-colors ${
-                    selectedTarget.type === "user" ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/40"
-                  } ${busy ? "opacity-60" : ""}`}
-                >
-                  <div className="w-9 h-9 rounded-full bg-secondary border border-border flex items-center justify-center overflow-hidden">
-                    {userAvatar ? (
-                      <img src={userAvatar} alt="Me" className="w-full h-full object-cover" />
-                    ) : (
-                      <UserIcon className="w-4 h-4 text-muted-foreground" />
-                    )}
-                  </div>
-                  <span className="text-[10px] font-medium text-foreground whitespace-nowrap">{userName || "Me"}</span>
-                </button>
+                {userPresent && (
+                  <button
+                    onClick={() => selectTarget(TARGET_USER)}
+                    className={`flex flex-col items-center gap-1 px-3 py-2 rounded-xl border flex-shrink-0 transition-colors ${
+                      activeTarget?.type === "user" ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/40"
+                    } ${busy ? "opacity-60" : ""}`}
+                  >
+                    <div className="w-9 h-9 rounded-full bg-secondary border border-border flex items-center justify-center overflow-hidden">
+                      {userAvatar ? (
+                        <img src={userAvatar} alt="Me" className="w-full h-full object-cover" />
+                      ) : (
+                        <UserIcon className="w-4 h-4 text-muted-foreground" />
+                      )}
+                    </div>
+                    <span className="text-[10px] font-medium text-foreground whitespace-nowrap">{userName || "Me"}</span>
+                  </button>
+                )}
                 {eligible.map((c) => {
-                  const isSel = selectedTarget.type === "character" && selectedTarget.id === c.id;
+                  const isSel = activeTarget?.type === "character" && activeTarget.id === c.id;
                   const avatar = c.avatar_url || c.image_avatar_url;
                   return (
                     <button

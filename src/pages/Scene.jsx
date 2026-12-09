@@ -33,6 +33,7 @@ import { useShoppingVisit, ShoppingPreferencesGate } from "@/components/scene/Sh
 import useSceneResidenceActions from "@/hooks/useSceneResidenceActions";
 import PurchaseClosetEntryModal from "@/components/closet/PurchaseClosetEntryModal";
 import ChangeClothesModal from "@/components/scene/ChangeClothesModal";
+import { resolveChangeClothesParticipants } from "@/lib/changeClothesParticipants";
 import { isNPCOnShift } from "@/lib/npcShiftUtils";
 import SceneInputBar from "@/components/scene/SceneInputBar";
 import ObserveStageControls from "@/components/scene/ObserveStageControls";
@@ -544,13 +545,8 @@ export default function Scene() {
     return true;
   });
 
-  const changeClothesEligibleCharacters = useMemo(() => {
-    const seen = new Set(); const list = [];
-    const add = (c) => { if (!c || !c.id || seen.has(c.id)) return; seen.add(c.id); list.push(c); };
-    broughtCharacters.forEach(add); homeResidentsPresent.forEach(add); workerCharacters.forEach(add); vgcDistributedNpcs.forEach(add);
-    characters.filter((c) => c.resolved_current_location_id === locationId).forEach(add);
-    return list;
-  }, [broughtCharacters, homeResidentsPresent, workerCharacters, vgcDistributedNpcs, characters, locationId]);
+  // Change Clothes targets only the people actually taking part in THIS scene (declared
+  // beside the cast itself, below) — never the parent place's unselected residents.
 
   const npcsTravelingHere = (() => {
     const traveling = [];
@@ -924,6 +920,10 @@ export default function Scene() {
   }, [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id]);
   const observeCastIdList = observeCastIds || observeDefaultIds;
   const observeCast = observeCandidates.filter((c) => observeCastIdList.includes(c.id));
+  // Change Clothes targets only the people taking part in THIS scene: the selected cast,
+  // or the watched cast while observing. Never the parent place's unselected residents
+  // or employees, and never another account's character unless they were selected.
+  const changeClothesEligibleCharacters = resolveChangeClothesParticipants({ observeMode, observeCast, characters, broughtCharacters });
   const toggleObserveCast = (id) => setObserveCastIds((prev) => {
     const base = prev || observeDefaultIds;
     return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
@@ -2335,6 +2335,7 @@ export default function Scene() {
         onOpenShoppingPreferences={shoppingVisit.destination ? () => shoppingVisit.setOpen(true) : null}
         cityHallPlan={cityHallPlan}
         setShowChangeClothesModal={setShowChangeClothesModal}
+        onOpenWatchParty={() => setWatchVideoActive(true)}
         characterInviter={characterInviter}
         setShowInviteModal={setShowInviteModal}
         onSpawnNpc={spawnNpc}
@@ -2422,7 +2423,7 @@ export default function Scene() {
 
       {/* The paid purchase opens the recipient's real closet entry interface. */}
       <PurchaseClosetEntryModal purchase={pendingClosetEntry} onClose={() => setPendingClosetEntry(null)} onSaved={(saved) => { setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: closetEntrySavedLine(saved, pendingClosetEntry), timestamp: new Date().toISOString() }]); setPendingClosetEntry(null); }} />
-      <ChangeClothesModal isOpen={showChangeClothesModal} onClose={() => setShowChangeClothesModal(false)} settings={settings} isUserSettingsLoading={isUserSettingsLoading} presentCharacters={changeClothesEligibleCharacters} location={location} currentUser={currentUser} userAvatar={currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null} userName={displayName} onOutfitChanged={(targetType) => { if (targetType === 'user') queryClient.invalidateQueries({ queryKey: ['userSettings', currentUser?.email] }); else queryClient.invalidateQueries({ queryKey: ['activeCharacters', currentUser?.email] }); setOutfitVersion((v) => v + 1); setHasUserRequestedImage(true); setSceneImage(null); }} />
+      <ChangeClothesModal isOpen={showChangeClothesModal} onClose={() => setShowChangeClothesModal(false)} settings={settings} isUserSettingsLoading={isUserSettingsLoading} presentCharacters={changeClothesEligibleCharacters} userPresent={!observeMode} location={location} currentUser={currentUser} userAvatar={currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null} userName={displayName} onOutfitChanged={(targetType) => { if (targetType === 'user') queryClient.invalidateQueries({ queryKey: ['userSettings', currentUser?.email] }); else queryClient.invalidateQueries({ queryKey: ['activeCharacters', currentUser?.email] }); setOutfitVersion((v) => v + 1); setHasUserRequestedImage(true); setSceneImage(null); }} />
       {/* What this store visit is for. Confirming it buys nothing — it tells the existing
           shopping activities what this shopper is looking for. */}
       <ShoppingPreferencesGate visit={shoppingVisit} />

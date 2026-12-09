@@ -116,13 +116,20 @@ export function resolveCharacterActiveOutfit(character, options = {}) {
   // modifier category, preserve the resolver's existing fallback via the engine.
   let outfit = null;
   if (rotationEnabled) {
-    const targetCat = forcedCategory || resolveTargetCategory(character, '', null);
-    const group = getGroupForCategory(targetCat);
+    // The actual room/place decides the context — a hotel suite is a living space, not
+    // "no category at all". Never read the parent property's primary category instead.
+    const targetCat = forcedCategory || resolveTargetCategory(character, '', currentLocation?.category || null);
+    // The Today's-Rotation card picks ONE outfit for a whole group (Home = lounge +
+    // sleepwear + bath). That is right for ordinary day wear, but a person who is
+    // sleeping, bathing, working out or swimming wears that activity's own outfit —
+    // a group-wide pick must never replace it.
+    const isGeneralCategory = ['lounge', 'daily_casual'].includes(targetCat);
+    const group = isGeneralCategory ? getGroupForCategory(targetCat) : null;
     if (group) {
       const todayPreview = resolveGroupTodaySelection(character, group);
       if (todayPreview?.state === 'scheduled') outfit = todayPreview.outfit;
     }
-    if (!outfit) outfit = resolveCurrentOutfit(character, '', null, forcedCategory);
+    if (!outfit) outfit = resolveCurrentOutfit(character, '', currentLocation?.category || null, forcedCategory || (isGeneralCategory ? null : targetCat));
   } else {
     outfit = resolveCurrentOutfit(character, '', null, forcedCategory);
   }

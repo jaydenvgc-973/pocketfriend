@@ -108,6 +108,9 @@ export default function SceneActionStrip({
   onOpenShoppingPreferences = null,
   cityHallPlan,
   setShowChangeClothesModal,
+  // Watch Party is the SAME existing media playback the top-of-Scenes button opens —
+  // this is a second way in, never a second player.
+  onOpenWatchParty = null,
   characterInviter,
   setShowInviteModal,
   // Someone new walks into this scene. They are a real character from the moment they
@@ -378,6 +381,18 @@ export default function SceneActionStrip({
           {!inRide && (
             <button onClick={() => setShowChangeClothesModal(true)} disabled={actionCooldown} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`} title={observeMode ? "Change their clothes" : "Change your outfit"}><span className="text-base leading-none">👕</span><span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Change Clothes</span></button>
           )}
+          {/* Watch Party — the same established playback the top of Scenes opens, offered
+              here as its own option beside Watch TV. It plays actual media; Watch TV does
+              not, so the two are never the same button. */}
+          <button
+            onClick={() => onOpenWatchParty?.()}
+            disabled={actionCooldown || !onOpenWatchParty}
+            title="Watch Party — watch something together"
+            className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${(actionCooldown || !onOpenWatchParty) ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}
+          >
+            <span className="text-base leading-none">🍿</span>
+            <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Watch Party</span>
+          </button>
           {/* Take a Ride is the third strip option, outside every folder: it moves the scene
               into the chosen owner's vehicle, so it is never one of the room's activities. */}
           {!inRide && <RideControl onClick={() => onTakeARide?.()} disabled={actionCooldown} />}

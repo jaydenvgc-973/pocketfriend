@@ -104,6 +104,12 @@ const LOCATION_CATEGORY_TO_OUTFIT = {
   outdoor: 'outdoor',
 };
 
+// A temporary accommodation is still a living space. A hotel room, a suite, a guest
+// accommodation or a shelter bed supports the same Home clothing an ordinary residence
+// does — the Home category describes what the clothing is FOR, and never requires the
+// person to be standing at their permanent address.
+const LIVING_SPACE_LOCATION_CATEGORIES = new Set(['hotel', 'shelter']);
+
 /**
  * Get a stable rotation index for a pool of outfits.
  * Uses the day-of-year so it changes daily but is deterministic for the same day.
@@ -201,7 +207,9 @@ export function resolveTargetCategory(character, activityText = '', locationCate
   // ready", "shower", "nap"): a character at work is dressed for work, never in
   // sleepwear or a towel. Uniforms are resolved before this engine runs, so a required
   // uniform still wins over this and over any closet selection.
-  if (character?.vacation_mode !== true && presenceStatus === 'at_work' && locationCategory !== 'gym') return 'work';
+  // Vacation Mode suspends the SCHEDULE, never the clothing: someone who is actually at
+  // work is dressed for work, vacation or not.
+  if (presenceStatus === 'at_work' && locationCategory !== 'gym') return 'work';
 
   // ── PRIORITY 1: BATH STATE ──────────────────────────────────────────────────
   if (ACTIVITY_CATEGORY_MAP[0].activities.some(a => combined.includes(a))) return 'bath';
@@ -233,8 +241,8 @@ export function resolveTargetCategory(character, activityText = '', locationCate
     if (isGymActivity && locationCategory !== 'workplace') return 'gym';
   }
   // Authoritative work presence outranks an activity keyword: a character the records place
-  // at work is working, even when the activity line says "running late".
-  if (character?.vacation_mode !== true && presenceStatus === 'at_work' && locationCategory !== 'gym') return 'work';
+  // at work is working, even when the activity line says "running late" — on vacation too.
+  if (presenceStatus === 'at_work' && locationCategory !== 'gym') return 'work';
   // "Running late", "running errands", "running to work" and "job training" are not workouts.
   const nonWorkoutText = combined
     .replace(/\brunning (late|behind|errands|out|to|through|around|by|into|short on)\b/g, '')
@@ -243,11 +251,11 @@ export function resolveTargetCategory(character, activityText = '', locationCate
   if (locationCategory === 'gym') return 'gym';
 
   // ── PRIORITY 5: WORK ─────────────────────────────────────────────────────────
-  // Vacation Mode suspends employment — work cannot be inferred from presence,
-  // activity, or workplace/business location category. Fall through to the
-  // remaining context (activity, location, home, daily casual).
+  // Vacation Mode suspends the SCHEDULE, never the clothing: actual work presence is
+  // dressed for work, vacation or not. Only the activity word and the building's category
+  // stay suspended while vacationing.
+  if (presenceStatus === 'at_work') return 'work';
   if (character?.vacation_mode !== true) {
-    if (presenceStatus === 'at_work') return 'work';
     if (ACTIVITY_CATEGORY_MAP[10].activities.some(a => combined.includes(a))) return 'work';
     if (locationCategory === 'workplace' || locationCategory === 'business') return 'work';
   }
@@ -265,6 +273,9 @@ export function resolveTargetCategory(character, activityText = '', locationCate
     if (mapped && !isSomeoneElsesHome && !(character?.vacation_mode === true && ['work', 'school'].includes(mapped))) {
       return mapped;
     }
+    // The room they are staying in is a living space, so Home clothing applies there.
+    // Sleeping still resolves to sleepwear above; this is lounging, resting, being in.
+    if (LIVING_SPACE_LOCATION_CATEGORIES.has(locationCategory)) return 'lounge';
   }
   if (ACTIVITY_CATEGORY_MAP[4].activities.some(a => combined.includes(a))) return 'church';
   if (ACTIVITY_CATEGORY_MAP[6].activities.some(a => combined.includes(a))) return 'nightlife';

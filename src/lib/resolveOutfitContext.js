@@ -127,6 +127,10 @@ export function resolveCategoryFromContext(context) {
   if (context.current_location_type) {
     const locMap = {
       home: 'lounge',
+      // A hotel room, suite, guest accommodation or shelter bed is a living space:
+      // Home clothing applies there exactly as it does in an ordinary residence.
+      hotel: 'lounge',
+      shelter: 'lounge',
       gym: 'gym',
       religion: 'church',
       school: context.vacation_mode === true ? null : 'school',
@@ -135,8 +139,10 @@ export function resolveCategoryFromContext(context) {
     };
     const mapped = locMap[context.current_location_type];
     // A residential building that is not this character's own home never selects
-    // home clothing — a visit falls through to Daily Casual.
-    if (mapped === 'lounge' && !context.at_own_home) return 'daily_casual';
+    // home clothing — a visit falls through to Daily Casual. Temporary accommodation
+    // is the exception: it is where this person is actually staying.
+    const isLivingSpace = ['hotel', 'shelter'].includes(context.current_location_type);
+    if (mapped === 'lounge' && !context.at_own_home && !isLivingSpace) return 'daily_casual';
     if (mapped) return mapped;
   }
 

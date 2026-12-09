@@ -456,11 +456,11 @@ function resolveTargetCategory(character, locationCategory) {
   if (/\b(gym|workout|exercise|lifting|cardio|yoga|jogging|running|training)\b/.test(nonWorkout)) return 'gym';
   if (locationCategory === 'gym') return 'gym';
 
-  // Vacation Mode suspends employment — work cannot be inferred from presence,
-  // activity, or workplace/business location category. Fall through to the
-  // remaining context (activity, location, home, daily casual).
+  // Vacation Mode suspends the SCHEDULE, never the clothing: someone who is actually at
+  // work is dressed for work, vacation or not. Only the inferences from an activity word
+  // or a workplace building stay suspended while vacationing.
+  if (presence === 'at_work') return 'work';
   if (character?.vacation_mode !== true) {
-    if (presence === 'at_work') return 'work';
     // Presence recorded as "at school" at the character's own workplace is work presence:
     // a workplace is not a school, and the work category applies.
     if (
@@ -501,6 +501,10 @@ function resolveTargetCategory(character, locationCategory) {
   // change anyone into home clothing merely because the building is residential.
   if (locationCategory === 'home' && (presence === 'home' || !presence)) return 'lounge';
   if (!locationCategory && presence === 'home') return 'lounge';
+  // A hotel room, a suite, a guest accommodation or a shelter bed is a living space:
+  // Home clothing applies there exactly as it does in an ordinary residence. This never
+  // claims the place is the character's home — only that they are staying in it.
+  if (locationCategory === 'hotel' || locationCategory === 'shelter') return 'lounge';
   if (/\b(relaxing|chilling|lounging|watching tv|at home)\b/.test(activity)) return 'lounge';
 
   return 'daily_casual';
@@ -948,7 +952,14 @@ Deno.serve(async (req) => {
         'Formal': ['formal', 'church'],
       };
       const _catOrder = ['lounge', 'sleepwear', 'bath', 'daily_casual', 'outdoor', 'school', 'gym', 'swimwear', 'nightlife', 'date_night', 'special', 'work', 'formal', 'church'];
-      const _groupName = Object.keys(ROTATION_GROUPS).find(g => ROTATION_GROUPS[g].includes(targetCategory)) || null;
+      // A group-wide pick is right for ordinary day wear, but someone who is sleeping,
+      // bathing, working out or swimming wears THAT activity's own outfit. Only the two
+      // general categories rotate as a whole group, so a Home-group pick can never dress
+      // a sleeping person in a lounging outfit.
+      const _groupGeneral = targetCategory === 'lounge' || targetCategory === 'daily_casual';
+      const _groupName = _groupGeneral
+        ? (Object.keys(ROTATION_GROUPS).find(g => ROTATION_GROUPS[g].includes(targetCategory)) || null)
+        : null;
       if (_groupName) {
         const _groupCats = ROTATION_GROUPS[_groupName];
         const _groupPool = outfits.filter(o => _groupCats.includes(o.category));
