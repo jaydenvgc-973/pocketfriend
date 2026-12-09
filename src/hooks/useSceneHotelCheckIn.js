@@ -245,11 +245,19 @@ export default function useSceneHotelCheckIn({
       for (const id of plan.characterIds) {
         try {
           const record = await base44.entities.Character.get(id);
-          const existingIds = Array.isArray(record?.vacation_location_ids) ? record.vacation_location_ids : [];
+          // THIS VACATION'S OWN AUTHORIZATION — never an accumulation.
+          // Each activation of Vacation Mode is one specific vacation with its own chosen
+          // destinations. A place this character vacationed at before is not authorized for
+          // this one, and their permanent residence is never added on their behalf: only the
+          // destination and the Vacation Home the check-in actually establishes are written.
+          const permanentHomeIds = [record?.current_home_location_id, record?.home_location_id].filter(Boolean);
           const nowIso = new Date().toISOString();
+          const thisVacationIds = [...new Set([plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))]
+            // The permanent residence is written only when it IS the place being stayed in.
+            .filter((locId) => !permanentHomeIds.includes(locId) || locId === plan.vacation.homeLocationId);
           await base44.entities.Character.update(id, {
             vacation_mode: true,
-            vacation_location_ids: [...new Set([...existingIds, plan.vacation.destinationId, plan.vacation.homeLocationId].filter(Boolean))],
+            vacation_location_ids: thisVacationIds,
             vacation_home_location_id: plan.vacation.homeLocationId,
             vacation_home_unit_id: plan.vacation.unitId,
             // The stay IS their presence: while they are checked in, the hotel is where they

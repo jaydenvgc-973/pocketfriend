@@ -63,10 +63,10 @@ function SceneInputBar({ inputText, setInputText, narratorMode, setNarratorMode,
           onMouseDown={(e) => { e.preventDefault(); if (!isGenerating) onContinue?.(); }}
           onClick={(e) => e.preventDefault()}
           disabled={isGenerating}
-          title="Let the characters keep talking on their own"
+          title="Let the characters start the moment, or carry it on, on their own"
           className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-secondary text-muted-foreground hover:text-foreground disabled:opacity-50 transition-colors"
         >
-          <Play className="w-3 h-3" /> {isGenerating ? "Talking..." : "Let them continue"}
+          <Play className="w-3 h-3" /> {isGenerating ? "Talking..." : "Let Them Start or Continue"}
         </button>
       </div>
 

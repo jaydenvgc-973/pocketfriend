@@ -8,6 +8,7 @@ import { carLabel } from "@/lib/ownerBelongings";
 import { getUnitById, getUnitZoneName } from "@/lib/residentialUnits";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
+import { getCommunalSpace } from "@/lib/communalSpaces";
 
 /**
  * The zones offered for the space chosen in the space dropdown beneath the picture.
@@ -22,6 +23,15 @@ import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
  */
 function zonesForSpace(location, zones, spaceId) {
   if (!location || !spaceId) return zones;
+  // A Communal / Public Space keeps only the rooms assigned to itself. A park's trail and
+  // lawn are not a hotel's lobby, restaurant or fitness center, even when both sit inside
+  // the same World. When the occupied space has no rooms configured the dropdown stays
+  // empty — it never borrows the rest of the property as a fallback.
+  const communal = getCommunalSpace(location, spaceId);
+  if (communal) {
+    const ownedCommunal = new Set((communal.zone_names || []).filter(Boolean));
+    return zones.filter((z) => z?.zone_name && ownedCommunal.has(z.zone_name));
+  }
   const workspace = getWorkplaceById(location, spaceId);
   let assigned = workspace ? workspace.zone_names || [] : null;
   if (!workspace) {

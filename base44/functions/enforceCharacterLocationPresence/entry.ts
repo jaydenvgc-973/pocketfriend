@@ -391,6 +391,26 @@ function resolveValidSleepLocationId(character, locationMap) {
       return character.vacation_home_location_id;
     }
   }
+  // ── VACATION MODE: THE PERMANENT RESIDENCE IS NEVER THE SLEEP TARGET ─────
+  // While Vacation Mode is ON, a sleep, nap or rest resolves inside the vacation the user
+  // authorized: the designated Vacation Home when it is available, otherwise a place the
+  // user selected for THIS vacation, otherwise the place the character already is. It never
+  // falls back to the permanent residence — a character staying in a shared World is not
+  // relocated home just to sleep, because they can already rest where they are.
+  if (character.vacation_mode === true) {
+    const vacIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
+    const currentId = character.resolved_current_location_id;
+    if (currentId && locationMap[currentId] &&
+        (vacIds.length === 0 || vacIds.includes(currentId)) &&
+        isValidSleepLocation(locationMap[currentId])) {
+      return currentId;
+    }
+    const authorized = vacIds.find((locId) => locationMap[locId] && isValidSleepLocation(locationMap[locId]));
+    if (authorized) return authorized;
+    const permanentHomeIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
+    if (currentId && !permanentHomeIds.includes(currentId)) return currentId;
+    return null;
+  }
   if (character.temporary_housing_location_id && locationMap[character.temporary_housing_location_id]) {
     return character.temporary_housing_location_id;
   }

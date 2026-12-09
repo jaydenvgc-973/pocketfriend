@@ -675,7 +675,7 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
       if (sleepHomeId) {
         return {
           resolved_current_location_id: sleepHomeId,
-          resolved_current_location_name: sleepHomeLoc?.name || 'Home',
+          resolved_current_location_name: sleepHomeLoc?.name || character.resolved_current_location_name || 'Home',
           resolved_location_type: 'home',
           resolved_presence_status: 'sleeping',
           resolved_source_reason: sleepSourceReason,
@@ -704,6 +704,19 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
         resolved_source_reason: sleepSourceReason,
         resolved_zone: null,
         home_resolution_failed: !sleepHomeLoc,
+      };
+    }
+    // During a vacation the character sleeps where the vacation already placed them —
+    // never reported as unresolved and never sent to a residence outside the vacation.
+    if (character.vacation_mode === true && character.resolved_current_location_id) {
+      return {
+        resolved_current_location_id: character.resolved_current_location_id,
+        resolved_current_location_name: character.resolved_current_location_name || 'Vacation',
+        resolved_location_type: 'home',
+        resolved_presence_status: 'sleeping',
+        resolved_source_reason: 'vacation_sleep_preserved',
+        resolved_zone: null,
+        home_resolution_failed: false,
       };
     }
     // Sleeping but no valid home
@@ -1059,11 +1072,29 @@ function isValidSleepCategory(location) {
 }
 
 function resolveSleepHomeId(character, locationMap) {
-  // VACATION HOME AUTHORITY: When Vacation Mode is ON and a Vacation Home is designated,
-  // the Vacation Home is the authoritative sleep location — not the permanent home.
+  // ── VACATION AUTHORITY ────────────────────────────────────────────────────
+  // While Vacation Mode is ON the permanent residence is never a sleep target. The
+  // designated Vacation Home is used; if it is not available right now, a place the user
+  // authorized for THIS vacation is used; failing that the character stays where they
+  // already are. They can sleep, nap and rest inside the authorized vacation space, so
+  // nothing pulls them back to a residence they are not authorized to be in during it.
   // Mirrors resolveValidSleepLocationId in enforceCharacterLocationPresence.
-  if (character.vacation_mode === true && character.vacation_home_location_id && locationMap[character.vacation_home_location_id]) {
-    return character.vacation_home_location_id;
+  if (character.vacation_mode === true) {
+    const vacHomeId = character.vacation_home_location_id;
+    if (vacHomeId && locationMap[vacHomeId]) return vacHomeId;
+    const authorizedIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
+    const currentId = character.resolved_current_location_id;
+    if (currentId && locationMap[currentId] &&
+        (authorizedIds.length === 0 || authorizedIds.includes(currentId)) &&
+        isValidSleepCategory(locationMap[currentId])) {
+      return currentId;
+    }
+    const authorized = authorizedIds.find((locId) => locationMap[locId] && isValidSleepCategory(locationMap[locId]));
+    if (authorized) return authorized;
+    // No eligible place inside this vacation — keep the committed vacation presence.
+    return currentId && currentId !== character.current_home_location_id && currentId !== character.home_location_id
+      ? currentId
+      : null;
   }
   if (character.temporary_housing_location_id && locationMap[character.temporary_housing_location_id]) {
     return character.temporary_housing_location_id;
@@ -1508,14 +1539,17 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   // low-energy home state trusted from DB (no window required).
   const sleepState = getCharacterSleepState(character, locationMap);
 
+  // A rest happens in the space they are actually in — the residence, guest room or suite,
+  // named with the place it sits in, never the bare building and never another address.
+  const restSpaceName = presencePlaceName(character, locationMap, character.resolved_current_location_id) || locName;
   if (sleepState.isSleeping) {
-    return { status: 'sleeping', label: 'Sleeping', sublabel: locName, isTransit: false, isSleeping: true };
+    return { status: 'sleeping', label: 'Sleeping', sublabel: restSpaceName, isTransit: false, isSleeping: true };
   }
   if (sleepState.isNapping) {
-    return { status: 'napping', label: 'Napping', sublabel: locName, isTransit: false, isSleeping: true };
+    return { status: 'napping', label: 'Napping', sublabel: restSpaceName, isTransit: false, isSleeping: true };
   }
   if (presenceStatus === 'resting') {
-    return { status: 'resting', label: 'Resting', sublabel: locName, isTransit: false, isSleeping: true };
+    return { status: 'resting', label: 'Resting', sublabel: restSpaceName, isTransit: false, isSleeping: true };
   }
 
   // Critical needs override — hunger/health emergencies must surface
