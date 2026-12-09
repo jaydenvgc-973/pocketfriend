@@ -300,6 +300,9 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 } else if (presence.status === 'at_work') {
                   IconComponent = Briefcase;
                   color = 'text-blue-400';
+                  // The establishment and the place it sits in — the same shape as Home,
+                  // Hospitalized and Incarcerated.
+                  label = presence.sublabel ? `Working at ${presence.sublabel}` : 'Working';
                 } else if (presence.status === 'at_school') {
                   IconComponent = BookOpen;
                   color = 'text-amber-400';

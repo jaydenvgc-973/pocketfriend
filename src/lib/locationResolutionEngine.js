@@ -1354,6 +1354,22 @@ function homeResidenceName(character, loc) {
   return null;
 }
 
+/**
+ * Where a person is actually working — the same shape as the other presence lines:
+ * the establishment they reported to, and the place that establishment sits in.
+ *   "Agency, Gateway House" · "Ashwood Pets, Briarwick City" · "Anderson's Bar"
+ * A business inside a property is never named by the building alone, and a standalone
+ * business is never named twice.
+ */
+function workPlaceName(character, locationMap, locationId, fallbackName) {
+  const workplace = resolveWorkplaceIdentity(character, locationMap, locationId);
+  const placeName = (locationId && locationMap?.[locationId]?.name) || fallbackName || null;
+  if (workplace?.name && placeName && workplace.name.trim().toLowerCase() !== placeName.trim().toLowerCase()) {
+    return `${workplace.name}, ${placeName}`;
+  }
+  return workplace?.name || placeName || null;
+}
+
 export function getCharacterLivePresence(character, locationMap = {}) {
   if (!character) return { status: 'unknown', label: 'Unknown', sublabel: null, isTransit: false, isSleeping: false };
 
@@ -1384,10 +1400,12 @@ export function getCharacterLivePresence(character, locationMap = {}) {
     _isCharacterCurrentlyOnAnyShift(character, locationMap)) {
     // The establishment they work in, when the property holds one that employs them —
     // the building is only its address.
-    const _workplace = resolveWorkplaceIdentity(character, locationMap, character.resolved_current_location_id);
-    const _workName = _workplace?.name ||
-      character.resolved_current_location_name ||
-      character.occupation_location_name || 'Work';
+    const _workName = workPlaceName(
+      character,
+      locationMap,
+      character.resolved_current_location_id,
+      character.resolved_current_location_name || character.occupation_location_name
+    ) || 'Work';
     return { status: 'at_work', label: 'At work', sublabel: _workName, isTransit: false, isSleeping: false };
   }
 
@@ -1460,8 +1478,15 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   const liveLocName = resolved.resolved_current_location_name || liveLoc?.name || locName;
 
   if (liveStatus === 'at_work') {
-    // Name the business the person actually reported to, never the building alone.
-    return { status: 'at_work', label: 'At work', sublabel: resolved.resolved_workplace_name || liveLocName || character.occupation_location_name || 'Work', isTransit: false, isSleeping: false };
+    // Name the business the person actually reported to, together with the place it sits
+    // in — never the building alone, and never a whole World without the business.
+    return {
+      status: 'at_work',
+      label: 'At work',
+      sublabel: workPlaceName(character, locationMap, liveLocId, liveLocName || character.occupation_location_name) || 'Work',
+      isTransit: false,
+      isSleeping: false,
+    };
   }
   if (liveStatus === 'at_school') {
     const schoolLoc = locationMap[character.education_location_id];

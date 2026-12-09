@@ -37,6 +37,7 @@ import SchoolEnrollmentSection from "@/components/location/SchoolEnrollmentSecti
 import ReligiousMemberSection from "@/components/location/ReligiousMemberSection";
 import { Link } from "react-router-dom";
 import EnvironmentManager from "@/components/location/EnvironmentManager";
+import CommunalSpacesSection from "@/components/location/CommunalSpacesSection";
 import WorkplaceManager from "@/components/location/WorkplaceManager";
 import GatewayResidencyModal from "@/components/location/GatewayResidencyModal";
 import SchoolStudentsModal from "@/components/location/SchoolStudentsModal";
@@ -1461,6 +1462,20 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         additionalCategories={form.additional_categories || []}
       />
 
+      {/* ── COMMUNAL / PUBLIC SPACES ──
+          The third internal location type, beside Living Spaces and Workspaces: a park, a
+          beach, a plaza, a courtyard. Its own rooms, description, setting, city and Entry
+          Point, inside this property or World — no employment or residential requirement. */}
+      <CommunalSpacesSection
+        environments={form.environments || []}
+        onChange={(list) => update("environments", list)}
+        zones={form.zones}
+        housingContext={form.resident_housing_context || {}}
+        onChangeHousingContext={(ctx) => update("resident_housing_context", ctx)}
+        worldCity={isWorldMode ? form.name : ""}
+        isWorld={isWorldMode}
+      />
+
       {/* ── WORKPLACES INSIDE THIS HOME ──
           Several independent businesses can operate in one Home. Each is its own
           establishment; the property keeps its Home category, its residents and its
@@ -1954,7 +1969,7 @@ export default function Locations() {
         const withCity = (space) => (String(space?.city || "").trim() ? space : { ...space, city: worldCityName });
         saveData.workplaces = (saveData.workplaces || []).map(withCity);
         saveData.residential_units = (saveData.residential_units || []).map(withCity);
-        saveData.environments = (saveData.environments || []).map(e => (e?.type === "residential" ? withCity(e) : e));
+        saveData.environments = (saveData.environments || []).map(e => (e?.type === "residential" || e?.type === "community" ? withCity(e) : e));
       }
     }
 

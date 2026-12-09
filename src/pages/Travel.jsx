@@ -41,6 +41,7 @@ import ApartmentSwitcher from "@/components/scene/ApartmentSwitcher";
 import ResidentPresenceList from "@/components/travel/ResidentPresenceList";
 import { getAssignableUnits, getResidentialUnits, getActiveUnitOccupantIds, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName } from "@/lib/locationWorkspaces";
+import { communalSpaces, getCommunalSpaceZoneName, isCommunalSpaceId } from "@/lib/communalSpaces";
 import { spaceCity } from "@/lib/residentialCity";
 
 
@@ -85,6 +86,9 @@ export default function Travel() {
   // The businesses configured inside this property (Places > Workplaces). Each one is a
   // destination of its own, listed after the apartments in the same dropdown.
   const selectedWorkplaces = getWorkplaceSpaces(selectedLocation);
+  // The Communal / Public Spaces configured inside this property or World (Places >
+  // Environments, type Communal / Public). Each is a place of its own to visit.
+  const selectedCommunalSpaces = communalSpaces(selectedLocation);
   // The apartment / room / workplace belongs to the property: choosing another
   // destination releases it.
   useEffect(() => { setSelectedUnitId(null); }, [selectedLocation?.id]);
@@ -96,6 +100,9 @@ export default function Travel() {
    */
   const getSelectedSpaceZoneName = (loc) => {
     if (!selectedUnitId) return null;
+    if (isCommunalSpaceId(selectedUnitId)) {
+      return getCommunalSpaceZoneName(loc, communalSpaces(loc).find((s) => s.spaceId === selectedUnitId)) || null;
+    }
     return getWorkplaceZoneName(loc, getWorkplaceById(loc, selectedUnitId)) || getUnitZoneName(loc, selectedUnitId);
   };
   const [distributeResult, setDistributeResult] = useState(null);
@@ -742,7 +749,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
     const params = new URLSearchParams({ locationId });
     // A chosen apartment, patient room, cell or workplace travels with a solo visit to
     // that property — the destination is that space, never the property as a whole.
-    if (selectedUnitId && (getResidentialUnits(location).some((u) => u.unit_id === selectedUnitId) || getWorkplaceById(location, selectedUnitId))) params.set("unitId", selectedUnitId);
+    if (selectedUnitId && (getResidentialUnits(location).some((u) => u.unit_id === selectedUnitId) || getWorkplaceById(location, selectedUnitId) || isCommunalSpaceId(selectedUnitId))) params.set("unitId", selectedUnitId);
     const unitZone = getSelectedSpaceZoneName(location);
     if (unitZone) params.set("zoneName", unitZone);
     navigate(`/scene?${params.toString()}`);
@@ -1041,11 +1048,12 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                         {selectedCharacterIds.length === 0 ? "Going alone" : `${selectedCharacterIds.length + 1} people`}
                       </p>
                     )}
-                    {(selectedUnits.length > 0 || selectedWorkplaces.length > 0) && (
+                    {(selectedUnits.length > 0 || selectedWorkplaces.length > 0 || selectedCommunalSpaces.length > 0) && (
                       <div className="mt-1">
                         <ApartmentSwitcher
                           units={selectedUnits}
                           workspaces={selectedWorkplaces}
+                          communalSpaces={selectedCommunalSpaces}
                           activeUnitId={selectedUnitId}
                           onSelect={setSelectedUnitId}
                           location={selectedLocation}
