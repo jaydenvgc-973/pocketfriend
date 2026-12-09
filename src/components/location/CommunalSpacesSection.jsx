@@ -3,6 +3,7 @@ import { Plus, Trash2, Users, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SpaceZoneCreator from "@/components/location/SpaceZoneCreator";
+import WorkplaceZoneImages from "@/components/location/WorkplaceZoneImages";
 import { communalDescription } from "@/lib/communalSpaces";
 
 /**
@@ -30,6 +31,12 @@ export default function CommunalSpacesSection({
   onChangeHousingContext = null,
   worldCity = "",
   isWorld = false,
+  locationName = "",
+  category = "",
+  subtype = [],
+  locationDescription = "",
+  onAddZoneImage = null,
+  onRemoveZoneImage = null,
 }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -222,6 +229,26 @@ export default function CommunalSpacesSection({
                       const clean = addZone(name);
                       if (clean) patch(env.id, { zone_names: [...(env.zone_names || []), clean] });
                     }}
+                  />
+                )}
+
+                {/* The pictures of each room of THIS space. A room assigned here shows its
+                    own images, generated or uploaded inside this space's own configuration —
+                    the same zone image editor the workspaces and residences already use. */}
+                {onAddZoneImage && (
+                  <WorkplaceZoneImages
+                    workplace={{
+                      ...env,
+                      description: communalDescription({ resident_housing_context: housingContext }, env.id) || env.description || "",
+                    }}
+                    locationZones={zones}
+                    locationName={locationName}
+                    category={category}
+                    subtype={subtype}
+                    locationDescription={locationDescription}
+                    otherWorkplaces={spaces.filter((s) => s.id !== env.id)}
+                    onAddImage={(zoneName, url) => onAddZoneImage(env.id, zoneName, url)}
+                    onRemoveImage={(zoneName, url) => onRemoveZoneImage?.(env.id, zoneName, url)}
                   />
                 )}
               </div>

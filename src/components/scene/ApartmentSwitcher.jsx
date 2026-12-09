@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Building, ChevronDown } from "lucide-react";
 import { getUnitKind, getUnitLabel } from "@/lib/residentialUnits";
 import { getUnitGroups } from "@/lib/unhousedLivingSpace";
+import { districtKey } from "@/lib/spaceDesignations";
 
 /**
  * ApartmentSwitcher
@@ -116,6 +117,59 @@ export default function ApartmentSwitcher({
   // A workplace is shown by its own name, exactly as Places stores it.
   const buttonLabel = activeWorkspace ? activeWorkspace.name : activeCommunal ? activeCommunal.name : active ? getUnitLabel(active.unit_name, location) : noneText;
 
+  // ── DISTRICTS ──────────────────────────────────────────────────────────────
+  // Inside a World, each living space, workplace and public space may already record the
+  // City/District it sits in. When any of them does, the list is organized by district —
+  // the areas the user established — and each area keeps its own homes, workplaces and
+  // public spaces. Nothing is renamed or reassigned; a property without districts keeps
+  // exactly the list it had.
+  const context = location?.resident_housing_context || {};
+  const districtOf = (spaceId) => String(context[districtKey(spaceId)] || "").trim();
+  const allSpaceIds = [
+    ...units.map((u) => u.unit_id),
+    ...workspaces.map((w) => w.unit_id),
+    ...communalSpaces.map((s) => s.spaceId),
+  ];
+  const hasDistricts = allSpaceIds.some((id) => districtOf(id));
+
+  const sections = (() => {
+    if (!hasDistricts) {
+      const out = [];
+      unitGroups.forEach((group) => out.push({
+        key: `units_${group.key}`,
+        label: showGroupLabels ? group.label : null,
+        units: group.units, workspaces: [], communalSpaces: [],
+      }));
+      if (workspaces.length > 0) out.push({ key: "workplaces", label: "Workplaces", units: [], workspaces, communalSpaces: [] });
+      if (communalSpaces.length > 0) out.push({ key: "communal", label: "Public spaces", units: [], workspaces: [], communalSpaces });
+      return out;
+    }
+    // District order follows the World's own zone order, then anything else alphabetically.
+    const zoneOrder = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
+    const names = [...new Set(allSpaceIds.map(districtOf).filter(Boolean))]
+      .sort((a, b) => {
+        const ia = zoneOrder.indexOf(a);
+        const ib = zoneOrder.indexOf(b);
+        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
+      });
+    const out = names.map((district) => ({
+      key: `district_${district}`,
+      label: district,
+      units: units.filter((u) => districtOf(u.unit_id) === district),
+      workspaces: workspaces.filter((w) => districtOf(w.unit_id) === district),
+      communalSpaces: communalSpaces.filter((s) => districtOf(s.spaceId) === district),
+    }));
+    const rest = {
+      units: units.filter((u) => !districtOf(u.unit_id)),
+      workspaces: workspaces.filter((w) => !districtOf(w.unit_id)),
+      communalSpaces: communalSpaces.filter((s) => !districtOf(s.spaceId)),
+    };
+    if (rest.units.length || rest.workspaces.length || rest.communalSpaces.length) {
+      out.push({ key: "unassigned", label: "Elsewhere in this World", ...rest });
+    }
+    return out;
+  })();
+
   const choose = (unitId) => {
     setOpen(false);
     onSelect(unitId);
@@ -163,14 +217,14 @@ export default function ApartmentSwitcher({
                 {!active && !activeWorkspace && !activeCommunal && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
               </button>
             )}
-            {unitGroups.map((group) => (
-              <div key={group.key}>
-                {showGroupLabels && (
+            {sections.map((section) => (
+              <div key={section.key}>
+                {section.label && (
                   <p className="px-3 pt-1.5 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    {group.label}
+                    {section.label}
                   </p>
                 )}
-                {group.units.map((unit) => {
+                {section.units.map((unit) => {
                   const isActive = unit.unit_id === activeUnitId;
                   return (
                     <button key={unit.unit_id} onClick={() => choose(unit.unit_id)} className={optionClass(isActive)}>
@@ -179,14 +233,7 @@ export default function ApartmentSwitcher({
                     </button>
                   );
                 })}
-              </div>
-            ))}
-            {workspaces.length > 0 && (
-              <>
-                <p className="px-3 pt-2 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider border-t border-border mt-1">
-                  Workplaces
-                </p>
-                {workspaces.map((workspace) => {
+                {section.workspaces.map((workspace) => {
                   const isActive = workspace.unit_id === activeUnitId;
                   return (
                     <button key={workspace.unit_id} onClick={() => choose(workspace.unit_id)} className={optionClass(isActive)}>
@@ -195,14 +242,7 @@ export default function ApartmentSwitcher({
                     </button>
                   );
                 })}
-              </>
-            )}
-            {communalSpaces.length > 0 && (
-              <>
-                <p className="px-3 pt-2 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider border-t border-border mt-1">
-                  Public spaces
-                </p>
-                {communalSpaces.map((space) => {
+                {section.communalSpaces.map((space) => {
                   const isActive = space.spaceId === activeUnitId;
                   return (
                     <button key={space.spaceId} onClick={() => choose(space.spaceId)} className={optionClass(isActive)}>
@@ -211,8 +251,8 @@ export default function ApartmentSwitcher({
                     </button>
                   );
                 })}
-              </>
-            )}
+              </div>
+            ))}
           </div>
         </div>,
         document.body
