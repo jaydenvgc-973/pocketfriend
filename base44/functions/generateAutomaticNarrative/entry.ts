@@ -257,6 +257,34 @@ Deno.serve(async (req) => {
       ? `${_workplaceHereName} — the business inside ${resolvedLocationName}`
       : resolvedLocationName;
 
+    // ── THE SPACE INSIDE THE PLACE ────────────────────────────────────────────
+    // A person is in a specific residence, guest room or suite — not in a whole
+    // World. The unit, the establishment it belongs to and the place are read from
+    // the records that already hold them; nothing is created or reassigned.
+    // "S2, The Maravelle Grand Resort, Isla Maravelle" — never the place alone,
+    // and never a building standing in for the establishment inside it.
+    if (location && character.resolved_presence_status !== 'at_work') {
+      const _units = Array.isArray(location.residential_units) ? location.residential_units : [];
+      let _unit = null;
+      if (character.vacation_mode === true && character.vacation_home_unit_id) {
+        _unit = _units.find((u) => u.unit_id === character.vacation_home_unit_id) || null;
+      }
+      if (!_unit) {
+        _unit = _units.find((u) => (u.occupant_character_ids || []).includes(characterId)) || null;
+      }
+      const _unitWorkplace = _unit
+        ? (location.workplaces || []).find(
+            (w) => w.workplace_id === (location.resident_housing_context || {})[`workplace_ref:${_unit.unit_id}`]
+          )
+        : null;
+      const _parts = [];
+      for (const part of [_unit?.unit_name, _unitWorkplace?.name, location.name]) {
+        const value = (part || '').trim();
+        if (value && !_parts.some((seen) => seen.toLowerCase() === value.toLowerCase())) _parts.push(value);
+      }
+      if (_parts.length > 0) resolvedLocationName = _parts.join(', ');
+    }
+
     console.log(`[generateAutomaticNarrative] Location: ${resolvedLocationName} (${locationId || 'none'})${_workplaceHereName ? ` | establishment: ${_workplaceHereName}` : ''}`);
 
     // ── USER PRESENCE — consume state the app already tracks ────────────────
@@ -632,7 +660,10 @@ Deno.serve(async (req) => {
     // ONLY place/presence-assertion lines are touched here. Sleep, passed-out and recovery
     // guidance passes through untouched — those systems are outside this repair's scope.
     if (canonicalLoaded && authoritativeState && character.resolved_current_location_name) {
-      const authNameRaw = character.resolved_current_location_name;
+      // The space the character is actually in (residence/room, the establishment it
+      // belongs to, then the place) — already composed from this same authoritative
+      // state above. Falling back to the stored field keeps rabbit holes intact.
+      const authNameRaw = resolvedLocationName || character.resolved_current_location_name;
       const authPresenceRaw = character.resolved_presence_status || '';
       const authPresence = authPresenceRaw.replace(/_/g, ' ');
       const snapshotAtWork = authPresenceRaw === 'at_work';

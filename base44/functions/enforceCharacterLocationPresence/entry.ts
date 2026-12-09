@@ -2225,6 +2225,26 @@ Deno.serve(async (req) => {
     const locationMap = {};
     for (const loc of locations) locationMap[loc.id] = loc;
 
+    // ── SHARED LOCATIONS (any owner) ───────────────────────────────────────────
+    // A World, hotel or venue shared with this account is reachable everywhere in
+    // the app — Travel, Scenes, Who's Here and the homepage all read it — so the
+    // presence authority must read it too. Without it, a character staying in a
+    // shared World resolved to their permanent home, and every narrative, card and
+    // geotag described a place they had already left. Same query the rest of the
+    // app uses (fetchAllLocationsForUser Query 2: scope === 'shared').
+    try {
+      const sharedLocs = await base44.asServiceRole.entities.LocationReference.filter(
+        { scope: 'shared' },
+        '-created_date',
+        200
+      );
+      for (const loc of sharedLocs || []) {
+        if (!locationMap[loc.id]) locationMap[loc.id] = loc;
+      }
+    } catch (e) {
+      console.warn(`[enforceCharacterLocationPresence] shared location load failed (non-blocking): ${e.message}`);
+    }
+
     // ── ADMIN-SHARED MEDICAL LOCATIONS (hospitalization fallback) ──────────────
     // Admin-shared medical-category locations (scope: 'shared', created_by_role:
     // 'admin') are eligible hospitalization destinations — same shared-location

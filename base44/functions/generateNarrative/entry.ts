@@ -716,7 +716,7 @@ Deno.serve(async (req) => {
       }
     } catch (_) { /* authority unreachable — the record in hand is its last committed state */ }
 
-    const resolvedLocationName = char.resolved_current_location_name || null;
+    let resolvedLocationName = char.resolved_current_location_name || null;
     const resolvedPresenceStatus = char.resolved_presence_status || null;
     const resolvedLocationType = char.resolved_location_type || null;
 
@@ -751,6 +751,31 @@ Deno.serve(async (req) => {
         ).catch(() => []);
         const locRecord = locList?.[0] || null;
         if (locRecord) {
+          // THE SPACE INSIDE THE PLACE — the residence, guest room or suite the
+          // character actually occupies, the establishment it belongs to, then the
+          // place itself. Read from records that already hold it; never the place
+          // alone, and never a building standing in for the business inside it.
+          if (char.resolved_presence_status !== 'at_work') {
+            const _units = Array.isArray(locRecord.residential_units) ? locRecord.residential_units : [];
+            let _unit = null;
+            if (char.vacation_mode === true && char.vacation_home_unit_id) {
+              _unit = _units.find((u) => u.unit_id === char.vacation_home_unit_id) || null;
+            }
+            if (!_unit) {
+              _unit = _units.find((u) => (u.occupant_character_ids || []).includes(char.id)) || null;
+            }
+            const _unitWorkplace = _unit
+              ? (locRecord.workplaces || []).find(
+                  (w) => w.workplace_id === (locRecord.resident_housing_context || {})[`workplace_ref:${_unit.unit_id}`]
+                )
+              : null;
+            const _parts = [];
+            for (const part of [_unit?.unit_name, _unitWorkplace?.name, locRecord.name]) {
+              const value = (part || '').trim();
+              if (value && !_parts.some((seen) => seen.toLowerCase() === value.toLowerCase())) _parts.push(value);
+            }
+            if (_parts.length > 0) resolvedLocationName = _parts.join(', ');
+          }
           const zones = (locRecord.zones || []).filter(z => z.zone_name);
           if (zones.length > 0) {
             // Activity→zone map with the object that canonically exists in each zone
