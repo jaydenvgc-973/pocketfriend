@@ -1081,7 +1081,10 @@ function resolveSleepHomeId(character, locationMap) {
   // Mirrors resolveValidSleepLocationId in enforceCharacterLocationPresence.
   if (character.vacation_mode === true) {
     const vacHomeId = character.vacation_home_location_id;
-    if (vacHomeId && locationMap[vacHomeId]) return vacHomeId;
+    // The designation is the user's authority. A Vacation Home missing from the loaded
+    // map is a lookup gap, never proof the place is gone — and the one outcome that is
+    // never acceptable is sending the character back to their permanent residence.
+    if (vacHomeId) return vacHomeId;
     const authorizedIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
     const currentId = character.resolved_current_location_id;
     if (currentId && locationMap[currentId] &&
@@ -1498,6 +1501,13 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   const loc = locationMap[character.resolved_current_location_id];
   const locName = loc?.name || character.resolved_current_location_name || null;
 
+  // ONE TRUTH, computed once: the schedule-, sleep- and travel-anchored resolution.
+  // Every branch below reads THIS instead of the stored resolved_* fields, so a stored
+  // location that lags a schedule change — or that still names the permanent residence
+  // while the character is staying somewhere else — can never be displayed as where the
+  // character actually is.
+  const resolved = resolveCharacterLocation(character, locationMap);
+
   // ── PRIORITY 1: OVERRIDES ──────────────────────────────────────────────────
   const presenceStatus = character.resolved_presence_status || character.location_status;
 
@@ -1541,7 +1551,11 @@ export function getCharacterLivePresence(character, locationMap = {}) {
 
   // A rest happens in the space they are actually in — the residence, guest room or suite,
   // named with the place it sits in, never the bare building and never another address.
-  const restSpaceName = presencePlaceName(character, locationMap, character.resolved_current_location_id) || locName;
+  const restSpaceName = presencePlaceName(
+    character,
+    locationMap,
+    resolved.resolved_current_location_id || character.resolved_current_location_id
+  ) || locName;
   if (sleepState.isSleeping) {
     return { status: 'sleeping', label: 'Sleeping', sublabel: restSpaceName, isTransit: false, isSleeping: true };
   }
@@ -1596,7 +1610,6 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   // the live schedule. resolveCharacterLocation is the single resolver shared with the Travel
   // page — Home/Chat/Travel read one truth. (Sleep/napping/resting/rabbit_hole/blocking states
   // were already handled above via getCharacterSleepState + committed crisis flags.)
-  const resolved = resolveCharacterLocation(character, locationMap);
   const liveStatus = resolved.resolved_presence_status;
   const liveLocId = resolved.resolved_current_location_id;
   const liveLoc = liveLocId ? locationMap[liveLocId] : null;

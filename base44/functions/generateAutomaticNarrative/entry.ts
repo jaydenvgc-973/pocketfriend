@@ -283,6 +283,12 @@ Deno.serve(async (req) => {
         if (value && !_parts.some((seen) => seen.toLowerCase() === value.toLowerCase())) _parts.push(value);
       }
       if (_parts.length > 0) resolvedLocationName = _parts.join(', ');
+      // THE ENVIRONMENT IS THE SPACE THEY ARE IN — the unit's own description, else the
+      // establishment's. A whole place's description describes the place, not the room:
+      // a World's description is a city, which leaves the writer to invent the interior
+      // and is the door through which a character ended up in their permanent home.
+      const _spaceDescription = (_unit?.description || '').trim() || (_unitWorkplace?.description || '').trim();
+      if (_spaceDescription) locationDescription = _spaceDescription;
     }
 
     console.log(`[generateAutomaticNarrative] Location: ${resolvedLocationName} (${locationId || 'none'})${_workplaceHereName ? ` | establishment: ${_workplaceHereName}` : ''}`);
@@ -533,7 +539,12 @@ Deno.serve(async (req) => {
     // apartment instead of a generic house — never in an invented room.
     let homeUnitName = null;
     if (location && Array.isArray(location.residential_units)) {
-      const _unit = location.residential_units.find(u => (u.occupant_character_ids || []).includes(characterId));
+      // The space they are actually living in right now — the vacation accommodation
+      // while Vacation Mode is on, otherwise the residence the property assigns them.
+      const _unit = (character.vacation_mode === true && character.vacation_home_unit_id
+        ? location.residential_units.find(u => u.unit_id === character.vacation_home_unit_id)
+        : null)
+        || location.residential_units.find(u => (u.occupant_character_ids || []).includes(characterId));
       if (_unit?.unit_name) homeUnitName = _unit.unit_name;
     }
 
@@ -1069,6 +1080,7 @@ TIME: ${timeStr} on ${dayName} (${timeOfDay.replace(/_/g, ' ')})
 
 ${situationBlock}${userPresenceLine}${recentBeatsBlock}
 LOCATION AUTHORITY — ${narrativeName}'s residence (home address in the profile) is where they LIVE, not where they are. It is never the scene by default. Write them at home only when the SITUATION block above says home. A previous narrative, an earlier activity, a home routine, or a remembered address is never authority to place them there now.
+ENVIRONMENT AUTHORITY — every room, surface, object and surrounding written into this narrative must belong to the space named in the SITUATION block. A bed, a sofa, a window, a kitchen, a bathroom, a desk or a doorway is written only as part of THAT space. Never place them in a room of another residence — above all not their permanent home — and never move them from one location to another: no leaving a room, coming in from somewhere else, or arriving anywhere. The location does not need to be named at all; only what they see and touch must be true to where they actually are.
 ${needsLine}${quirkLine}${householdActivityBlock}${healthActivityBlock}
 
 IDENTITY AND PRONOUN LOCK — ABSOLUTE:

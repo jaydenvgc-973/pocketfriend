@@ -9,6 +9,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { resolveAssignedSleepZone, resolveAssignedWorkZone } from './zoneAssignments.ts';
 import { emitObligatedTransitionNarrative } from './transitionNarrative.ts';
+import { applyVacationResidenceAuthority, validateTransition } from './presenceGuards.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION.
 // A summons commits presence ahead of every travel, custody, care, institutional-home and
 // schedule gate. Only the resolved presence is written: custody, housing, sentence and
@@ -1686,7 +1687,11 @@ function evaluateLegacyRecompute(character, locationMap, etTime, activeStoryEven
       }
     : character;
 
-  const resolved = computeResolvedLocation(_releaseBase, locationMap, etTime, activeStoryEventVenue);
+  const resolved = applyVacationResidenceAuthority(
+    character,
+    computeResolvedLocation(_releaseBase, locationMap, etTime, activeStoryEventVenue),
+    locationMap
+  );
   const stored = buildStoredState(character);
   if (!hasChanged(resolved, stored)) {
     return { disposition: 'no_change', canonicalFields: {} };
@@ -2160,20 +2165,20 @@ function buildCurrentSituation(committed) {
 // ── COMPATIBILITY/INTEGRITY VALIDATION ───────────────────────────────────────
 // Applies existing validation logic from src/lib/presenceEnforcementEngine.js
 // before commitment. Rejects transitions that violate system integrity.
-function validateTransition(character, canonicalFields, locationMap) {
-  // Rule: character cannot be omnipresent (in multiple locations)
-  // Rule: no invalid travel state
-  // Rule: sleeping cannot be committed at a workplace
-  if (canonicalFields.resolved_presence_status === 'sleeping' ||
-      canonicalFields.resolved_presence_status === 'napping') {
-    const locId = canonicalFields.resolved_current_location_id;
-    if (locId && character.occupation_location_id === locId) {
-      // Sleeping at work — block this commit
-      return { valid: false, reason: 'sleep_cannot_commit_at_workplace' };
-    }
-  }
-  return { valid: true };
-}
+/**
+ * VACATION AUTHORITY — THE PERMANENT RESIDENCE IS NEVER PRESENCE.
+ *
+ * While Vacation Mode is ON with a designated Vacation Home, the permanent residence is
+ * not an authorized place for the character to be. The designation is the user's own
+ * authority. Any state that would commit the permanent residence — a stored state left by
+ * an earlier run, a shared-location lookup that came back incomplete, or an automation
+ * resolving "home" from the profile address — is redirected to the Vacation Home instead.
+ *
+ * This is an invariant, not a fallback chain: it does not guess, it does not move the
+ * character anywhere new, and it changes nothing while Vacation Mode is OFF or when the
+ * residence is explicitly part of the authorized vacation set.
+ */
+// applyVacationResidenceAuthority and validateTransition live in ./presenceGuards.ts
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MAIN HANDLER
@@ -2386,6 +2391,19 @@ Deno.serve(async (req) => {
     // Callers may continue writing noncanonical fields they already own.
     // current_situation is updated from the same committed result — it receives
     // the established truth as a readable reflection, not as a new authority.
+    // The permanent residence is never committed while a Vacation Home is designated —
+    // whatever pathway produced this transition.
+    const _vacationCorrected = applyVacationResidenceAuthority(character, canonicalFields, locationMap);
+    Object.assign(canonicalFields, _vacationCorrected);
+    if (committed_result) {
+      Object.assign(committed_result, {
+        resolved_current_location_id: _vacationCorrected.resolved_current_location_id,
+        resolved_current_location_name: _vacationCorrected.resolved_current_location_name,
+        resolved_location_type: _vacationCorrected.resolved_location_type,
+        resolved_presence_status: _vacationCorrected.resolved_presence_status,
+        resolved_source_reason: _vacationCorrected.resolved_source_reason,
+      });
+    }
     const updatePayload = { ...canonicalFields };
     if (committed_result) {
       updatePayload.current_situation = buildCurrentSituation(committed_result);

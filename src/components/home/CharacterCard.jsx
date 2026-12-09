@@ -280,12 +280,18 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 let color = 'text-muted-foreground';
                 let label = presence.label;
 
-                // ── SLEEP/REST: append location context ───────────────────────
-                const homeLocName = locationMap[character.current_home_location_id]?.name || 'Home';
-                const resolvedLocName = character.resolved_current_location_name || homeLocName;
-                const locationSuffix = resolvedLocName ? ` at ${resolvedLocName}` : '';
-                // The place they are home in is named by the shared resolver — its residence
-                // when one is recorded, never a building or an area that is not a home.
+                // ── SLEEP/REST: the space the rest is actually happening in ────
+                // presence.sublabel is the live resolver's own name for that space — the
+                // residence, guest room or suite, together with the establishment and place
+                // it sits in. The stored resolved_current_location_name is only a fallback:
+                // it lags a committed change, and reading it first is what produced
+                // "Sleeping at <the permanent residence>" while the character was staying
+                // somewhere else entirely.
+                const restSpaceName = presence.sublabel
+                  || character.resolved_current_location_name
+                  || locationMap[character.current_home_location_id]?.name
+                  || null;
+                const locationSuffix = restSpaceName ? ` at ${restSpaceName}` : '';
 
                 // SLEEP: actual sleep states — Moon icon, blue/amber color
                 if (derivedAsleep || isNapping || (!isVerifiedAtSchool && !isVerifiedAtWork && presence.isSleeping)) {

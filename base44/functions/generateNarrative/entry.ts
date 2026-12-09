@@ -755,16 +755,17 @@ Deno.serve(async (req) => {
           // character actually occupies, the establishment it belongs to, then the
           // place itself. Read from records that already hold it; never the place
           // alone, and never a building standing in for the business inside it.
+          let _unit = null;
+          let _unitWorkplace = null;
           if (char.resolved_presence_status !== 'at_work') {
             const _units = Array.isArray(locRecord.residential_units) ? locRecord.residential_units : [];
-            let _unit = null;
             if (char.vacation_mode === true && char.vacation_home_unit_id) {
               _unit = _units.find((u) => u.unit_id === char.vacation_home_unit_id) || null;
             }
             if (!_unit) {
               _unit = _units.find((u) => (u.occupant_character_ids || []).includes(char.id)) || null;
             }
-            const _unitWorkplace = _unit
+            _unitWorkplace = _unit
               ? (locRecord.workplaces || []).find(
                   (w) => w.workplace_id === (locRecord.resident_housing_context || {})[`workplace_ref:${_unit.unit_id}`]
                 )
@@ -776,7 +777,20 @@ Deno.serve(async (req) => {
             }
             if (_parts.length > 0) resolvedLocationName = _parts.join(', ');
           }
-          const zones = (locRecord.zones || []).filter(z => z.zone_name);
+          // ONLY THE SPACE THIS PERSON IS ACTUALLY IN.
+          // A place can hold many residences — a World holds dozens — and every one of
+          // their rooms sits in that place's own zone list. Offering the whole list let
+          // the writer put a character in the living room, kitchen or bedroom of a
+          // residence they are not in, most often their permanent home. The rooms offered
+          // are the occupied unit's own rooms, else the establishment's, else the place's.
+          const _scopedZoneNames = (_unit && Array.isArray(_unit.zone_names) && _unit.zone_names.length > 0)
+            ? _unit.zone_names
+            : ((_unitWorkplace && Array.isArray(_unitWorkplace.zone_names) && _unitWorkplace.zone_names.length > 0)
+              ? _unitWorkplace.zone_names
+              : null);
+          const zones = (locRecord.zones || [])
+            .filter(z => z.zone_name)
+            .filter(z => !_scopedZoneNames || _scopedZoneNames.includes(z.zone_name));
           if (zones.length > 0) {
             // Activity→zone map with the object that canonically exists in each zone
             const ACTIVITY_ZONE_MAP = [
