@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Building, ChevronDown } from "lucide-react";
 import { getUnitKind, getUnitLabel } from "@/lib/residentialUnits";
 import { getUnitGroups } from "@/lib/unhousedLivingSpace";
-import { districtKey } from "@/lib/spaceDesignations";
+import { workplaceRefKey } from "@/lib/workplaceLivingSpaces";
 
 /**
  * ApartmentSwitcher
@@ -17,9 +17,10 @@ import { districtKey } from "@/lib/spaceDesignations";
  * conversation appear over the apartment options. It shows four units at a time and
  * scrolls for the rest, opening upward where the caller asks for it.
  *
- * A mixed-use property also has WORKSPACES inside it (Places > Workplaces). They are
- * listed as their own section after the apartments and each one is selectable on its
- * own; the whole building and the apartment list are untouched.
+ * A mixed-use property also has WORKSPACES inside it (Places > Workplaces). A business is
+ * listed as its own row, and the living spaces that belong to it (a hotel's suites, an
+ * airport's studios) sit directly beneath it. Public spaces come first, then each business
+ * with its rooms, then the property's own homes.
  */
 
 const ROW_HEIGHT = 32; // one option row
@@ -105,78 +106,40 @@ export default function ApartmentSwitcher({
   // A Generic parent's spaces are listed by the kind of living arrangement each one is:
   // apartments and houses under Apartments & Homes, tents and sleeping areas under Unhoused
   // Living Spaces. Every other property keeps its single list and its own heading.
-  const unitGroups = units.length === 0
-    ? []
-    : location?.category === "generic"
-      ? getUnitGroups(location, units)
-      : [{ key: "all", label: kind.plural, units }];
-  const showGroupLabels = unitGroups.length > 1 || workspaces.length > 0 || communalSpaces.length > 0;
   const activeWorkspace = workspaces.find((w) => w.unit_id === activeUnitId) || null;
   const activeCommunal = communalSpaces.find((s) => s.spaceId === activeUnitId) || null;
   const active = units.find((u) => u.unit_id === activeUnitId) || null;
   // A workplace is shown by its own name, exactly as Places stores it.
   const buttonLabel = activeWorkspace ? activeWorkspace.name : activeCommunal ? activeCommunal.name : active ? getUnitLabel(active.unit_name, location) : noneText;
 
-  // ── DISTRICTS ──────────────────────────────────────────────────────────────
-  // Inside a World, each living space, workplace and public space may already record the
-  // City/District it sits in. When any of them does, the list is organized by district —
-  // the areas the user established — and each area keeps its own homes, workplaces and
-  // public spaces. Nothing is renamed or reassigned; a property without districts keeps
-  // exactly the list it had.
+  // ── WHAT IS INSIDE WHAT ────────────────────────────────────────────────────
+  // A property keeps its own homes, and a living space may belong to a business inside it
+  // (Places > Workplaces). Those rooms are shown UNDER the business they are in — a hotel's
+  // suites under the hotel, an airport's studios under the airport — never moved into a list
+  // of their own. Public spaces come first, then each business with its rooms beneath it,
+  // then the property's own homes.
   const context = location?.resident_housing_context || {};
-  const districtOf = (spaceId) => String(context[districtKey(spaceId)] || "").trim();
-  const allSpaceIds = [
-    ...units.map((u) => u.unit_id),
-    ...workspaces.map((w) => w.unit_id),
-    ...communalSpaces.map((s) => s.spaceId),
-  ];
-  const hasDistricts = allSpaceIds.some((id) => districtOf(id));
+  const workplaceRefOf = (unitId) => String(context[workplaceRefKey(unitId)] || "").trim();
 
-  const sections = (() => {
-    if (!hasDistricts) {
-      const out = [];
-      unitGroups.forEach((group) => out.push({
-        key: `units_${group.key}`,
-        label: showGroupLabels ? group.label : null,
-        units: group.units, workspaces: [], communalSpaces: [],
-      }));
-      if (workspaces.length > 0) out.push({ key: "workplaces", label: "Workplaces", units: [], workspaces, communalSpaces: [] });
-      if (communalSpaces.length > 0) out.push({ key: "communal", label: "Public spaces", units: [], workspaces: [], communalSpaces });
-      return out;
-    }
-    // District order follows the World's own zone order, then anything else alphabetically.
-    const zoneOrder = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
-    const names = [...new Set(allSpaceIds.map(districtOf).filter(Boolean))]
-      .sort((a, b) => {
-        const ia = zoneOrder.indexOf(a);
-        const ib = zoneOrder.indexOf(b);
-        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
-      });
-    const out = names.map((district) => ({
-      key: `district_${district}`,
-      label: district,
-      units: units.filter((u) => districtOf(u.unit_id) === district),
-      workspaces: workspaces.filter((w) => districtOf(w.unit_id) === district),
-      communalSpaces: communalSpaces.filter((s) => districtOf(s.spaceId) === district),
-    }));
-    const rest = {
-      units: units.filter((u) => !districtOf(u.unit_id)),
-      workspaces: workspaces.filter((w) => !districtOf(w.unit_id)),
-      communalSpaces: communalSpaces.filter((s) => !districtOf(s.spaceId)),
-    };
-    if (rest.units.length || rest.workspaces.length || rest.communalSpaces.length) {
-      out.push({ key: "unassigned", label: "Elsewhere in this World", ...rest });
-    }
-    return out;
-  })();
+  const workplaceGroups = workspaces.map((workplace) => ({
+    workplace,
+    rooms: units.filter((u) => workplaceRefOf(u.unit_id) === workplace.unit_id),
+  }));
+  const ownUnits = units.filter((u) => !workplaceRefOf(u.unit_id));
+  const ownGroups = ownUnits.length === 0
+    ? []
+    : location?.category === "generic"
+      ? getUnitGroups(location, ownUnits)
+      : [{ key: "all", label: kind.plural, units: ownUnits }];
+  const showOwnLabels = ownGroups.length > 1 || workplaceGroups.length > 0 || communalSpaces.length > 0;
 
   const choose = (unitId) => {
     setOpen(false);
     onSelect(unitId);
   };
 
-  const optionClass = (isActive) =>
-    `w-full h-8 flex items-center gap-2 px-3 text-left text-xs transition-colors hover:bg-secondary ${
+  const optionClass = (isActive, nested = false) =>
+    `w-full h-8 flex items-center gap-2 ${nested ? "pl-7 pr-3" : "px-3"} text-left text-xs transition-colors hover:bg-secondary ${
       isActive ? "bg-primary/10 text-primary" : "text-foreground"
     }`;
 
@@ -217,36 +180,55 @@ export default function ApartmentSwitcher({
                 {!active && !activeWorkspace && !activeCommunal && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
               </button>
             )}
-            {sections.map((section) => (
-              <div key={section.key}>
-                {section.label && (
-                  <p className="px-3 pt-1.5 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    {section.label}
-                  </p>
-                )}
-                {section.units.map((unit) => {
+            {communalSpaces.length > 0 && (
+              <div>
+                <p className="px-3 pt-1.5 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Public spaces
+                </p>
+                {communalSpaces.map((space) => {
+                  const isActive = space.spaceId === activeUnitId;
+                  return (
+                    <button key={space.spaceId} onClick={() => choose(space.spaceId)} className={optionClass(isActive)}>
+                      <span className="flex-1 truncate">{space.name}</span>
+                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {workplaceGroups.map(({ workplace, rooms }) => (
+              <div key={workplace.unit_id}>
+                <button
+                  onClick={() => choose(workplace.unit_id)}
+                  className={optionClass(workplace.unit_id === activeUnitId)}
+                  title={workplace.name}
+                >
+                  <span className="flex-1 truncate font-medium">{workplace.name}</span>
+                  {workplace.unit_id === activeUnitId && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
+                </button>
+                {rooms.map((unit) => {
                   const isActive = unit.unit_id === activeUnitId;
                   return (
-                    <button key={unit.unit_id} onClick={() => choose(unit.unit_id)} className={optionClass(isActive)}>
+                    <button key={unit.unit_id} onClick={() => choose(unit.unit_id)} className={optionClass(isActive, true)}>
                       <span className="flex-1 truncate">{getUnitLabel(unit.unit_name, location)}</span>
                       {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
                     </button>
                   );
                 })}
-                {section.workspaces.map((workspace) => {
-                  const isActive = workspace.unit_id === activeUnitId;
+              </div>
+            ))}
+            {ownGroups.map((group) => (
+              <div key={group.key}>
+                {showOwnLabels && group.label && (
+                  <p className="px-3 pt-1.5 pb-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    {group.label}
+                  </p>
+                )}
+                {group.units.map((unit) => {
+                  const isActive = unit.unit_id === activeUnitId;
                   return (
-                    <button key={workspace.unit_id} onClick={() => choose(workspace.unit_id)} className={optionClass(isActive)}>
-                      <span className="flex-1 truncate">{workspace.name}</span>
-                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
-                    </button>
-                  );
-                })}
-                {section.communalSpaces.map((space) => {
-                  const isActive = space.spaceId === activeUnitId;
-                  return (
-                    <button key={space.spaceId} onClick={() => choose(space.spaceId)} className={optionClass(isActive)}>
-                      <span className="flex-1 truncate">{space.name}</span>
+                    <button key={unit.unit_id} onClick={() => choose(unit.unit_id)} className={optionClass(isActive)}>
+                      <span className="flex-1 truncate">{getUnitLabel(unit.unit_name, location)}</span>
                       {isActive && <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
                     </button>
                   );
