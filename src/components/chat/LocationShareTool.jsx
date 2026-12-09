@@ -100,12 +100,24 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
 
   // ── NOT A RABBIT HOLE — resolve through the frontend resolver ────────────
   // Build a locationMap so the resolver can evaluate linked work, school, etc.
+  // THE SAME LOCATION LIST THE REST OF THE APP RESOLVES AGAINST.
+  // A World, hotel or residence shared with this account belongs to another account, so a
+  // plain owner_email query hides it — the resolver then cannot see the place the person is
+  // actually in and falls back to their permanent home. fetchAllLocationsForUser returns the
+  // account's own places together with every shared place, so resolution sees the truth.
   let locationMap = {};
   try {
-    const filter = ownerEmail ? { owner_email: ownerEmail } : {};
-    const locations = await base44.entities.LocationReference.filter(filter, null, 500);
+    const res = await base44.functions.invoke('fetchAllLocationsForUser', {});
+    const locations = res?.data?.success ? (res.data.locations || []) : [];
     for (const loc of locations) locationMap[loc.id] = loc;
-  } catch (_) { /* resolver handles empty map */ }
+  } catch (_) { /* fall through to the account-scoped query */ }
+  if (Object.keys(locationMap).length === 0) {
+    try {
+      const filter = ownerEmail ? { owner_email: ownerEmail } : {};
+      const locations = await base44.entities.LocationReference.filter(filter, null, 500);
+      for (const loc of locations) locationMap[loc.id] = loc;
+    } catch (_) { /* resolver handles empty map */ }
+  }
 
   const resolved = resolveCharacterLocation(ch, locationMap);
 

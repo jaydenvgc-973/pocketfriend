@@ -727,7 +727,9 @@ function buildMarkers(entities, locations, gridCoords, travelingCharacterIds = n
       type: entity.effective_presence_type || entity.character_type || 'npc_fictitious',
       avatarUrl: entity.avatar_url,
       locationId: locId,
-      locationName: resolvedLocation.name,
+      // The specific space they are in — their residence, guest room or establishment —
+      // named with the place it sits in, never the property alone.
+      locationName: entity.resolved_space_name || resolvedLocation.name,
       coordinates,
       isAsleep: entity.resolved_presence_status === 'sleeping' || entity.resolved_presence_status === 'napping',
       // On shift is part of where they are: a working character is at work, even when

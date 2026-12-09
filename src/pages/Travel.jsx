@@ -1141,7 +1141,15 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                       color = 'text-purple-400';
                     }
                     if (guestUnitId) { status = 'checked in'; color = 'text-emerald-400'; }
-                    lines.push({ name, status, color, id: entity.id, unitId: guestUnitId });
+                    // The circumstance they are actually in: a vacationing guest is
+                    // vacationing, not "home", wherever they are staying.
+                    if (entity.resolved_circumstance?.kind === 'vacationing') { status = 'vacationing'; color = 'text-sky-400'; }
+                    else if (entity.resolved_circumstance?.kind === 'staying' && !guestUnitId) { status = 'staying'; color = 'text-cyan-400'; }
+                    // The specific space they occupy — their suite, room or residence — so
+                    // they are listed under it rather than under the property in general.
+                    const spaceUnitId = entity.resolved_space_unit_id && !String(entity.resolved_space_unit_id).startsWith('workspace:')
+                      ? entity.resolved_space_unit_id : null;
+                    lines.push({ name, status, color, id: entity.id, unitId: guestUnitId || spaceUnitId });
                   });
 
                   // RESIDENTS WHO ARE AWAY: show residents not physically here as "out"

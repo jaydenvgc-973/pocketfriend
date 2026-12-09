@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Phone, Trash2, Pencil, X, MapPin, MoreVertical, Sparkles, ImagePlus, BarChart2, User, Moon, Coffee, Briefcase, BookOpen, Home, Gamepad2, Dumbbell, Wine, Music, ShoppingBag, AlertTriangle, DollarSign, Compass, Lock } from "lucide-react";
+import { MessageCircle, Phone, Trash2, Pencil, X, MapPin, MoreVertical, Sparkles, ImagePlus, BarChart2, User, Moon, Coffee, Briefcase, BookOpen, Home, Gamepad2, Dumbbell, Wine, Music, ShoppingBag, AlertTriangle, DollarSign, Compass, Lock, Sun, Hotel } from "lucide-react";
 // Note: Sparkles is reused for prayer icon
 import { getCharacterLivePresence } from "@/lib/locationResolutionEngine";
 import { getCharacterSleepState } from "@/lib/characterSleepState";
@@ -319,6 +319,17 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                   IconComponent = Lock;
                   color = 'text-amber-400';
                   label = `House arrest${presence.sublabel ? ` at ${presence.sublabel}` : ''}`;
+                } else if (shouldShowHome && presence.circumstance?.kind === 'vacationing') {
+                  // Away on Vacation Mode: they are vacationing where they are staying, and
+                  // that place is named — never called home.
+                  IconComponent = Sun;
+                  color = 'text-sky-400';
+                  label = presence.sublabel ? `Vacationing at ${presence.sublabel}` : 'Vacationing';
+                } else if (shouldShowHome && presence.circumstance?.kind === 'staying') {
+                  // Staying in a hotel or another residence without Vacation Mode.
+                  IconComponent = Hotel;
+                  color = 'text-cyan-400';
+                  label = presence.sublabel ? `Staying at ${presence.sublabel}` : 'Staying elsewhere';
                 } else if (shouldShowHome) {
                   IconComponent = Home;
                   color = 'text-pink-400';

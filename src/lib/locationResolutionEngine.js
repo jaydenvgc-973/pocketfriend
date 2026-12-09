@@ -1370,6 +1370,97 @@ function workPlaceName(character, locationMap, locationId, fallbackName) {
   return workplace?.name || placeName || null;
 }
 
+/**
+ * THE SPACE INSIDE THE PLACE a person is actually occupying — the residence, guest room or
+ * suite — read from the records that already hold it: the property's own residential units
+ * and the accommodation the person was assigned. Nothing is created, moved or reassigned.
+ */
+function occupiedUnit(character, loc, locationId) {
+  if (!loc || !character) return null;
+  const units = Array.isArray(loc.residential_units) ? loc.residential_units : [];
+  if (units.length === 0) return null;
+  // Their vacation accommodation, while Vacation Mode is on and they are in that place.
+  if (character.vacation_mode === true && character.vacation_home_unit_id &&
+      (!locationId || character.vacation_home_location_id === locationId)) {
+    const vacationUnit = units.find((u) => u.unit_id === character.vacation_home_unit_id);
+    if (vacationUnit) return vacationUnit;
+  }
+  // A hotel stay of their own that has not checked out yet.
+  const context = loc.resident_housing_context || {};
+  const now = Date.now();
+  for (const unit of units) {
+    const raw = context[`hotel_stay:${unit.unit_id}`];
+    if (!raw) continue;
+    try {
+      const stays = JSON.parse(raw);
+      if (Array.isArray(stays) && stays.some((s) => s && s.id === character.id &&
+          s.check_out_at && new Date(s.check_out_at).getTime() > now)) return unit;
+    } catch (_) { /* a malformed registry never hides a stay */ }
+  }
+  // The residence the property already assigns them.
+  return units.find((u) => (u.occupant_character_ids || []).includes(character.id)) || null;
+}
+
+/** The establishment a residence belongs to, when the property already records one. */
+function unitWorkplaceName(loc, unit) {
+  if (!loc || !unit) return null;
+  const workplaceId = (loc.resident_housing_context || {})[`workplace_ref:${unit.unit_id}`];
+  if (!workplaceId) return null;
+  return (loc.workplaces || []).find((w) => w.workplace_id === workplaceId)?.name || null;
+}
+
+/** One place name, without repeating a part it already contains. */
+function joinPlaceName(...parts) {
+  const out = [];
+  for (const part of parts) {
+    const value = (part || '').trim();
+    if (!value) continue;
+    if (out.some((seen) => seen.toLowerCase() === value.toLowerCase())) continue;
+    out.push(value);
+  }
+  return out.join(', ');
+}
+
+/**
+ * The full place a person is standing in, at the detail the records already carry:
+ *   "S1, The Maravelle Grand Resort, Isla Maravelle"
+ *   "Isla Maravelle Fashion, Isla Maravelle" · "393 Madison Ave"
+ * Never a bare building or city when the space inside it is known.
+ */
+export function presencePlaceName(character, locationMap, locationId, status = null) {
+  const loc = locationId ? locationMap?.[locationId] : null;
+  if (!loc) return null;
+  if (status === 'at_work') {
+    return workPlaceName(character, locationMap, locationId, loc.name) || loc.name;
+  }
+  const unit = occupiedUnit(character, loc, locationId);
+  return joinPlaceName(unit?.unit_name, unitWorkplaceName(loc, unit), loc.name) || loc.name;
+}
+
+/**
+ * WHAT CIRCUMSTANCE the person is in right now, when it is not plain home life:
+ *   vacationing — Vacation Mode, staying in their vacation accommodation
+ *   staying     — a hotel stay or an overnight stay away from their permanent home
+ * It never changes where the person is; it names the circumstance they are there in.
+ */
+export function resolvePresenceCircumstance(character, locationMap = {}, locationId = null) {
+  if (!character) return null;
+  const resolvedId = locationId || character.resolved_current_location_id || null;
+  if (character.vacation_mode === true && character.vacation_home_location_id &&
+      resolvedId === character.vacation_home_location_id) {
+    return { kind: 'vacationing', locationId: resolvedId };
+  }
+  const permanentHomeIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
+  const candidates = [resolvedId, character.resolved_current_location_id].filter(Boolean);
+  for (const id of candidates) {
+    if (permanentHomeIds.includes(id)) continue;
+    const loc = locationMap?.[id];
+    if (!loc) continue;
+    if (occupiedUnit(character, loc, id)) return { kind: 'staying', locationId: id };
+  }
+  return null;
+}
+
 export function getCharacterLivePresence(character, locationMap = {}) {
   if (!character) return { status: 'unknown', label: 'Unknown', sublabel: null, isTransit: false, isSleeping: false };
 
@@ -1492,8 +1583,11 @@ export function getCharacterLivePresence(character, locationMap = {}) {
     const schoolLoc = locationMap[character.education_location_id];
     return { status: 'at_school', label: 'At school', sublabel: schoolLoc?.name || liveLocName || 'School', isTransit: false, isSleeping: false };
   }
+  // The space they are actually in — the residence, guest room, suite or establishment —
+  // named with the place it sits in, so a card or tool never shows a bare building or city.
+  const liveSpaceName = presencePlaceName(character, locationMap, liveLocId, liveStatus) || liveLocName;
   if (liveStatus === 'visiting') {
-    return { status: 'visiting', label: `At ${liveLocName}`, sublabel: null, isTransit: false, isSleeping: false };
+    return { status: 'visiting', label: `Visiting ${liveSpaceName}`, sublabel: null, isTransit: false, isSleeping: false };
   }
   if (liveStatus === 'home') {
     const hasHome = !!(character.current_home_location_id || character.home_location_id);
@@ -1508,10 +1602,19 @@ export function getCharacterLivePresence(character, locationMap = {}) {
       ? !!residenceName
       : (!homeCategory || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
     if (hasHome && isResidence) {
-      return { status: 'home', label: 'At home', sublabel: residenceName || liveLocName, isTransit: false, isSleeping: false };
+      return {
+        status: 'home',
+        label: 'At home',
+        // The residence they live in inside the place, with the place and the establishment
+        // it belongs to — never the building alone.
+        sublabel: liveSpaceName || residenceName || liveLocName,
+        circumstance: resolvePresenceCircumstance(character, locationMap, liveLocId),
+        isTransit: false,
+        isSleeping: false,
+      };
     }
     if (!isResidence && liveLocName) {
-      return { status: 'visiting', label: `At ${liveLocName}`, sublabel: null, isTransit: false, isSleeping: false };
+      return { status: 'visiting', label: `Visiting ${liveSpaceName}`, sublabel: null, isTransit: false, isSleeping: false };
     }
   }
 
@@ -1520,7 +1623,7 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   // If neither exists, show Away — never Nearby, never stale location, never Home.
   const hasValidLocation = !!liveLocId && !!liveLocName;
   return hasValidLocation
-    ? { status: 'at_location', label: `At ${liveLocName}`, sublabel: null, isTransit: false, isSleeping: false }
+    ? { status: 'at_location', label: `At ${liveSpaceName}`, sublabel: null, isTransit: false, isSleeping: false }
     : { status: 'away', label: 'Away', sublabel: 'No valid location assigned', isTransit: false, isSleeping: false };
 }
 
@@ -1752,15 +1855,26 @@ function withWorkspaceIdentity(result, character, locationMap) {
     && (result.resolved_location_type === 'work' || result.resolved_location_type === 'rabbit_hole');
   const workplace = atWork ? resolveWorkplaceIdentity(character, locationMap, result.resolved_current_location_id) : null;
   const workplaceName = workplace?.name || null;
+  const locationId = result.resolved_current_location_id || null;
+  const loc = locationId ? locationMap?.[locationId] : null;
+  // The space they are actually in — the business they reported to, or the residence, guest
+  // room or suite they are occupying — named together with the place it sits in.
+  const unit = atWork ? null : occupiedUnit(character, loc, locationId);
+  const spaceName = presencePlaceName(character, locationMap, locationId, result.resolved_presence_status);
   return {
     ...result,
     resolved_workplace_id: workplace?.workplace_id || null,
     resolved_workplace_name: workplaceName,
     // The existing space identifier a visit already carries, so a scene can open in the
-    // business itself rather than the property's first room.
-    resolved_space_unit_id: workplace?.workplace_id ? `workspace:${workplace.workplace_id}` : null,
-    // What a reader shows as "where they are" — the establishment when it is known.
-    resolved_display_location_name: workplaceName || result.resolved_current_location_name,
+    // business or the residence itself rather than the property's first room.
+    resolved_space_unit_id: workplace?.workplace_id
+      ? `workspace:${workplace.workplace_id}`
+      : (unit?.unit_id || null),
+    resolved_space_name: spaceName,
+    // What a reader shows as "where they are" — the full place, never the building alone.
+    resolved_display_location_name: spaceName || result.resolved_current_location_name,
+    // The circumstance they are there in (vacationing, staying), when there is one.
+    resolved_circumstance: resolvePresenceCircumstance(character, locationMap, locationId),
   };
 }
 

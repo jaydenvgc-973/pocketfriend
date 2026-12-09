@@ -269,6 +269,11 @@ function normalizeCharacterToPresenceEntity(char, locationMap) {
     authoritative_location_id: resolvedLocId,
     authoritative_presence_status: resolvedStatus,
     resolved_source_reason: canonical.resolved_source_reason,
+    // The space inside the place — their residence, guest room, suite or establishment — and
+    // the circumstance they are there in, so every surface names them the same way.
+    resolved_space_name: canonical.resolved_space_name || resolvedLocName,
+    resolved_space_unit_id: canonical.resolved_space_unit_id || null,
+    resolved_circumstance: canonical.resolved_circumstance || null,
     residence_location_id: homeLocId,
 
     is_home_resident: !!homeLocId,
