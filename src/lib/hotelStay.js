@@ -290,6 +290,30 @@ export function findStayForPerson(locations, personId, now = Date.now()) {
   return null;
 }
 
+/**
+ * The exact space a person occupies at one place — their room, suite or unit — read from
+ * the real stay registry. An active stay wins; otherwise the most recent stay there is
+ * still the space they occupy while their presence remains at that place. Nothing is
+ * copied and no second record is created.
+ */
+export function findSpaceForPerson(locations, personId, locationId, now = Date.now()) {
+  if (!personId || !locationId) return null;
+  const loc = (locations || []).find((l) => l.id === locationId);
+  if (!loc) return null;
+  const context = loc.resident_housing_context || {};
+  let latest = null;
+  for (const unit of loc.residential_units || []) {
+    const stays = readUnitStays(context, unit.unit_id).filter((s) => s.id === personId);
+    for (const stay of stays) {
+      const active = isStayActive(stay, now);
+      if (active) return { unit_id: unit.unit_id, unit_name: unit.unit_name, active: true };
+      const at = new Date(stay.check_in_at || 0).getTime();
+      if (!latest || at > latest.at) latest = { unit_id: unit.unit_id, unit_name: unit.unit_name, active: false, at };
+    }
+  }
+  return latest ? { unit_id: latest.unit_id, unit_name: latest.unit_name, active: false } : null;
+}
+
 /** The hotel a room was designated to, when that designation is still on the record. */
 function readStayWorkplace(context, unitId) {
   return String((context || {})[`workplace_ref:${unitId}`] || "");

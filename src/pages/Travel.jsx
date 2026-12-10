@@ -16,7 +16,7 @@ import TravelLocationGrid from "@/components/travel/TravelLocationGrid";
 import DestinationTravelModal from "@/components/travel/DestinationTravelModal";
 import CheckedInReminderModal from "@/components/travel/CheckedInReminderModal";
 import { isDestinationLocation, isVacationEligibleForDestination, destinationOf } from "@/lib/destinationTransport";
-import { findStayForPerson } from "@/lib/hotelStay";
+import { findStayForPerson, findSpaceForPerson } from "@/lib/hotelStay";
 import TravelCharacterSelector from "@/components/travel/TravelCharacterSelector";
 import { sortWorldsByName, withoutWorlds } from "@/lib/worlds";
 import CharacterAvailabilityPopup from "@/components/travel/CharacterAvailabilityPopup";
@@ -1118,10 +1118,16 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                       residentIdSet.has(entity.id);
 
                     // The account holder checked in to a room here: they are a guest of that
-                    // room, so they are listed under it — never as an anonymous "other".
-                    const guestUnitId = (entity.is_user === true || entity.effective_presence_type === 'user')
-                      && userHotelStay?.location_id === selectedLocation.id
-                      ? userHotelStay.unit_id : null;
+                    // room, so they are listed under it — never as an anonymous "other" and
+                    // never as a resident without an apartment. The room comes from the real
+                    // stay registry: an active stay first, otherwise the room they occupy
+                    // while their presence is still at this place.
+                    const userSpace = (entity.is_user === true || entity.effective_presence_type === 'user')
+                      ? (userHotelStay?.location_id === selectedLocation.id
+                          ? { unit_id: userHotelStay.unit_id, unit_name: userHotelStay.unit_name, active: true }
+                          : findSpaceForPerson(locationsData, currentUser?.id, selectedLocation.id))
+                      : null;
+                    const guestUnitId = userSpace?.unit_id || null;
 
                     let status = entity.resolved_presence_status || (isHome ? 'home' : 'here');
                     // Resident physically here — never label as "visiting"
@@ -1140,7 +1146,8 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                       status = 'working';
                       color = 'text-purple-400';
                     }
-                    if (guestUnitId) { status = 'checked in'; color = 'text-emerald-400'; }
+                    if (guestUnitId && userSpace?.active) { status = 'checked in'; color = 'text-emerald-400'; }
+                    else if (guestUnitId) { status = 'staying'; color = 'text-cyan-400'; }
                     // The circumstance they are actually in: a vacationing guest is
                     // vacationing, not "home", wherever they are staying.
                     if (entity.resolved_circumstance?.kind === 'vacationing') { status = 'vacationing'; color = 'text-sky-400'; }
@@ -1154,7 +1161,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                       // The account holder's own line carries their exact room, so it is never
                       // listed as an anonymous "other" standing in the general space.
                       isUser: entity.is_user === true,
-                      spaceName: guestUnitId ? (userHotelStay?.unit_name || null) : null,
+                      spaceName: userSpace?.unit_name || null,
                     });
                   });
 

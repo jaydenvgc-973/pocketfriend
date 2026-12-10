@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { User, DollarSign, MapPin, ChevronDown, LogOut, Check, Compass } from "lucide-react";
 import { useUserPresence } from "@/hooks/useUserPresence";
-import { findStayForPerson } from "@/lib/hotelStay";
+import { findStayForPerson, findSpaceForPerson } from "@/lib/hotelStay";
 
 export default function UserCard({ user, settings, settingsId, settingsLoading = false, settingsError = false, locations = [], isLocationsLoading = false, isLocationsError = false }) {
   // Only use fictional_world_name if settings actually loaded — never fall back to full_name as if it were the world name
@@ -44,12 +44,13 @@ export default function UserCard({ user, settings, settingsId, settingsLoading =
 
   // The exact space the account holder occupies right now — the room they are checked in
   // to — read from the real stay registry, never from a copy. Shown beside the place.
-  const userStay = !userPresence.isAway && userPresence.locationId
+  const activeStay = !userPresence.isAway && userPresence.locationId
     ? findStayForPerson(locations, user?.id)
     : null;
-  const staySpace = userStay && userStay.location_id === userPresence.locationId
-    ? userStay.unit_name
-    : null;
+  const userSpace = activeStay && activeStay.location_id === userPresence.locationId
+    ? activeStay
+    : findSpaceForPerson(locations, user?.id, userPresence.locationId);
+  const staySpace = userSpace?.unit_name || null;
 
   const presenceLabel = userPresence.isAway
     ? (userPresence.locationName || "Away")
