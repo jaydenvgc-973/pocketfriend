@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Plane } from "lucide-react";
 import VacationLocationConfig from "@/components/character/VacationLocationConfig";
+import VacationRemaining from "@/components/character/VacationRemaining";
 
 /**
  * VacationModeToggle
@@ -31,6 +32,14 @@ export default function VacationModeToggle({ character }) {
   // The exact individual residence chosen inside that Vacation Home location (a hotel room
   // or apartment), when one was chosen. Empty means the location itself is the home.
   const vacationHomeUnitId = character?.vacation_home_unit_id || "";
+
+  // The vacation home record itself, so the remaining time is read from the stay the app
+  // already established there. One record, no extra collection.
+  const { data: vacationHomeLocation = null } = useQuery({
+    queryKey: ["locationReference", vacationHomeId],
+    queryFn: () => base44.entities.LocationReference.get(vacationHomeId),
+    enabled: !!vacationHomeId && displayOn,
+  });
 
   const mutation = useMutation({
     mutationFn: async (next) => {
@@ -142,6 +151,10 @@ export default function VacationModeToggle({ character }) {
           />
         </button>
       </div>
+
+      {displayOn && (
+        <VacationRemaining character={character} location={vacationHomeLocation} />
+      )}
 
       {displayOn && (
         <VacationLocationConfig

@@ -52,6 +52,8 @@ import { useSceneCharacters } from "@/hooks/useSceneCharacters";
 import SceneNpcRow from "@/components/scene/SceneNpcRow";
 import SceneCharacterCommands, { isSleepingCharacter } from "@/components/scene/SceneCharacterCommands";
 import ScenePresenceStrip from "@/components/scene/ScenePresenceStrip";
+import SportSpacePickerModal from "@/components/scene/SportSpacePickerModal";
+import { prepareSportActivity } from "@/lib/sportActivityMovement";
 import { presentShoppingPeople, onShiftEmployeeIds, accountRecipients } from "@/lib/shoppingParticipants";
 import { purchaseConfirmationLine, closetEntrySavedLine } from "@/lib/scenePurchaseCloset";
 import { useUserSettings } from "@/hooks/useUserSettings";
@@ -829,6 +831,9 @@ export default function Scene() {
   // A selected character's own avatar opens their Life Needs. Read-only: no selection,
   // movement, activity, image or conversation change.
   const [needsCharacter, setNeedsCharacter] = useState(null);
+  // A sporting activity the property can host in more than one approved space: the user
+  // chooses which one before anything is performed.
+  const [sportSpacePicker, setSportSpacePicker] = useState(null);
   const openCharacterNeeds = async (c) => {
     if (!c?.id) return;
     // The authoritative record only: the scene's own copy may predate recent changes, and
@@ -2099,6 +2104,10 @@ export default function Scene() {
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
   const handleAction = async (action, actors = null) => {
+    // A sporting activity happens where it is actually possible: where the characters already
+    // are, or — through the existing movement — in the one approved space the property holds.
+    const sportGate = await prepareSportActivity(action, { base44, location, participants: selectedPeopleHere, setActiveZone, changeSpace: handleUnitChange, setPicker: setSportSpacePicker, setMessages });
+    if (sportGate !== "continue") return;
     // Check In and Check Out are real accommodation events, not narrative flavour.
     if (action?.id === 'hotel_checkin') { hotelCheckIn.openCheckIn(); return; }
     if (action?.id === 'hotel_checkout') { await hotelCheckIn.checkOut(); return; }
@@ -2473,7 +2482,8 @@ export default function Scene() {
       <PregnancyNotificationModal open={!!pregnancyNotice} motherId={pregnancyNotice?.motherId} fatherId={pregnancyNotice?.fatherId} onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }} onLater={() => setPregnancyNotice(null)} />
       <RecordPregnancyModal open={!!recordPregnancyFor} characterId={recordPregnancyFor?.id} onClose={() => setRecordPregnancyFor(null)} onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })} />
       {pendingInvitations && <InviteOutModal invitations={pendingInvitations} onAccept={handleAcceptInvite} onDecline={(selectedInv) => { base44.functions.invoke('recordCharacterInviteDeclined', { characterId: selectedInv.characterId, locationId: selectedInv.locationId }).catch(() => {}); const remaining = pendingInvitations.filter((i) => i.characterId !== selectedInv.characterId); setPendingInvitations(remaining.length > 0 ? remaining : null); }} onClose={() => { if (settings.id) base44.entities.UserSettings.update(settings.id, { pending_character_invites: [] }).catch(() => {}); setPendingInvitations(null); }} />}
-      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={() => setNeedsCharacter(null)} showAvatar />
+      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={() => setNeedsCharacter(null)} showAvatar vacationLocation={locationsData.find((l) => l.id === needsCharacter?.vacation_home_location_id) || null} />
+      <SportSpacePickerModal open={!!sportSpacePicker} action={sportSpacePicker?.action} spaces={sportSpacePicker?.spaces || []} onClose={() => setSportSpacePicker(null)} onReady={(a) => { setSportSpacePicker(null); handleAction(a); }} base44={base44} location={location} participants={selectedPeopleHere} setActiveZone={setActiveZone} changeSpace={handleUnitChange} />
     </div>
   );
 }

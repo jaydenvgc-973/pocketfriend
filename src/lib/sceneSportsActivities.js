@@ -25,6 +25,7 @@
  */
 
 import { physicalSettingFor } from './physicalSetting.js';
+import { getOccupiedSpace, getSharedZoneNames } from './sceneActivityZoneResolver.js';
 
 // Venue kinds whose open ground is itself the facility — a park is somewhere to play.
 const OPEN_OUTDOOR_KINDS = new Set([
@@ -227,41 +228,199 @@ function hasOpenOutdoor(kinds) {
 }
 
 /**
+ * WHAT ONE INTERNAL SPACE ITSELF PROVIDES — read only from that space's own records: its
+ * name, its description, its rooms and its businesses. A hotel room is a room: the hotel
+ * around it, its other facilities and its shared courts are never part of this text, so a
+ * suite can never inherit a volleyball court that sits elsewhere in the building.
+ */
+function spaceText(location, space, activeZone) {
+  if (!location || !space) return '';
+  const parts = [];
+  const push = (v) => { if (typeof v === 'string' && v.trim()) parts.push(v.toLowerCase()); };
+  const pushArr = (arr) => { if (Array.isArray(arr)) arr.forEach(push); };
+
+  if (space.kind === 'unit') {
+    const unit = (location.residential_units || []).find((u) => u.unit_id === space.spaceId);
+    if (unit) {
+      push(unit.unit_name);
+      push(unit.residence_type);
+      push(unit.description);
+      push(unit.zone_name);
+      pushArr(unit.zone_names);
+      (unit.zone_descriptions || []).forEach((z) => { push(z?.zone_name); push(z?.description); });
+    }
+  } else if (space.kind === 'workplace') {
+    const workplace = (location.workplaces || []).find((w) => `workspace:${w.workplace_id}` === space.spaceId);
+    if (workplace) {
+      push(workplace.name);
+      push(workplace.description);
+      push(workplace.business_type);
+      pushArr(workplace.business_types?.map?.((t) => t?.type));
+      pushArr(workplace.zone_names);
+      (workplace.zone_descriptions || []).forEach((z) => { push(z?.zone_name); push(z?.description); });
+    }
+  } else if (space.kind === 'environment') {
+    const id = String(space.spaceId).replace('environment:', '');
+    const env = (location.environments || []).find((e) => e.id === id);
+    if (env) {
+      push(env.name);
+      push(env.residence_type);
+      push(env.type);
+      pushArr(env.zone_names);
+    }
+  }
+
+  // The room the scene is actually standing in, when that room belongs to this space.
+  const zone = String(activeZone || '').trim().toLowerCase();
+  if (zone && (space.zoneNames || []).some((n) => String(n).trim().toLowerCase() === zone)) {
+    push(activeZone);
+    const record = (location.zones || []).find((z) => String(z.zone_name || '').trim().toLowerCase() === zone);
+    if (record) push(record.zone_description);
+  }
+  return parts.join(' | ');
+}
+
+/** The venue kinds one space itself carries (only a business carries venue kinds). */
+function spaceKinds(location, space) {
+  const kinds = new Set();
+  if (!space || space.kind !== 'workplace') return kinds;
+  const workplace = (location.workplaces || []).find((w) => `workspace:${w.workplace_id}` === space.spaceId);
+  if (!workplace) return kinds;
+  const add = (v) => {
+    if (!v) return;
+    const key = String(v).toLowerCase().replace(/[\s\-&]+/g, '_').replace(/_+/g, '_');
+    if (key) kinds.add(key);
+  };
+  add(workplace.business_category);
+  add(workplace.business_type);
+  (workplace.business_types || []).forEach((t) => add(t?.type));
+  return kinds;
+}
+
+/** Does one space, by its own records, actually provide this activity? */
+function spaceProvides(def, location, space, activeZone) {
+  if (!space) return false;
+  const text = spaceText(location, space, activeZone);
+  if (def.keywords.some((word) => text.includes(word))) return true;
+  return matchesKinds(spaceKinds(location, space), def.venueKinds);
+}
+
+/**
+ * THE APPROVED RECREATIONAL SPACES INSIDE THIS PROPERTY for one activity — the places that
+ * already exist and whose own names, descriptions or rooms say they provide it: a shared
+ * zone the property keeps ("Tennis Court"), a business (a bowling alley, a gym), or a
+ * configured residence with the facility in it (a game room with a pool table).
+ *
+ * Nothing is invented: a space qualifies only through evidence the user already wrote, and
+ * the space the scene already occupies is never offered as a destination.
+ */
+export function sportSpacesForActivity(location, def, occupiedSpace = null) {
+  if (!location || !def) return [];
+  const spaces = [];
+  const seen = new Set();
+  const occupiedId = occupiedSpace?.spaceId || null;
+  const add = (spaceId, label, zoneName) => {
+    if (!spaceId || !label) return;
+    if (occupiedId && spaceId === occupiedId) return;
+    const key = String(spaceId);
+    if (seen.has(key)) return;
+    seen.add(key);
+    spaces.push({ spaceId: key, zoneName: zoneName || null, label });
+  };
+
+  // Shared facilities: rooms the property keeps for everyone (no residence or business owns them).
+  getSharedZoneNames(location).forEach((zoneName) => {
+    const record = (location.zones || []).find((z) => String(z.zone_name || '').trim().toLowerCase() === String(zoneName).trim().toLowerCase());
+    const text = `${zoneName} ${record?.zone_description || ''}`.toLowerCase();
+    if (def.keywords.some((word) => text.includes(word))) add(`zone:${zoneName}`, zoneName, zoneName);
+  });
+
+  // A business inside the property that provides it by its own kind or its own rooms.
+  (location.workplaces || []).forEach((workplace) => {
+    if (!workplace?.workplace_id) return;
+    const space = { spaceId: `workspace:${workplace.workplace_id}`, kind: 'workplace', label: workplace.name, zoneNames: workplace.zone_names || [] };
+    if (!spaceProvides(def, location, space, null)) return;
+    const zone = (workplace.zone_names || []).find((z) => def.keywords.some((word) => String(z).toLowerCase().includes(word))) || workplace.zone_names?.[0] || null;
+    add(`workspace:${workplace.workplace_id}`, workplace.name, zone);
+  });
+
+  // A configured residence that itself holds the facility (a game room, a home gym).
+  (location.residential_units || []).forEach((unit) => {
+    if (!unit?.unit_id) return;
+    const space = { spaceId: unit.unit_id, kind: 'unit', label: unit.unit_name, zoneNames: [...(unit.zone_names || []), unit.zone_name].filter(Boolean) };
+    if (!spaceProvides(def, location, space, null)) return;
+    const zone = space.zoneNames.find((z) => def.keywords.some((word) => String(z).toLowerCase().includes(word))) || null;
+    add(unit.unit_id, unit.unit_name, zone);
+  });
+
+  // A configured communal space that holds it.
+  (location.environments || []).forEach((env) => {
+    if (!env?.id) return;
+    const space = { spaceId: `environment:${env.id}`, kind: 'environment', label: env.name, zoneNames: env.zone_names || [] };
+    if (!spaceProvides(def, location, space, null)) return;
+    const zone = (env.zone_names || []).find((z) => def.keywords.some((word) => String(z).toLowerCase().includes(word))) || null;
+    add(`communal:${env.id}`, env.name, zone);
+  });
+
+  return spaces;
+}
+
+/** Does the whole property provide this activity (the scene is not inside one space)? */
+function propertyProvides(def, location, venue, activeZone) {
+  const kinds = venueKinds(location, venue);
+  const text = facilityText(location, venue, activeZone);
+  if (def.keywords.some((word) => text.includes(word))) return true;
+  if (def.openOutdoor && hasOpenOutdoor(kinds)) return true;
+  return matchesKinds(kinds, def.venueKinds);
+}
+
+/**
  * The sports and recreational activities this place actually offers, ready for the
  * existing strip. Each one is performed by chosen people (requires_actor), costs nothing,
  * and never sets a suggested zone — the picture is drawn in the space the scene is in.
  *
+ * INSIDE ONE SPACE the activity is available only when that space itself provides it, or
+ * when the property already holds an approved recreational space for it — in which case
+ * `sport_here` is false and `sport_spaces` names the destination(s) so the existing
+ * movement can take the participants there first. A space that provides nothing and a
+ * property that holds nothing never offers the activity at all.
+ *
  * @param {object} location    the LocationReference
  * @param {object} venue       the location, or the business whose zones the scene is in
  * @param {string|null} activeZone
+ * @param {object} options     { spaceId } — the internal space the scene occupies
  * @returns {Array} activity definitions (unclassified — the caller classifies them)
  */
-export function resolveSportsActivities(location, venue, activeZone = null) {
+export function resolveSportsActivities(location, venue, activeZone = null, options = {}) {
   if (!location) return [];
 
-  const kinds = venueKinds(location, venue);
-  const text = facilityText(location, venue, activeZone);
+  const space = getOccupiedSpace(location, options.spaceId || null, activeZone);
   const setting = physicalSettingFor(location, activeZone);
-  const openOutdoor = hasOpenOutdoor(kinds);
 
   return SPORTS_ACTIVITY_DEFS
     .filter((def) => {
       // An indoor-only activity is never offered in a space designated outdoors.
       if (def.setting === 'indoor' && setting === 'outdoor') return false;
-
-      const evidence = def.keywords.some((word) => text.includes(word));
-      if (evidence) return true;
-      if (def.openOutdoor && openOutdoor) return true;
-      return matchesKinds(kinds, def.venueKinds);
+      if (!space) return propertyProvides(def, location, venue, activeZone);
+      // Inside one space: it happens here, or it needs one of the property's approved spaces.
+      if (spaceProvides(def, location, space, activeZone)) return true;
+      return sportSpacesForActivity(location, def, space).length > 0;
     })
-    .map((def) => ({
-      id: def.id,
-      label: def.label,
-      emoji: def.emoji,
-      cost: 0,
-      type: 'functional',
-      // The people who take part are chosen through the existing actor selector.
-      requires_actor: true,
-      sport_activity: true,
-    }));
+    .map((def) => {
+      const here = space ? spaceProvides(def, location, space, activeZone) : true;
+      const approvedSpaces = here ? [] : sportSpacesForActivity(location, def, space);
+      return {
+        id: def.id,
+        label: def.label,
+        emoji: def.emoji,
+        cost: 0,
+        type: 'functional',
+        // The people who take part are chosen through the existing actor selector.
+        requires_actor: true,
+        sport_activity: true,
+        // Performed where the characters already are, or moved to an approved space first.
+        sport_here: here,
+        sport_spaces: approvedSpaces,
+      };
+    });
 }

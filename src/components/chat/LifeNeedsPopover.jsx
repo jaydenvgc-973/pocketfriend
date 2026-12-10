@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { LIFE_NEEDS, getLifeNeedLabel } from "@/lib/lifeNeedsConstants";
+import VacationRemaining from "@/components/character/VacationRemaining";
 
 /**
  * LifeNeedsPopover — read-only in-page view of the current character's Life Needs.
@@ -14,7 +15,7 @@ import { LIFE_NEEDS, getLifeNeedLabel } from "@/lib/lifeNeedsConstants";
  *
  * Opening this does not navigate away from the conversation.
  */
-export default function LifeNeedsPopover({ isOpen, onClose, character, showAvatar = false }) {
+export default function LifeNeedsPopover({ isOpen, onClose, character, showAvatar = false, vacationLocation = null }) {
   // Live sleep energy calculation — identical to CharacterNeedsPanel so the Energy
   // bar fills at the same rate while the character is sleeping.
   const isEligibleForLiveSleep = (
@@ -104,6 +105,16 @@ export default function LifeNeedsPopover({ isOpen, onClose, character, showAvata
                   </div>
                 );
               })}
+              {/* Vacation Mode, the destination and the remaining time — only while this
+                  character's Vacation Mode is actually on. The Life Needs above are untouched. */}
+              {character?.vacation_mode === true && (
+                <div className="pt-2 border-t border-border">
+                  <p className="text-[11px] text-muted-foreground mb-1">
+                    Vacation Mode — <span className="text-primary">on</span>
+                  </p>
+                  <VacationRemaining character={character} location={vacationLocation} showDestination />
+                </div>
+              )}
             </div>
           </motion.div>
         </>

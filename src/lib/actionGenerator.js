@@ -1216,7 +1216,7 @@ export function generateLocationActions(location, activeZone = null, hour = 12, 
   // facility keeps only its own activities.
   if (!isConfinementVenue) {
     const presentIds = new Set(actions.map((a) => a.id));
-    const sports = classifyAll(resolveSportsActivities(location, zoneVenue, activeZone))
+    const sports = classifyAll(resolveSportsActivities(location, zoneVenue, activeZone, { spaceId }))
       .filter((a) => !presentIds.has(a.id));
     if (sports.length > 0) actions = [...actions, ...sports];
   }
