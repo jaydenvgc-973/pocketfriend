@@ -1445,7 +1445,17 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       // Attendance at a government event the user set up is an explicit, user-directed
       // placement of specific people — not restricted autonomous travel.
       requested.requested_authority === 'GovernmentVenueAttendance';
-    if (!_isUserConfirmedRelocation && destLoc.location_type === 'destination') {
+    // A WORLD IS A LIVED-IN PLACE, NOT AN OFF-MAP DESTINATION. People live, work and visit
+    // inside it, so ordinary movement into it is not restricted travel. Reading its
+    // location_type alone refused every move into a World, which is why its residents never
+    // left their residences. Only a genuine Destination — a travel-only place that is neither
+    // a World nor a residential area — stays restricted to an authorized vacation.
+    const _destVenueTypes = destLoc.venue_types || [];
+    const _isLivedInPlace = _destVenueTypes.includes('world')
+      || _destVenueTypes.includes('shared_residence')
+      || ['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']
+        .includes(destLoc.parent_location_type || '');
+    if (!_isUserConfirmedRelocation && destLoc.location_type === 'destination' && !_isLivedInPlace) {
       const _vacModeOn = character.vacation_mode === true;
       const _vacIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
       if (!(_vacModeOn && _vacIds.includes(destLocId))) {

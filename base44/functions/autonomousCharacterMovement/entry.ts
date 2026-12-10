@@ -1,100 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 
-// ── INLINE PRESENCE STAY LOCK VALIDATOR ──────────────────────────────────────
-// No network call. Observes authoritative state. Does NOT duplicate sleep/work/school logic.
-function validateStayLock(char, nowET) {
-  if (!char || char.presence_stay_lock !== true) {
-    return { shouldRespectLock: false, shouldReleaseLock: false, reason: 'no_lock_active', authority: null, lockReason: null, proof: 'Lock not active' };
-  }
-
-  const lockReason = char.presence_stay_lock_reason || null;
-  const lockAuthority = char.presence_stay_lock_authority || null;
-  const lockExpiresAt = char.presence_stay_lock_expires_at || null;
-
-  // Legacy lock detection
-  const isLegacy = !lockReason && !lockAuthority && !lockExpiresAt && !char.presence_stay_lock_release_condition;
-
-  if (isLegacy) {
-    const lockSetAt = char.presence_stay_lock_set_at ? new Date(char.presence_stay_lock_set_at).getTime() : null;
-    const lockLocId = char.presence_stay_lock_location_id || null;
-    const curLocId = char.resolved_current_location_id || null;
-
-    if (!lockSetAt) {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'orphaned_legacy_lock_no_timestamp', authority: lockAuthority, lockReason: lockReason, proof: 'Legacy lock missing set_at' };
-    }
-    if (lockLocId && curLocId && lockLocId !== curLocId) {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'legacy_lock_location_mismatch', authority: lockAuthority, lockReason: lockReason, proof: `Locked at ${lockLocId}, now at ${curLocId}` };
-    }
-    if (nowET.getTime() - lockSetAt > 12 * 60 * 60 * 1000) {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'stale_legacy_lock', authority: lockAuthority, lockReason: lockReason, proof: 'Legacy lock > 12 hours old' };
-    }
-  }
-
-  // Expiration
-  if (lockExpiresAt && nowET > new Date(lockExpiresAt)) {
-    return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'expired', authority: lockAuthority, lockReason: lockReason, proof: `Expired at ${lockExpiresAt}` };
-  }
-
-  // Emergency override — PRESERVE SLEEP LOCK
-  // When the lock reason is 'sleep_state', the character is in the authoritative
-  // recovery state that directly addresses low energy/health. Releasing the lock
-  // cancels the recovery and leaves the character awake while needs continue
-  // deteriorating (the failed Andre pathway). Sleep IS the treatment for low
-  // energy/health; it must not be canceled because the condition it is treating
-  // has become severe. Only a valid wake condition or a fully committed
-  // higher-priority transition (e.g. hospitalization) may release the lock.
-  if ((char.energy_value ?? 75) < 10 || (char.health_value ?? 80) < 25) {
-    if (lockReason === 'sleep_state') {
-      return { shouldRespectLock: true, shouldReleaseLock: false, reason: 'valid_active_lock', authority: lockAuthority, lockReason: lockReason, proof: `Sleep lock preserved — low energy/health is the active root cause and sleep is the recovery response (Energy: ${char.energy_value}, Health: ${char.health_value})` };
-    }
-    return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'emergency_need_override', authority: 'needs_system', lockReason: lockReason, proof: `Energy: ${char.energy_value}, Health: ${char.health_value}` };
-  }
-
-  // Observe authoritative state — do NOT duplicate sleep/work/school logic
-  const status = char.resolved_presence_status || '';
-  const sourceReason = char.resolved_source_reason || '';
-
-  if (lockReason === 'sleep_state') {
-    if (status !== 'sleeping' && status !== 'napping') {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'sleep_obligation_completed', authority: lockAuthority, lockReason: lockReason, proof: `No longer sleeping (status=${status})` };
-    }
-  }
-  if (lockReason === 'work_shift') {
-    if (status !== 'at_work' && sourceReason !== 'work_schedule') {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'work_shift_completed', authority: lockAuthority, lockReason: lockReason, proof: `No longer at work (status=${status})` };
-    }
-  }
-  if (lockReason === 'school_schedule') {
-    if (status !== 'at_school' && sourceReason !== 'school_schedule') {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'school_schedule_completed', authority: lockAuthority, lockReason: lockReason, proof: `No longer at school (status=${status})` };
-    }
-  }
-
-  // Scene end release
-  if (char.presence_stay_lock_release_condition === 'scene_end' && lockReason === 'user_scene_stay') {
-    if (char.resolved_current_location_id !== char.presence_stay_lock_location_id) {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'scene_ended_user_left', authority: lockAuthority, lockReason: lockReason, proof: 'User left scene location' };
-    }
-  }
-
-  return { shouldRespectLock: true, shouldReleaseLock: false, reason: isLegacy ? 'valid_legacy_lock' : 'valid_active_lock', authority: lockAuthority, lockReason: lockReason, proof: isLegacy ? 'Legacy lock respected' : `Lock '${lockReason}' still active` };
-}
-
-// ── SHARED TIME HELPER ────────────────────────────────────────────────────────
-// Used by multiple helpers throughout this file (orphaned travel guard, work schedule check, etc.)
-function toMin(t) { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); }
-
-// ── VACATION MODE EFFECTIVE HOME ──────────────────────────────────────────────
-// Returns the authoritative home location ID for home-return paths.
-// When Vacation Mode is ON and a Vacation Home is designated, the Vacation Home
-// is the effective home. The permanent home (current_home_location_id) is never
-// overwritten — this is a temporary authority that ends when Vacation Mode is OFF.
-function getEffectiveHomeId(char) {
-  if (char.vacation_mode === true && char.vacation_home_location_id) {
-    return char.vacation_home_location_id;
-  }
-  return char.current_home_location_id || null;
-}
+// The stay-lock validator, the shared time helper and the effective home live in one place.
+import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts';
 
 // ── FINANCIAL CONSEQUENCE TRIGGER ───────────────────────────────────────────────
 async function triggerSpendingForDestination(base44, char, destLocId, destLocName, destCategory, sourceReason, needType) {
@@ -122,44 +29,9 @@ async function triggerSpendingForDestination(base44, char, destLocId, destLocNam
   }
 }
 
-// Check if location is currently open based on operating hours
-function toMinutes(timeStr) {
-  if (!timeStr) return null;
-  const [h, m] = timeStr.split(':').map(Number);
-  return h * 60 + (m || 0);
-}
-
-function isInWindow(currentMinutes, openStr, closeStr) {
-  const open = toMinutes(openStr);
-  const close = toMinutes(closeStr);
-  if (open == null || close == null) return false;
-  if (open <= close) {
-    return currentMinutes >= open && currentMinutes <= close;
-  }
-  return currentMinutes >= open || currentMinutes <= close;
-}
-
-function isLocationOpen(location) {
-  if (!location?.operating_hours || location.operating_hours.length === 0) {
-    return true; // No hours = always open
-  }
-  const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  const dayOfWeek = nowET.getDay();
-  const currentMinutes = nowET.getHours() * 60 + nowET.getMinutes();
-  const daySpecific = location.operating_hours.filter(h => h.day_of_week != null);
-  const dayAgnostic = location.operating_hours.filter(h => h.day_of_week == null);
-  const todayEntries = daySpecific.filter(h => h.day_of_week === dayOfWeek);
-  if (todayEntries.length > 0) {
-    return todayEntries.some(h => isInWindow(currentMinutes, h.open_time, h.close_time));
-  }
-  if (daySpecific.length > 0 && todayEntries.length === 0) {
-    return false;
-  }
-  if (dayAgnostic.length > 0) {
-    return dayAgnostic.some(h => isInWindow(currentMinutes, h.open_time, h.close_time));
-  }
-  return true;
-}
+// Whether a place is open right now — one definition, shared (see locationHours.ts).
+import { isLocationOpen, toMinutes } from './locationHours.ts';
+import { chooseInternalSpace, worldSpaceScore } from './internalSpaces.ts';
 
 // ── PROTECTED ARRIVAL COMMITMENT PREDICATE (read-only) ──────────────────────
 // Whether an authoritative promised-arrival commitment protects this character from
@@ -663,6 +535,10 @@ function scoreLocation(location, char, vals, nowET) {
       - 1.2 * (_qw('frugal') + _qw('financially_anxious'))
     : 0;
 
+  // A lived-in place is scored by what it actually contains — its businesses and public
+  // spaces — not by its own generic category. See worldSpaceScore.
+  score += worldSpaceScore(location, vals);
+
   // ── HUNGER — drives eating, NOT grocery shopping ────────────────────────
   const isIntro = ['introvert', 'mostly_introvert'].includes(se);
   if (hungerU >= 2) {
@@ -1028,6 +904,8 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
   resolvedLocationType = 'visit',
   resolvedSourceReason = 'autonomous_needs',
   nowET,
+  spaceId = null,
+  spaceName = null,
 }) {
   // Route through the sole canonical writer — do NOT write canonical fields directly.
   try {
@@ -1040,6 +918,14 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
       requested_source_reason: resolvedSourceReason,
       requested_relocation: true,
       requested_timestamp: nowET.toISOString(),
+      // The exact space entered travels with the move, so an outing inside a World is a
+      // real arrival in the business or public space instead of a status change on the
+      // World's shared id. Without one the authority releases the previous place's space.
+      requested_space_id: spaceId || null,
+      requested_space_name: spaceName || null,
+      // A move that names no space is a move to the place itself — a residence, a school,
+      // a standalone venue — so the space it left is released rather than carried along.
+      requested_clear_space: !spaceId,
     });
   } catch (invokeErr) {
     console.warn(`[autonomousMovement] Authority invoke failed for ${char.name} → ${destLocationName}: ${invokeErr.message}`);
@@ -2301,8 +2187,16 @@ Deno.serve(async (req) => {
         const _vacationModeOn = char.vacation_mode === true;
         const _vacIds = Array.isArray(char.vacation_location_ids) ? char.vacation_location_ids : [];
         const eligibleLocations = openLocations.filter(loc => {
-          // Rule 1: Destination type exclusion
-          if (loc.location_type === 'destination') {
+          // Rule 1: Destination type exclusion — for a genuine travel-only Destination.
+          // A World is a lived-in place (people live, work and visit inside it), so it is
+          // never excluded here. Judging it by location_type alone removed every World from
+          // ordinary travel, which is why their residents never went anywhere.
+          const _venueTypes = loc.venue_types || [];
+          const _livedIn = _venueTypes.includes('world')
+            || _venueTypes.includes('shared_residence')
+            || ['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']
+              .includes(loc.parent_location_type || '');
+          if (loc.location_type === 'destination' && !_livedIn) {
             if (!(_vacationModeOn && _vacIds.includes(loc.id))) return false;
           }
           // Rule 2: Vacation Location restriction
@@ -2352,8 +2246,17 @@ Deno.serve(async (req) => {
         // move so the existing authoritative behavior reconciles the placement.
         // selectBestLocation picks from eligibleLocations (which excludes the
         // ineligible Destination), so the character is relocated to a valid spot.
-        const _invalidDestPresence = currentLoc && currentLoc.location_type === 'destination' &&
-          !(_vacationModeOn && _vacIds.includes(currentLoc.id));
+        // A World is a lived-in place, not a restricted Destination — someone standing in a
+        // World is not sitting somewhere they are ineligible for, so they are never evicted
+        // from it by this check.
+        const _currentVenueTypes = currentLoc?.venue_types || [];
+        const _currentIsLivedIn = _currentVenueTypes.includes('world')
+          || _currentVenueTypes.includes('shared_residence')
+          || ['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']
+            .includes(currentLoc?.parent_location_type || '');
+        const _invalidDestPresence = currentLoc && currentLoc.location_type === 'destination'
+          && !_currentIsLivedIn
+          && !(_vacationModeOn && _vacIds.includes(currentLoc.id));
 
         if (!_invalidDestPresence && sat.quality !== 'not' && sat.quality !== 'no_need' && sat.quality !== 'no_location') {
           const stayProb = computeStayProbability(char, vals, currentLoc, nowET, sat);
@@ -2385,14 +2288,17 @@ Deno.serve(async (req) => {
         }
 
         // ── ALREADY THERE — no-op ───────────────────────────────────────────
+        // The SPACE decides, not the shared id. Inside a World the residence, the restaurant
+        // and the rooftop all share the World's own id, so the person already in the
+        // residence is still only "already there" when the chosen destination is the space
+        // they are actually standing in. Any other space is a real outing.
+        const bestSpace = chooseInternalSpace(char, bestLocation, vals);
         if (char.resolved_current_location_id === bestLocation.id) {
-          // INSIDE A WORLD the residence, the restaurant and the rooftop all share the
-          // World's own id. A person whose presence still says home has not left their
-          // apartment, so a destination chosen inside that same World is a real outing,
-          // not a no-op. They leave the residence through the existing presence authority.
-          const residentialNow = ['home', 'resting', 'temporary_housing'].includes(char.resolved_presence_status);
-          const isWorldPlace = (bestLocation.venue_types || []).includes('world');
-          if (!residentialNow || !isWorldPlace) {
+          const standingInThatSpace = !bestSpace || (
+            char.presence_space_id === bestSpace.spaceId &&
+            char.presence_space_location_id === bestLocation.id
+          );
+          if (standingInThatSpace) {
             console.log(`[autonomousMovement] ${char.name}: already at ${bestLocation.name}`);
             continue;
           }
@@ -2401,10 +2307,12 @@ Deno.serve(async (req) => {
             resolvedLocationType: 'visit',
             resolvedSourceReason: 'autonomous_needs_driven',
             nowET,
+            spaceId: bestSpace.spaceId,
+            spaceName: bestSpace.spaceName,
           });
           totalMoved++;
-          moveLog.push(`${char.name} → ${bestLocation.name} [AUTONOMOUS within World]`);
-          console.log(`[autonomousMovement] ✓ ${char.name}: left residence for ${bestLocation.name}`);
+          moveLog.push(`${char.name} → ${bestSpace.spaceName || bestLocation.name} [AUTONOMOUS within World]`);
+          console.log(`[autonomousMovement] ✓ ${char.name}: left residence for ${bestSpace.spaceName || bestLocation.name}`);
           continue;
         }
 
@@ -2454,11 +2362,16 @@ Deno.serve(async (req) => {
         // and the existing activity/dwell systems. The promised-arrival guard above
         // (after Tier 3.5) already skipped protected characters, so this ordinary
         // movement branch only runs for unprotected characters.
+        // The destination's own space, chosen from what Places already keeps — a business to
+        // eat or drink in, or a public space of the place. A residence is never chosen.
+        const finalSpace = chooseInternalSpace(char, finalLocation, vals);
         await writeCharacterToDestination(base44, char, finalLocation.id, finalLocation.name, {
           resolvedPresenceStatus: 'visiting',
           resolvedLocationType: 'visit',
           resolvedSourceReason: `autonomous_needs: ${top.key}(${Math.round(top.value)})`,
           nowET,
+          spaceId: finalSpace?.spaceId || null,
+          spaceName: finalSpace?.spaceName || null,
         });
         // ── FINANCIAL CONSEQUENCE: fire-and-forget spending trigger ──
         triggerSpendingForDestination(base44, char, finalLocation.id, finalLocation.name, finalLocation.category, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key);
