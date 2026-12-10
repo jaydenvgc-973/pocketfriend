@@ -28,8 +28,6 @@ export function readSceneUrlState(search) {
     // residential space inside the building — zones stay shared across units.
     initialUnitId: params.get("unitId") || null,
     isObserveRequested: params.get("observe") === "1",
-    // The people who arrived under Stay With Me keep that instruction in this scene.
-    stayWithMeIds: (params.get("stayWithMe") || "").split(",").filter(Boolean),
     travelOrigins: parseTravelOrigins(params.get("originLocations")),
   };
 }

@@ -6,16 +6,15 @@
  * inside a vehicle, so the destination scene is told which car it opened in and whose.
  */
 export async function runNextSceneTransition(payload, deps) {
-  const { destination, zoneName, unitId, environmentId, spaceLabel, travelerIds, mode, stayWithMeIds } = payload || {};
+  const { destination, zoneName, unitId, environmentId, spaceLabel, travelerIds, mode } = payload || {};
   const { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene } = deps;
   if (!destination?.id) return;
   // A chosen workspace or on-site residence is a space of this same property: the
   // property stays the destination, and the space is what the scene opens in.
   const placeName = spaceLabel || destination.name;
-  // STAY WITH ME — the people the user asked to come along travel even if the traveler
-  // list no longer carries them, and they stay selected at the destination. It is the
-  // user's own instruction, per character; nobody is added because they were here.
-  const chosenIds = [...new Set([...(travelerIds || []), ...(stayWithMeIds || [])])];
+  // The people selected for this scene are the people who travel; nobody is added because
+  // they happened to be here.
+  const chosenIds = [...new Set(travelerIds || [])];
   const travelers = nextSceneParticipants.filter((p) => chosenIds.includes(p.id));
   const moving = mode === "watch" ? [] : travelers;
   // The place they are leaving, read from the people who are actually in it before they
@@ -56,10 +55,6 @@ export async function runNextSceneTransition(payload, deps) {
   const params = new URLSearchParams({ locationId: destination.id });
   const ids = arrived.map((t) => t.id).join(",");
   if (ids) params.set("characterIds", ids);
-  // A person who actually arrived under Stay With Me keeps that instruction in the new
-  // scene, so continued movement together survives the transition.
-  const arrivedStayIds = (stayWithMeIds || []).filter((id) => arrived.some((t) => t.id === id));
-  if (arrivedStayIds.length > 0) params.set("stayWithMe", arrivedStayIds.join(","));
   if (zoneName) params.set("zoneName", zoneName);
   if (unitId) params.set("unitId", unitId);
   // The residence environment is carried so its own access rules apply — a property's

@@ -158,11 +158,6 @@ export default function Scene() {
   // Go to Sleep / Wake Up / Go Home / Go to Work — which one is asking WHO right now.
   const [commandAction, setCommandAction] = useState(null);
   const [selectedNpcIds, setSelectedNpcIds] = useState(null);
-  // STAY WITH ME — per character, chosen by the user in Who's Here. It is not "With Me":
-  // being here now says nothing about accompanying the user to the next location, and it
-  // is never switched on automatically. A person who actually arrives with it keeps it.
-  const [stayWithMeIds, setStayWithMeIds] = useState(() => String(new URLSearchParams(window.location.search).get("stayWithMe") || "").split(",").filter(Boolean));
-  const toggleStayWithMe = (id) => setStayWithMeIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   // Court participants taking part by remote link (in custody or hospitalized): in the
   // proceeding, never in the room.
   const [remoteParticipants, setRemoteParticipants] = useState([]);
@@ -2085,9 +2080,7 @@ export default function Scene() {
     .map((c) => ({ id: c.id, name: c.name || c.display_name, avatar_url: c.avatar_url }));
 
   // The transition lives in sceneNextScene.js; confirming the modal is what moves people.
-  // Stay With Me only ever carries people who are still selected participants: deselecting
-  // a character takes them out of the scene and out of this instruction with it.
-  const handleNextSceneConfirm = (payload) => { setShowNextScene(false); return runNextSceneTransition({ ...payload, stayWithMeIds: stayWithMeIds.filter((id) => selectedNpcIdList.includes(id)) }, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition }); };
+  const handleNextSceneConfirm = (payload) => { setShowNextScene(false); return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition }); };
 
   // Take a Ride: the car becomes the scene, and the ride ends at the destination already chosen.
   const { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage } = useSceneRide({
@@ -2228,7 +2221,7 @@ export default function Scene() {
     userPresent: !observeMode,
   });
   const renderNpc = (npc) => (
-    <SceneNpcRow npc={npc} status={npcStatus(npc)} isSelected={selectedNpcIdList.includes(npc.id)} stayWithMe={stayWithMeIds.includes(npc.id)} onToggleStayWithMe={observeMode ? null : () => toggleStayWithMe(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
+    <SceneNpcRow npc={npc} status={npcStatus(npc)} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
   );
 
   if (!location) {
