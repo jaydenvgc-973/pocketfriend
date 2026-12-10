@@ -1149,7 +1149,13 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     // they are listed under it rather than under the property in general.
                     const spaceUnitId = entity.resolved_space_unit_id && !String(entity.resolved_space_unit_id).startsWith('workspace:')
                       ? entity.resolved_space_unit_id : null;
-                    lines.push({ name, status, color, id: entity.id, unitId: guestUnitId || spaceUnitId });
+                    lines.push({
+                      name, status, color, id: entity.id, unitId: guestUnitId || spaceUnitId,
+                      // The account holder's own line carries their exact room, so it is never
+                      // listed as an anonymous "other" standing in the general space.
+                      isUser: entity.is_user === true,
+                      spaceName: guestUnitId ? (userHotelStay?.unit_name || null) : null,
+                    });
                   });
 
                   // RESIDENTS WHO ARE AWAY: show residents not physically here as "out"

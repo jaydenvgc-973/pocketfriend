@@ -519,6 +519,10 @@ export default function CommunityEventsStrip({ currentUser, characters = [], all
       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
         Community Activity
       </h3>
+      {/* Instructional only — nothing about the events, their ordering or their behavior changes. */}
+      <p className="text-[11px] text-muted-foreground leading-relaxed mb-3">
+        Community activities that are happening throughout your world appear here. Select one to view its details.
+      </p>
 
       {storyEventActivity && (
         <CommunityActivityStoryEventModal

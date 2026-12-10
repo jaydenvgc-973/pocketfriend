@@ -61,6 +61,15 @@ export default function ResidentPresenceList({ lines = [], units = [], location 
     grouped.push({ key: workplace.workplace_id, label: workplace.name, lines: onShift });
   });
 
+  // 3. THE ACCOUNT HOLDER'S OWN ROOM.
+  // A guest checked in to a room belongs to that room — never to "Others here", which is
+  // for other people present in the property's general space.
+  const userSpace = lines.find((line) => line.isUser && !placed.has(line) && line.spaceName);
+  if (userSpace) {
+    placed.add(userSpace);
+    grouped.push({ key: "__user_space", label: userSpace.spaceName, lines: [userSpace] });
+  }
+
   // Nothing to group under — no unit and no workspace — keeps the plain compact list.
   if (grouped.length === 0) {
     return (
@@ -76,8 +85,8 @@ export default function ResidentPresenceList({ lines = [], units = [], location 
   // listed as residents; visitors and staff present right now are not residents.
   const residentSet = new Set(residentIds);
   const unplaced = lines.filter((line) => !placed.has(line));
-  const unassigned = unplaced.filter((line) => !line.id || residentSet.has(line.id));
-  const others = unplaced.filter((line) => line.id && !residentSet.has(line.id));
+  const unassigned = unplaced.filter((line) => line.isUser || !line.id || residentSet.has(line.id));
+  const others = unplaced.filter((line) => line.id && !residentSet.has(line.id) && !line.isUser);
   if (unassigned.length > 0) grouped.push({ key: "__unassigned", label: getUnitKind(location).unassigned, lines: unassigned });
   if (others.length > 0) grouped.push({ key: "__others", label: "Others here", lines: others });
 

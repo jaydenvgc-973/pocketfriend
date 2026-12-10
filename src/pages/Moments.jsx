@@ -13,6 +13,7 @@ import GoalsSection from "@/components/moments/GoalsSection";
 import ChallengesSection from "@/components/moments/ChallengesSection";
 import TroubleshootingPanelMoments from "@/components/moments/TroubleshootingPanelMoments";
 import MomentsCalendar from "@/components/moments/MomentsCalendar";
+import MomentsWelcomeModal from "@/components/moments/MomentsWelcomeModal";
 import { ACHIEVEMENTS, CATEGORY_LABELS } from "@/lib/achievements";
 import { buildDefaultCommunityEvents } from "@/lib/defaultCommunityEvents";
 import { usePageContext } from "@/hooks/usePageContext";
@@ -31,6 +32,8 @@ export default function Moments() {
   const [reelJobStatus, setReelJobStatus] = useState(null); // null | 'processing' | 'complete'
   const [scanResult, setScanResult] = useState(null);
   const [showTroubleshooting, setShowTroubleshooting] = useState(false);
+  // What this page offers, shown on arrival. Not remembered beyond the visit.
+  const [showWelcome, setShowWelcome] = useState(true);
   const hasScanned = useRef(false);
   const queryClient = useQueryClient();
 
@@ -380,6 +383,7 @@ export default function Moments() {
         isOpen={showTroubleshooting}
         onClose={() => setShowTroubleshooting(false)}
       />
+      <MomentsWelcomeModal open={showWelcome} onClose={() => setShowWelcome(false)} />
       <BottomNav />
     </div>
     </PullToRefresh>

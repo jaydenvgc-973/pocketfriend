@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { User, DollarSign, MapPin, ChevronDown, LogOut, Check, Compass } from "lucide-react";
 import { useUserPresence } from "@/hooks/useUserPresence";
+import { findStayForPerson } from "@/lib/hotelStay";
 
 export default function UserCard({ user, settings, settingsId, settingsLoading = false, settingsError = false, locations = [], isLocationsLoading = false, isLocationsError = false }) {
   // Only use fictional_world_name if settings actually loaded — never fall back to full_name as if it were the world name
@@ -41,9 +42,19 @@ export default function UserCard({ user, settings, settingsId, settingsLoading =
     setCustomName("");
   };
 
+  // The exact space the account holder occupies right now — the room they are checked in
+  // to — read from the real stay registry, never from a copy. Shown beside the place.
+  const userStay = !userPresence.isAway && userPresence.locationId
+    ? findStayForPerson(locations, user?.id)
+    : null;
+  const staySpace = userStay && userStay.location_id === userPresence.locationId
+    ? userStay.unit_name
+    : null;
+
   const presenceLabel = userPresence.isAway
     ? (userPresence.locationName || "Away")
     : (userPresence.locationName || "Somewhere");
+  const presenceDetail = !userPresence.isAway && staySpace ? staySpace : null;
 
   const presenceColor = userPresence.isAway ? "text-muted-foreground" : "text-primary";
   const dotColor = userPresence.isAway ? "bg-muted-foreground/40" : "bg-primary";
@@ -89,6 +100,7 @@ export default function UserCard({ user, settings, settingsId, settingsLoading =
               <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${dotColor}`} />
               <span className={`text-xs font-medium ${presenceColor} group-hover:text-foreground transition-colors flex items-center gap-0.5`}>
                 {presenceLabel}
+                {presenceDetail && <span className="text-muted-foreground font-normal">· {presenceDetail}</span>}
                 <ChevronDown className={`w-3 h-3 transition-transform ${showDropdown ? "rotate-180" : ""}`} />
               </span>
             </button>

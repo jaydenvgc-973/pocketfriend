@@ -25,6 +25,7 @@ import { allowsAdditionalCategory, venueTypeGroupsForCategories } from "@/lib/ge
 import LocationMatchSuggestion from "@/components/approvals/LocationMatchSuggestion";
 import LocationDetailPanel from "@/components/location/LocationDetailPanel";
 import SavedPlaces from "@/components/location/SavedPlaces";
+import PlacesWelcomeModal from "@/components/location/PlacesWelcomeModal";
 import WorldsSection from "@/components/location/WorldsSection";
 import WorldCoverImageField from "@/components/location/WorldCoverImageField";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
@@ -1591,6 +1592,8 @@ export default function Locations() {
   // The location waiting on a confirmed deletion. Nothing is removed until the user confirms.
   const [pendingLocationDelete, setPendingLocationDelete] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  // What this page is for, shown on arrival. Not remembered beyond the visit.
+  const [showWelcome, setShowWelcome] = useState(true);
   // The Worlds section opens this same editor under the World designation.
   const [newWorldMode, setNewWorldMode] = useState(false);
 
@@ -2283,6 +2286,8 @@ export default function Locations() {
         onConfirm={confirmLocationDelete}
         onCancel={() => setPendingLocationDelete(null)}
       />
+
+      <PlacesWelcomeModal open={showWelcome} onClose={() => setShowWelcome(false)} />
 
       <BottomNav />
 
