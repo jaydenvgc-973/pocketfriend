@@ -18,6 +18,27 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  *   7. Read back to verify
  *   8. Return proof: matched name, matched ID, previous location, new location, write_confirmed
  */
+/**
+ * The name of the specific space a movement entered, read from the records Places already
+ * keeps: a residential unit, a business inside the property, or a Communal / Public Space.
+ * A zone reference (`zone:<name>`) is shown by its zone name. Unknown ids are kept verbatim
+ * so a space is never silently renamed or lost.
+ */
+function spaceDisplayName(location, spaceId) {
+  if (!spaceId) return null;
+  const raw = String(spaceId);
+  if (raw.startsWith('zone:')) return raw.slice('zone:'.length) || null;
+  if (raw.startsWith('workspace:')) {
+    const id = raw.slice('workspace:'.length);
+    return (location?.workplaces || []).find((w) => w.workplace_id === id)?.name || null;
+  }
+  if (raw.startsWith('communal:')) {
+    const id = raw.slice('communal:'.length);
+    return (location?.environments || []).find((e) => e.id === id)?.name || null;
+  }
+  return (location?.residential_units || []).find((u) => u.unit_id === raw)?.unit_name || null;
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -225,6 +246,13 @@ Deno.serve(async (req) => {
       resolved_presence_status: resolvedStatus,
       resolved_source_reason: sourceReason || 'manual_update',
       resolved_last_updated_at: now,
+      // THE SPACE ACTUALLY ENTERED. Inside a World the apartment, the rooftop and the
+      // restaurant all share the World's id, so this is the only record of which one the
+      // person is physically standing in. It is written by the move itself, never inferred
+      // from a residential or employment assignment.
+      presence_space_id: spaceId || null,
+      presence_space_name: spaceId ? spaceDisplayName(matchedLoc, spaceId) : null,
+      presence_space_location_id: spaceId ? matchedLoc.id : null,
       // An executed movement supersedes any pending scheduled relocation —
       // leaving it registered would move the character again later and undo this move.
       pending_scheduled_relocation_at: null,

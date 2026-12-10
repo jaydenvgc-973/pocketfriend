@@ -31,14 +31,25 @@ export function useSceneExitActions({
   queryClient,
   navigate,
   exitDestinationRef,
+  // The specific space the scene is standing in (a suite, a business, a communal space) and
+  // its name. A person left behind stays in THAT space — inside a World every space shares
+  // the World's id, so the space is the only record of where they actually are.
+  sceneSpaceId = null,
+  sceneSpaceName = null,
 }) {
   const ownerEmail = currentUser?.email;
 
-  // A resident of this property is at home inside the residence; anyone else here is
-  // visiting. Only someone whose OWN home is this place is 'home'.
-  const residencePresenceStatus = (char) => (
-    char?.current_home_location_id && char.current_home_location_id === location?.id ? "home" : "visiting"
-  );
+  // A resident of this property is at home inside their OWN residence; anyone else here is
+  // visiting. The property matching their home is not enough on its own: a World resident
+  // standing on the rooftop is not "at home" because the rooftop shares the World's id.
+  const residencePresenceStatus = (char) => {
+    const homeId = char?.current_home_location_id;
+    if (!homeId || homeId !== location?.id) return "visiting";
+    if (!sceneSpaceId) return "home";
+    const ownUnit = (location?.residential_units || [])
+      .find((u) => (u.occupant_character_ids || []).includes(char.id))?.unit_id || null;
+    return ownUnit && ownUnit === sceneSpaceId ? "home" : "visiting";
+  };
 
   const handleLeaveWithCharacters = async () => {
     setShowLeaveModal(false);
@@ -91,6 +102,11 @@ export function useSceneExitActions({
           requested_presence_status: residencePresenceStatus(char),
           requested_location_id: location.id, requested_location_name: location.name,
           requested_source_reason: "user_stay_decision", requested_authority: "SceneExit",
+          // The space they were actually in is committed with them, so leaving them here
+          // keeps them on the rooftop, in the suite, in the business — not back in the
+          // residence the World's shared id would otherwise imply.
+          requested_space_id: sceneSpaceId || null,
+          requested_space_name: sceneSpaceName || null,
           requested_stay_lock: true, presence_stay_lock_reason: "user_scene_stay",
           presence_stay_lock_authority: "SceneExit", presence_stay_lock_release_condition: "scene_end",
           presence_stay_lock_created_by: "user",

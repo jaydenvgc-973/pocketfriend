@@ -273,11 +273,21 @@ export function getUnitPresentOccupantIds(location, unitId, characters = []) {
   const unit = getUnitById(location, unitId);
   if (!location || !unit) return [];
   const byId = new Map((characters || []).map((c) => [c.id, c]));
-  return [...new Set(unit.occupant_character_ids || [])].filter((id) => {
+  const present = [...new Set(unit.occupant_character_ids || [])].filter((id) => {
     const c = byId.get(id);
     if (!c) return false;
     return isCharacterInFacilitySpace(location, c);
   });
+  // PHYSICAL PRESENCE IS NOT AN ASSIGNMENT. A person whose own presence record names this
+  // space is in it — visiting a friend's apartment, a hotel room, a suite — whether or not
+  // they live there. Nobody is added from an assignment alone.
+  (characters || []).forEach((c) => {
+    if (!c?.id) return;
+    if (c.presence_space_id === unit.unit_id && c.presence_space_location_id === location.id && !present.includes(c.id)) {
+      present.push(c.id);
+    }
+  });
+  return present;
 }
 
 /** The apartment / room / cell a character is assigned to in this property, if any. */

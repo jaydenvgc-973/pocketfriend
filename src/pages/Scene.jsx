@@ -125,35 +125,20 @@ import { TRAIT_GATED_CRIME_ACTIONS } from "@/lib/actionGenerator";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
+import { readSceneUrlState } from "@/lib/sceneUrlState";
 
 export default function Scene() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const urlParams = new URLSearchParams(window.location.search);
-  const locationId = urlParams.get("locationId");
-  const characterIds = (urlParams.get("characterIds") || "").split(",").filter(Boolean);
-  const initialZoneName = urlParams.get("zoneName") || null;
-  const initialEnvironmentId = urlParams.get("environmentId") || null;
-  // The apartment of a multi-dwelling residence the user entered. It selects the
-  // residential space inside the building — zones stay shared across units.
-  const initialUnitId = urlParams.get("unitId") || null;
+  // The place, space, cast and travel origins this visit carries, read from the URL.
+  const sceneUrl = useMemo(() => readSceneUrlState(window.location.search), []);
+  const { locationId, characterIds, initialZoneName, initialEnvironmentId, initialUnitId, travelOrigins } = sceneUrl;
   // OBSERVE MODE — the user is watching characters interact with each other.
   // They are not a participant, not present, and not written into the scene.
   // A location can be opened for viewing without sending anyone: the people already
   // there are the scene. Opening it is not travel and is not an arrival.
   const [joinedScene, setJoinedScene] = useState(false);
-  const observeMode = urlParams.get("observe") === "1" && !joinedScene;
-  // Each traveling companion's own resolved location at the moment they were chosen for
-  // this trip, carried through the existing travel navigation as id:locationId pairs.
-  // It is the destination a companion returns to when the user leaves with them.
-  const travelOrigins = useMemo(() => {
-    const map = {};
-    (urlParams.get("originLocations") || "").split(",").filter(Boolean).forEach((pair) => {
-      const [id, originId] = pair.split(":");
-      if (id && originId) map[id] = originId;
-    });
-    return map;
-  }, [urlParams.get("originLocations") || ""]);
+  const observeMode = sceneUrl.isObserveRequested && !joinedScene;
 
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState("");
@@ -1681,6 +1666,11 @@ export default function Scene() {
     setShowLeaveModal, setShowPhone, broughtCharacters, travelOrigins, currentUser, location, locationMap,
     observeMode, isSharedResidence, setUserAway, exitMemoryArgs: _exitMemoryArgs, writeJournal: _writeSceneJournal,
     writeSceneExitMemories, releaseGovernmentAttendance, queryClient, navigate, exitDestinationRef,
+    // The exact space this scene occupies, so a person left behind is left THERE.
+    sceneSpaceId: activeUnitId || null,
+    sceneSpaceName: activeUnit
+      ? getUnitLabel(activeUnit.unit_name, location)
+      : (activeWorkspace?.name || (location?.environments || []).find((e) => `communal:${e.id}` === activeUnitId)?.name || null),
   });
 
   // The setup modal is the preparation stage for the event. Every selected participant is

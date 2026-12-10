@@ -71,6 +71,18 @@
       "type": "string",
       "description": "The exact individual residence inside vacation_home_location_id \u2014 the apartment, hotel room, dorm room or unit the character stays in while Vacation Mode is ON. Empty means the location's own default space applies. It never replaces the location itself: vacation_home_location_id remains the location that sleep and return-home resolve to. A residence carrying an activated Residence Assignment Lock is selectable only when the character already lives there. No authority while Vacation Mode is OFF."
     },
+    "presence_space_id": {
+      "type": "string",
+      "description": "The specific internal space this character physically occupies right now, using the space identifiers the app already has: a residential unit's unit_id, a business's 'workspace:<workplace_id>', or a communal space's 'communal:<environment_id>'. Written only by an actual movement. Empty means the location itself is their presence. Inside a World every internal space shares the World's location id, so this field is what distinguishes the rooftop from the apartment, the restaurant from the suite. It never establishes where anyone lives or works."
+    },
+    "presence_space_name": {
+      "type": "string",
+      "description": "Display name of the specific internal space this character physically occupies, exactly as Places names it. Kept beside presence_space_id so every surface can name the space the person is actually in."
+    },
+    "presence_space_location_id": {
+      "type": "string",
+      "description": "The location the occupied space belongs to. The space is only ever applied while the character's resolved location is this one; a space left over from a previous place is never used to claim presence in another."
+    },
     "hunger_lock": {
       "type": "boolean",
       "default": false,
@@ -1409,7 +1421,7 @@
     "trait_evidence_conscious_researcher": {
       "type": "boolean",
       "default": false,
-      "description": "Evidence-Conscious Researcher. Maintains a real distinction between professional judgment, inference, possibility, something worth investigating, research currently being performed, information actually discovered, information actually verified, and an action actually completed. Cannot transform speculation into an outside-world fact through dialogue. Reinforces evidence-conscious behavior and research discipline across all marketing and promotion traits."
+      "description": "Evidence-Conscious Researcher. Maintains a real distinction between professional judgment, inference, possibility, something worth investigating, research currently being performed, information actually discovered, information actually verified, and an action actually completed. Cannot transform speculation into an outside-world fact through dialogue. Reinforces evidence-conscious research discipline across all marketing and promotion traits."
     },
     "merged_into_character_id": {
       "type": "string"

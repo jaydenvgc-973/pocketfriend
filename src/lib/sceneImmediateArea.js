@@ -26,6 +26,7 @@ import { getLocationWorkplaces } from '@/lib/locationWorkspaces';
 import { isUnhousedResidenceUnit } from '@/lib/unhousedLivingSpace';
 import { isCharacterAtWork } from '@/lib/workScheduleUtils';
 import { isCharacterHome } from '@/lib/travelAvailability';
+import { communalSpaces } from '@/lib/communalSpaces';
 
 // Presence states that mean the person is NOT in this property's shared area, whatever a
 // stale location field says: a hospital bed, a cell, house arrest, the road, off-screen.
@@ -64,6 +65,15 @@ export function getPrivateSpaceOccupantIds(location, characters = [], presenceEn
   const statusOf = (character) => resolvedStatus.get(character.id) || character.resolved_presence_status;
   const isHereNow = (character) => locationOf(character) === location.id;
 
+  // A PERSON STANDING IN A COMMUNAL / PUBLIC SPACE is in this property's shared area — the
+  // park, the beach, the plaza — never sealed inside a private room. Their own presence
+  // record says which space they are in; their residential assignment says nothing about it.
+  const communalIds = new Set(communalSpaces(location).map((s) => s.spaceId));
+  const inCommunalSpace = (character) => {
+    const spaceId = character.presence_space_location_id === location.id ? character.presence_space_id : null;
+    return !!spaceId && communalIds.has(spaceId);
+  };
+
   // 1. ASSIGNED SPACES — apartments, patient rooms, cells, dorm rooms, hotel rooms. The
   //    assignment Places already stores is the authority, and an ended stay is no
   //    assignment. Only an occupant who is actually at this property is inside it.
@@ -84,6 +94,8 @@ export function getPrivateSpaceOccupantIds(location, characters = [], presenceEn
         || (!resolvedLocation.has(character.id)
           && character.current_home_location_id === location.id && isCharacterHome(character));
       if (!here) return;
+      // In the property's shared area, not inside a private space of it.
+      if (inCommunalSpace(character)) return;
       // Being at this property is not being inside an apartment in it. Inside a World every
       // space shares the World's id, so someone on shift, at school, or visiting another
       // part of the same World is not inside their own unit.

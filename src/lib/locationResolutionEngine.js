@@ -1509,16 +1509,55 @@ function joinPlaceName(...parts) {
 }
 
 /**
+ * THE SPACE A MOVEMENT ACTUALLY RECORDED. The character's own presence record names the
+ * exact internal space they are standing in, and only while they are still at the location
+ * that space belongs to. A space left over from a previous place is never used.
+ */
+export function storedSpaceFor(character, locationId) {
+  if (!character?.presence_space_id) return null;
+  if (!locationId || character.presence_space_location_id !== locationId) return null;
+  return character.presence_space_id;
+}
+
+/**
+ * The name of one space inside a place, read from the records Places already keeps: a
+ * residential unit, a business operating inside the property, or a Communal / Public Space.
+ * A zone reference is named by its zone. An unknown id is never invented into a name.
+ */
+export function resolveSpaceName(loc, spaceId) {
+  if (!loc || !spaceId) return null;
+  const raw = String(spaceId);
+  if (raw.startsWith('zone:')) return raw.slice('zone:'.length) || null;
+  if (raw.startsWith('workspace:')) {
+    const id = raw.slice('workspace:'.length);
+    return (loc.workplaces || []).find((w) => w.workplace_id === id)?.name || null;
+  }
+  if (raw.startsWith('communal:')) {
+    const id = raw.slice('communal:'.length);
+    return (loc.environments || []).find((e) => e.id === id)?.name || null;
+  }
+  return (loc.residential_units || []).find((u) => u.unit_id === raw)?.unit_name || null;
+}
+
+/**
  * The full place a person is standing in, at the detail the records already carry:
  *   "S1, The Maravelle Grand Resort, Isla Maravelle"
  *   "Isla Maravelle Fashion, Isla Maravelle" · "393 Madison Ave"
- * Never a bare building or city when the space inside it is known.
+ * Never a bare building or city when the space inside it is known. The space the movement
+ * itself recorded is the authority; an assignment is only read when no space was recorded.
  */
 export function presencePlaceName(character, locationMap, locationId, status = null) {
   const loc = locationId ? locationMap?.[locationId] : null;
   if (!loc) return null;
+  const storedSpace = storedSpaceFor(character, locationId);
   if (status === 'at_work') {
+    if (storedSpace && storedSpace.startsWith('workspace:')) {
+      return joinPlaceName(resolveSpaceName(loc, storedSpace), loc.name) || loc.name;
+    }
     return workPlaceName(character, locationMap, locationId, loc.name) || loc.name;
+  }
+  if (storedSpace) {
+    return joinPlaceName(resolveSpaceName(loc, storedSpace), loc.name) || loc.name;
   }
   const unit = occupiedUnit(character, loc, locationId);
   return joinPlaceName(unit?.unit_name, unitWorkplaceName(loc, unit), loc.name) || loc.name;
@@ -1965,16 +2004,20 @@ function withWorkspaceIdentity(result, character, locationMap) {
   // The space they are actually in — the business they reported to, or the residence, guest
   // room or suite they are occupying — named together with the place it sits in.
   const unit = atWork ? null : occupiedUnit(character, loc, locationId);
+  // THE MOVEMENT'S OWN RECORD WINS. A space written by an actual move is where the person
+  // is; an assignment only answers the question when no move has recorded one.
+  const storedSpace = storedSpaceFor(character, locationId);
   const spaceName = presencePlaceName(character, locationMap, locationId, result.resolved_presence_status);
   return {
     ...result,
     resolved_workplace_id: workplace?.workplace_id || null,
     resolved_workplace_name: workplaceName,
-    // The existing space identifier a visit already carries, so a scene can open in the
-    // business or the residence itself rather than the property's first room.
-    resolved_space_unit_id: workplace?.workplace_id
+    // The specific space this person physically occupies — a residence, a business or a
+    // communal space of this place — so a scene opens in it rather than in the property's
+    // first room, and every surface names the same destination.
+    resolved_space_unit_id: storedSpace || (workplace?.workplace_id
       ? `workspace:${workplace.workplace_id}`
-      : (unit?.unit_id || null),
+      : (unit?.unit_id || null)),
     resolved_space_name: spaceName,
     // What a reader shows as "where they are" — the full place, never the building alone.
     resolved_display_location_name: spaceName || result.resolved_current_location_name,

@@ -2407,6 +2407,27 @@ Deno.serve(async (req) => {
         resolved_source_reason: _vacationCorrected.resolved_source_reason,
       });
     }
+    // ── THE SPACE THIS COMMIT OCCUPIES ────────────────────────────────────────
+    // A commit to a DIFFERENT place leaves the previous place's space behind — nobody keeps
+    // a rooftop of a place they are no longer in. A commit inside the SAME place keeps the
+    // space the person is actually standing in, so a scene exit, a rest or a status change
+    // never collapses a specific internal destination back to the property itself. A caller
+    // that knows the exact space (an arrival into a suite, a business, a communal space)
+    // states it, and it is recorded as part of the movement.
+    const _committedLocId = canonicalFields.resolved_current_location_id || null;
+    const _requestedSpaceId = payload.requested_space_id || null;
+    if (_requestedSpaceId) {
+      canonicalFields.presence_space_id = _requestedSpaceId;
+      canonicalFields.presence_space_name = payload.requested_space_name || null;
+      canonicalFields.presence_space_location_id = _committedLocId;
+    } else if (payload.requested_clear_space === true || character.presence_space_location_id !== _committedLocId) {
+      // Returning to their own residence inside the same World is still a move: the space
+      // they were standing in is released, so the residence they actually live in applies.
+      canonicalFields.presence_space_id = null;
+      canonicalFields.presence_space_name = null;
+      canonicalFields.presence_space_location_id = null;
+    }
+
     const updatePayload = { ...canonicalFields };
     if (committed_result) {
       updatePayload.current_situation = buildCurrentSituation(committed_result);

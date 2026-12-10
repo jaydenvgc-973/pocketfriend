@@ -26,6 +26,20 @@ const RESIDENTIAL_STATUSES = new Set([
   'home', 'sleeping', 'napping', 'resting', 'passed_out', 'temporary_housing',
 ]);
 
+/**
+ * THE SPACE THE PERSON'S OWN PRESENCE RECORD NAMES, for this location only.
+ *
+ * Read from the character record's presence_space_id (written by an actual movement) and,
+ * when the resolver has already surfaced it, from the resolved space on the presence
+ * entity. A space belonging to another place is never applied here.
+ */
+export function recordedSpaceOf(person, presenceById, locationId) {
+  const resolved = (presenceById && presenceById.get(person?.id)) || null;
+  const raw = person?.presence_space_location_id === locationId ? person?.presence_space_id : null;
+  const fromResolved = resolved?.resolved_space_unit_id || null;
+  return raw || fromResolved || null;
+}
+
 /** The authoritative presence fields for one person, from the resolver when it has them. */
 function presenceFor(person, presenceById) {
   const resolved = (presenceById && presenceById.get(person?.id)) || null;
@@ -48,8 +62,13 @@ export function isCharacterInSceneSpace({ location, spaceId, person, presenceByI
   // They must at least be at this property. Another location in the same World is not it.
   if (locationId !== location.id) return false;
 
-  // A communal space keeps no per-person occupancy record, so nobody is claimed to be in it.
-  if (getCommunalSpaceBySpaceId(location, spaceId)) return false;
+  // PHYSICAL PRESENCE DECIDES FIRST. The space a movement actually recorded is where the
+  // person is standing — a restaurant, a rooftop, a communal space, someone else's suite.
+  // Living in the property, being employed at one of its businesses, or being a registered
+  // guest never places anyone in a space; only the recorded move does. Someone whose
+  // presence names a different space of this same property is in that other space.
+  const recorded = recordedSpaceOf(person, presenceById, location.id);
+  if (recorded) return recorded === spaceId;
 
   // ONE BUSINESS: its own people, working there now.
   const workplace = getWorkplaceById(location, spaceId);

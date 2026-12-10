@@ -83,6 +83,26 @@ export function getCommunalSpaceZoneName(location, space) {
   return (withImages || zones[0])?.zone_name || space.zone_names[0] || '';
 }
 
+/**
+ * WHO IS PHYSICALLY IN THIS COMMUNAL / PUBLIC SPACE RIGHT NOW.
+ *
+ * A communal space carries no occupancy record of its own, and it never needs one: the
+ * presence record written by an actual movement names the space the person is standing in.
+ * Anyone whose own presence names this space is here — no employment, residence, invitation
+ * or companion is required. Nobody is inferred from being at the property.
+ */
+export function getCommunalSpacePresentIds(location, spaceId, characters = []) {
+  if (!location?.id || !spaceId) return [];
+  const id = String(spaceId);
+  return (characters || [])
+    .filter((c) => c?.id
+      && c.presence_space_id === id
+      && c.presence_space_location_id === location.id
+      && !['deceased', 'deleted', 'merged'].includes(c.life_status)
+      && !['deceased', 'deleted', 'merged'].includes(c.status))
+    .map((c) => c.id);
+}
+
 /** The configured spaces of this place designated as Entry Points. */
 export function spaceEntryPointIds(location) {
   return readSpaceEntryPoints(location?.resident_housing_context);
