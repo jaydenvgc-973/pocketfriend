@@ -203,8 +203,14 @@ export function isCharacterHome(character, locationMap = {}) {
   // Use the authoritative DB field first — avoids drift between recomputed and stored state
   // NOTE: 'traveling' is NOT a home state — but it is also NOT a blocker in the new system.
   const status = character.resolved_presence_status;
-  if (status === 'home' || status === 'sleeping' || status === 'napping') return true;
-  // Fallback: check if resolved location matches their home
+  if (status === 'home' || status === 'sleeping' || status === 'napping'
+    || status === 'resting' || status === 'temporary_housing') return true;
+  // A presence that names another place is never home. Inside a World every internal space
+  // — the residence, a business, a restaurant, a rooftop — shares the World's own location
+  // id, so the id alone can never answer this question. A person on shift in their own
+  // World is at work, not standing in their apartment.
+  if (status) return false;
+  // Fallback for a record that carries no presence at all: check the resolved location.
   const homeId = character.current_home_location_id || character.home_location_id;
   if (!homeId) return false;
   return character.resolved_current_location_id === homeId;

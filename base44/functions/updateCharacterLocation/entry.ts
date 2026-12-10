@@ -25,7 +25,11 @@ Deno.serve(async (req) => {
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { characterId, characterName, locationId, locationName, presenceStatus, locationType, sourceReason, rabbitHole } = body;
+    // spaceId — the specific space of the destination the person is actually entering: a
+    // residential unit, a business, a communal space, or a zone of the property. Inside a
+    // World every internal space shares the World's own location id, so a move to the
+    // restaurant of the World the person lives in is not a move home.
+    const { characterId, characterName, locationId, locationName, presenceStatus, locationType, sourceReason, rabbitHole, spaceId } = body;
 
     // NO MOVEMENT IS EVER REVERTED. A committed location write is the authority.
     // A failed history record is reported as evidence and never undoes a movement.
@@ -174,7 +178,13 @@ Deno.serve(async (req) => {
       : (matched.is_temporarily_housed === true && matched.temporary_housing_location_id)
         ? matched.temporary_housing_location_id
         : (matched.current_home_location_id || matched.home_location_id || null);
-    const isHomeDestination = !!authoritativeHomeId && authoritativeHomeId === matchedLoc.id;
+    // INSIDE A WORLD EVERY SPACE SHARES THE WORLD'S ID. A chosen space that is not this
+    // person's own residence is a real destination inside the property — the restaurant,
+    // the rooftop, another suite — never a return to their own home.
+    const ownUnitId = (matchedLoc.residential_units || [])
+      .find((u) => (u.occupant_character_ids || []).includes(matched.id))?.unit_id || null;
+    const intoOtherSpace = !!spaceId && spaceId !== ownUnitId;
+    const isHomeDestination = !!authoritativeHomeId && authoritativeHomeId === matchedLoc.id && !intoOtherSpace;
     const resolvedStatus = isHomeDestination && (!presenceStatus || presenceStatus === 'visiting')
       ? 'home'
       : (presenceStatus || 'visiting');

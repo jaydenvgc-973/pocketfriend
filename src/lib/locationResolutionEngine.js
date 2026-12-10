@@ -780,7 +780,16 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
   // LAYER 3.5D: Social visit — only allowed outside sleep/pre-sleep windows
   const homeIdForVisitCheck = character.current_home_location_id || character.home_location_id;
   const resolvedLocIdForVisit = character.resolved_current_location_id;
-  const isAwayFromHome = resolvedLocIdForVisit && resolvedLocIdForVisit !== homeIdForVisitCheck;
+  // INSIDE A WORLD, EVERY INTERNAL SPACE SHARES THE WORLD'S OWN ID. Comparing the two ids
+  // alone said a person standing in the restaurant of their own World was already standing
+  // in their apartment, so a real visit was thrown away and the residence claimed them
+  // back. A committed visit is identified by the presence itself: someone whose presence
+  // says they are visiting is visiting, wherever that place's record happens to sit.
+  const isAwayFromHome = !!resolvedLocIdForVisit && (
+    resolvedLocIdForVisit !== homeIdForVisitCheck
+    || character.resolved_presence_status === 'visiting'
+    || character.presence_state === 'social_visit'
+  );
 
   const isSystemPlacedVisit =
     character.presence_state === 'social_visit' ||

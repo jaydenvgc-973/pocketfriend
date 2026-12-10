@@ -33,6 +33,12 @@ const AWAY_PRESENCE_STATUSES = new Set([
   'hospitalized', 'incarcerated', 'confined', 'house_arrest', 'traveling', 'rabbit_hole', 'deceased',
 ]);
 
+// Presence states that mean the person is actually inside their own space of the property:
+// home life, rest, or a temporary accommodation. Anything else places them elsewhere.
+const RESIDENTIAL_SPACE_STATUSES = new Set([
+  'home', 'sleeping', 'napping', 'resting', 'passed_out', 'temporary_housing',
+]);
+
 /**
  * The ids of the people who are inside a separate occupied space of this property — or
  * otherwise not in its shared immediate area.
@@ -78,6 +84,10 @@ export function getPrivateSpaceOccupantIds(location, characters = [], presenceEn
         || (!resolvedLocation.has(character.id)
           && character.current_home_location_id === location.id && isCharacterHome(character));
       if (!here) return;
+      // Being at this property is not being inside an apartment in it. Inside a World every
+      // space shares the World's id, so someone on shift, at school, or visiting another
+      // part of the same World is not inside their own unit.
+      if (statusOf(character) && !RESIDENTIAL_SPACE_STATUSES.has(statusOf(character))) return;
       // Staying in a tent is not being in the property's shared area — the person belongs
       // to the parent's outdoor environment and stays eligible there. A record that says
       // they are in a hospital bed, a cell or on the road is not there at all, so it is

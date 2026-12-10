@@ -1825,7 +1825,11 @@ Deno.serve(async (req) => {
                 console.warn(`[autonomousMovement] ${char.name}: WORK DISPATCH — shift active but work location id=${job.locationId} not in user scope`);
                 continue;
               }
-              if (char.resolved_current_location_id === workLoc.id) {
+              // INSIDE A WORLD EVERY INTERNAL SPACE SHARES THE WORLD'S ID. Matching the id
+              // alone said a person standing in their own apartment was already at their
+              // workplace, so no movement happened and only the label changed. Being there
+              // requires actually being there: the presence itself must say at work.
+              if (char.resolved_current_location_id === workLoc.id && char.resolved_presence_status === 'at_work') {
                 if (char.resolved_source_reason !== 'work_schedule') {
                   try { await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', { character_id: char.id, owner_email: char.owner_email, requested_presence_status: 'at_work', requested_location_id: workLoc.id, requested_source_reason: 'work_schedule', requested_authority: 'autonomousCharacterMovement', requested_timestamp: nowET.toISOString() }); } catch { /* non-fatal */ }
                 }
@@ -1896,7 +1900,9 @@ Deno.serve(async (req) => {
               const schoolLoc = userLocations.find(l => l.id === char.education_location_id);
               if (!schoolLoc) {
                 console.warn(`[autonomousMovement] ${char.name}: SCHOOL DISPATCH — enrolled but location id=${char.education_location_id} not in user scope`);
-              } else if (char.resolved_current_location_id === schoolLoc.id) {
+              } else if (char.resolved_current_location_id === schoolLoc.id && char.resolved_presence_status === 'at_school') {
+                // The same World-level id is not proof of being in this school. Only an
+                // at-school presence means the student is actually there.
                 if (char.resolved_source_reason !== 'school_schedule') {
                   try { await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', { character_id: char.id, owner_email: char.owner_email, requested_presence_status: 'at_school', requested_location_id: schoolLoc.id, requested_source_reason: 'school_schedule', requested_authority: 'autonomousCharacterMovement', requested_timestamp: nowET.toISOString() }); } catch { /* non-fatal */ }
                 }
@@ -2380,7 +2386,25 @@ Deno.serve(async (req) => {
 
         // ── ALREADY THERE — no-op ───────────────────────────────────────────
         if (char.resolved_current_location_id === bestLocation.id) {
-          console.log(`[autonomousMovement] ${char.name}: already at ${bestLocation.name}`);
+          // INSIDE A WORLD the residence, the restaurant and the rooftop all share the
+          // World's own id. A person whose presence still says home has not left their
+          // apartment, so a destination chosen inside that same World is a real outing,
+          // not a no-op. They leave the residence through the existing presence authority.
+          const residentialNow = ['home', 'resting', 'temporary_housing'].includes(char.resolved_presence_status);
+          const isWorldPlace = (bestLocation.venue_types || []).includes('world');
+          if (!residentialNow || !isWorldPlace) {
+            console.log(`[autonomousMovement] ${char.name}: already at ${bestLocation.name}`);
+            continue;
+          }
+          await writeCharacterToDestination(base44, char, bestLocation.id, bestLocation.name, {
+            resolvedPresenceStatus: 'visiting',
+            resolvedLocationType: 'visit',
+            resolvedSourceReason: 'autonomous_needs_driven',
+            nowET,
+          });
+          totalMoved++;
+          moveLog.push(`${char.name} → ${bestLocation.name} [AUTONOMOUS within World]`);
+          console.log(`[autonomousMovement] ✓ ${char.name}: left residence for ${bestLocation.name}`);
           continue;
         }
 
