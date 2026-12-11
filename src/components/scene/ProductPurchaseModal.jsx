@@ -338,6 +338,9 @@ export default function ProductPurchaseModal({
         kind: isPet ? "pet" : isVehicle ? "vehicle" : isOutfit ? "outfit" : "item",
         price,
         itemLabel: item_label || null,
+        // The activity this offer came from, so a meal that was actually bought and eaten
+        // can move the buyer's Hunger through the same established eating record.
+        actionId: action_id || null,
         transactionId,
         payerName: payerIsCharacter ? payerCharacter.name : (currentUser?.full_name || "you"),
       };

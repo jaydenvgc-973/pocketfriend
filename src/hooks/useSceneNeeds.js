@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { applySceneActionNeeds, applySceneNarrativeNeeds } from "@/lib/sceneNeedsEffects";
+import { applySceneActionNeeds, applySceneNarrativeNeeds, applySceneNeedEvent } from "@/lib/sceneNeedsEffects";
+import { EATING_ACTION_IDS } from "@/lib/sceneActionConfig";
 
 /**
  * useSceneNeeds — the Life Needs side of Scenes.
@@ -53,6 +54,25 @@ export default function useSceneNeeds({
       ownerEmail: currentUser?.email,
     });
 
+  /**
+   * A completed food purchase: the buyer has actually bought and eaten that meal, so the
+   * established Hunger effect applies to them now — once, through the one canonical eating
+   * writer. A non-food purchase moves nothing.
+   */
+  const applyPurchasedMeal = (purchase) => {
+    const actionId = purchase?.actionId || null;
+    if (!actionId || !EATING_ACTION_IDS.includes(actionId)) return Promise.resolve([]);
+    const person = purchase?.recipient?.kind === "character" ? purchase.recipient : null;
+    if (!person?.id) return Promise.resolve([]);
+    return applySceneNeedEvent({
+      person,
+      action: { id: actionId, label: purchase.itemLabel || null },
+      locationName,
+      queryClient,
+      ownerEmail: currentUser?.email,
+    });
+  };
+
   // A narrative that establishes something as having happened moves the bars it describes.
   // Only what this visit says is read: the scene's existing transcript is history, not news.
   useEffect(() => {
@@ -80,5 +100,5 @@ export default function useSceneNeeds({
 
   const closeCharacterNeeds = () => setNeedsCharacter(null);
 
-  return { needsCharacter: needsCharacterLive, openCharacterNeeds, closeCharacterNeeds, applyActionNeeds };
+  return { needsCharacter: needsCharacterLive, openCharacterNeeds, closeCharacterNeeds, applyActionNeeds, applyPurchasedMeal };
 }
