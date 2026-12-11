@@ -342,11 +342,29 @@ function getLocationContext(character, locationMap, now) {
   const loc = locationMap[locId];
   if (!loc) return 'default';
 
+  // A character authoritatively present at one of their own workplaces IS attending work.
+  // Their presence is the authority on attendance, so they receive the work context and
+  // its established positive Social rate. A schedule lookup that cannot place them on a
+  // shift must not turn real attendance into an unpaid, socially silent visit. The
+  // work_off_shift context (Social 0) therefore applies only to someone at their workplace
+  // who is NOT authoritatively present there.
   const workLocId = character.occupation_location_id || character.current_work_location_id;
-  if (locId === workLocId) return 'work_off_shift';
+  const workLocIds = [workLocId, ...(character.additional_occupation_locations || []).map(l => l?.location_id)].filter(Boolean);
+  if (workLocIds.includes(locId)) {
+    if (presenceStatus === 'at_work' && !presenceIsStale) return getWorkContextFromLocation(loc);
+    return 'work_off_shift';
+  }
 
   const cat = (loc.category || '').toLowerCase();
   const name = (loc.name || '').toLowerCase();
+
+  // Same principle for school: authoritative presence at a school IS attendance, so a
+  // character actually there receives the at_school context and its established positive
+  // Social rate even when the session resolver cannot place them in a scheduled period.
+  if (presenceStatus === 'at_school' && !presenceIsStale &&
+      (cat === 'education' || cat === 'school' || name.includes('school') || name.includes('college')
+        || name.includes('university') || name.includes('academy') || name.includes('campus'))) return 'at_school';
+
   if (cat === 'gym') return 'gym';
   if (cat === 'medical') return 'hospital';
   if (cat === 'food_drink' || name.includes('restaurant') || name.includes('cafe') || name.includes('diner') || name.includes('kitchen')) {

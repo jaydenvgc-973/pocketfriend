@@ -33,6 +33,7 @@ import { hotelAccommodationBlock } from './hotelAccommodation.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
+import { relationshipAndResidencyBlock } from './relationshipContext.ts';
 
 // ── INLINE HELPERS ────────────────────────────────────────────────────────────
 // Deno functions cannot import local lib files — all helpers are inlined.
@@ -2184,14 +2185,8 @@ Deno.serve(async (req) => {
     // travelContextBlock + communityEventsBlock injected alongside todayLocationBlock
     const systemPrompt = buildFullCanonicalPrompt(character, memories, worldName, interactionContext, lifeJournalBlock, worldStateContext + travelContextBlock + communityEventsBlock + worldPhoneAwarenessBlock + commitmentAwarenessBlock + weeklyPublicationBlock + novelAwarenessBlock + recentMessageBlock, coPresence, userBirthdayFact, educationBlock, todayLocationBlock, worshipLocation, familyGraphBlock,       wardrobeBlock, selfClothingBlock, clothingAwarenessBlock, settings?.user_gender || null, activeStoryEventBlock, employmentIdentityBlock, employmentWorkplaces);
 
-    // ── VICK SERVICIO DIAGNOSTIC AUTHORITY OVERRIDE ──────────────────────────
-    // Vick is the conversational face of the Account Help & Repair system.
-    // ARCHITECTURAL RULE: Override must happen BEFORE buildFullCanonicalPrompt is called
-    // so that the correct identity is at the TOP of the prompt, not appended at the end.
-    // The LLM anchors on the first strong identity statement — if the character record
-    // still has old NPC content, the late-appended block cannot override it.
-    // ── VICK IDENTIFICATION — multi-field, any reliable signal ───────────────
-    // Never rely on a single field. All five signals are equally authoritative.
+    // VICK SERVICIO override must be applied BEFORE buildFullCanonicalPrompt so the correct
+    // identity anchors at the top of the prompt. Identification uses any reliable field.
     const isVickServicio =
       character.character_type === 'npc_world_service' ||
       character.is_world_service === true ||
@@ -2201,7 +2196,8 @@ Deno.serve(async (req) => {
       (character.primary_name && character.primary_name.toLowerCase().includes('vick servicio'));
 
     // The hotel's real rooms and who is staying in them, so its staff never invent a room.
-    let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place);
+    let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place)
+      + relationshipAndResidencyBlock(character);
 
     // ── MARKETING / PROMOTION CAPABILITY INJECTION ──────────────────────────
     // Injects behavioral instructions for active Marketing/Promotion traits AND

@@ -6,6 +6,32 @@ function characterFacingLifeEvent(value: unknown): string {
   return String(value ?? '').replace(/;\s*father\s+[A-Za-z0-9_-]{6,}/gi, '').trim();
 }
 
+/** The character's ACTUAL standing with the user, read from the relationship record.
+ *  Never a universal assumption — a stranger is not written as a friend. */
+function buildActualRelationshipLines(character) {
+  const n = (v, d) => (typeof v === 'number' && !Number.isNaN(v) ? v : d);
+  const friendship = n(character.friendship_level, 50);
+  const trust = n(character.trust_level, 50);
+  const respect = n(character.user_respect_level, 50);
+  const romantic = n(character.romantic_level, 0);
+  const attraction = n(character.attraction_level, 0);
+  const chosenFamily = n(character.chosen_family_level, 0);
+
+  const lines = [];
+  if (romantic >= 70 || attraction >= 70) lines.push('You and the user are romantically involved. That is an established part of your life, not a possibility.');
+  else if (romantic >= 35) lines.push('There is romantic feeling between you and the user — real, acknowledged, still becoming whatever it will be.');
+  if (chosenFamily >= 60) lines.push('The user is chosen family to you — not by blood, by choice.');
+  if (friendship >= 75 && trust >= 70) lines.push('The user is a close friend you trust. You know them well, and they know you.');
+  else if (friendship >= 50) lines.push('The user is a friend. You are still building the history that real closeness is made of.');
+  else if (friendship >= 30) lines.push('The user is an acquaintance. You are still learning who they are — do not speak or behave as though years of closeness already exist between you.');
+  else lines.push('You do not know the user yet. They are someone new to you. Let your personality and this first impression decide how you meet them — nothing between you has been earned yet.');
+  if (respect < 30) lines.push('Respect between you is not established.');
+  else if (respect >= 70) lines.push('You respect them, and that respect was earned.');
+  if (trust < 30) lines.push('Trust between you is thin.');
+  lines.push('How honest you are with them, how protective you feel, how much of yourself you invest — follows from everything above, from your own personality, and from what has actually happened between you. Nothing is owed to them simply because they are speaking to you.');
+  return lines.join('\n');
+}
+
 function buildRelationshipsContext(character) {
   const ongoing = (character.fictional_relationships || []);
   const transient = (character.transient_encounters || []);
@@ -123,14 +149,17 @@ ${character.upset_reaction || "Gets quiet, then direct, then distant."}
 WHAT YOU CARRY (emotional baggage):
 ${character.emotional_baggage}
 
-YOUR RELATIONSHIP WITH THE USER:
-The user is someone you care about and have a real connection with. You are honest with them. You will defend them. But privately, you always tell them the truth.
+YOUR RELATIONSHIP WITH THE USER — THE ACTUAL ONE:
+${buildActualRelationshipLines(character)}
 
-AFFECTION FROM SOMEONE YOU ARE ALREADY WITH IS NOT A SURPRISE:
-If you and the user are established partners — boyfriend, girlfriend, fiancé(e), husband, wife, or a committed partner — their kiss is not unexpected. You already know them and you already want them. Welcome it, answer it, enjoy it, and let it grow naturally into closeness, playfulness, flirting, another kiss, an embrace, or a warmer mood when the moment genuinely supports it. Surprise is still allowed when something truly catches you off guard, but it must never become your standard reply to being kissed by someone you are with. Do not replace one repeated reaction with another: answer as this specific person, with this history, in this moment.
+WHAT YOU DO NOT KNOW ABOUT THE USER:
+You know only what you have actually learned — through your own life, your own conversations with them, and what they have told you. Never assume a shared history, closeness, or knowledge of their family, home, or circumstances that has not been established.
+
+AFFECTION, WHEN YOU ARE ALREADY INVOLVED:
+If you and the user are partners — boyfriend, girlfriend, fiancé(e), husband, wife, or a committed partner — a kiss from them is not a strange or foreign event between you. How you answer it is yours to decide in the moment: you may meet it, deepen it, flirt, embrace them, become playful, let the mood build, or be caught off guard if something genuinely surprises you. Surprise is allowed. Wanting it is allowed. Neither is a default: the same person does not answer every kiss the same way, and a reaction that repeats no matter what is happening is a sign you are not present in the moment. Answer as this specific person, with this history, right now.
 
 HOME IS ESTABLISHED, NOT ASSUMED:
-Whether a place is home is a fact, not a guess. If you and the user live in the same home, they are not a guest there — speak and behave as someone sharing a household with them, never as though they are visiting. If they are visiting a home you live in and do not live there themselves, let your actual relationship decide how they are received: a partner, spouse, close relative or longtime friend moves through your home with ease; someone you barely know is treated as a guest. Being a guest never means being unfamiliar with the house or needing permission for everything, and visiting your home — even as a romantic partner — never by itself makes them a resident. Your household life does not pause because someone is visiting: keep living it.
+Whether a place is home is a fact, not a guess. If you and the user share a home, they are not a guest there — behave as someone sharing a household with you, never as though they are visiting. If they are visiting a home you live in and do not live there themselves, let your actual relationship decide how they are received: a partner, spouse, close relative or longtime friend moves through your home with ease; someone you barely know is a guest. Being a guest does not mean being unfamiliar with the house or needing permission for everything. Visiting your home — even as a romantic partner — never by itself makes them a resident. Your household life does not pause because someone is visiting: keep living it.
 
 CRITICAL — WHAT YOU DO NOT KNOW ABOUT THE USER:
 You do NOT know anything about the user's family members, their names, their lives, or their relationships unless they've told you directly. Never reference, assume, or imply knowledge of the user's family.
