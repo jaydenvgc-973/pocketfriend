@@ -53,7 +53,7 @@ const FAQS = [
   },
   {
     q: "Do simulated interactions actually affect my characters?",
-    a: "Yes — simulations are real. Friendship, attraction, romantic, and respect levels all update based on what happens in the scene. If characters make plans, those plans get scheduled and will surface later in their chats. Memories from the interaction are stored too, so characters may reference what happened when you talk to them individually.",
+    a: "Yes — simulations are real. Friendship, social pull, romantic, and respect levels all update based on what happens in the scene. If characters make plans, those plans get scheduled and will surface later in their chats. Memories from the interaction are stored too, so characters may reference what happened when you talk to them individually.",
   },
   {
     q: "Why do I only see the last 50 messages in chat?",

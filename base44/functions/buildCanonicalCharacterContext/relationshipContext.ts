@@ -6,38 +6,39 @@
  * supporting module of the existing canonical context builder, not a second authority:
  * entry.ts appends its output to the same single systemPrompt it already returns.
  *
- * Three rules it exists to enforce:
- *
- * 1. No invented classification. This module does NOT decide what a relationship is
- *    called. The established relationship designation (the Family/Partner designation
- *    recorded on the user's own settings, and the established relationship types) is
- *    the authority; the numerical dimensions are stated as they are and left to
- *    influence behaviour. No threshold in this file turns a value into a relationship
- *    type, and a missing value never becomes a friendship, a trust score or a
- *    familiarity that was never established.
- *
- * 2. Identity is specific. A relationship belongs to one user and one character. If the
- *    person interacting is not the user this character's relationship record belongs to,
- *    none of that record is delivered — a marriage to one user is never handed to
- *    another.
- *
- * 3. Residency is established, not assumed. Where the character actually lives is a fact
- *    read from the household records. Being present somewhere is not residency, and a
- *    romantic relationship does not create a household.
+ * What it does NOT do:
+ * - It does not decide what a relationship is called. The established designation
+ *   (recorded on the user's own settings) and the established relationship types are
+ *   the authority; the recorded dimensions are stated as they are.
+ * - It does not treat character ownership as familiarity, and it does not treat
+ *   non-ownership as unfamiliarity. Every relationship value delivered here belongs to
+ *   the person actually interacting: the record owner's own values for the owner, or a
+ *   record kept for that specific user. Another person's values are never delivered.
+ * - It does not infer residency. Property ownership and property creation are not
+ *   residential membership. A user lives where the established residence records place
+ *   them (LocationReference.resident_character_ids, or a residential unit they occupy) —
+ *   the same records the user's own profile reads for "Where You Live".
  */
 
 export type ViewerContext = {
   /** The identity of the person actually interacting, from the session. */
   viewerEmail?: string | null;
   viewerId?: string | null;
-  /** The established user→character designation, when one is recorded. */
+  /** True only when this person is the one the character record belongs to. */
+  isRecordOwner?: boolean;
+  /** The established designation for THIS viewer, when one is recorded. */
   designation?: string | null;
+  /** The relationship dimensions recorded for THIS viewer. Never another person's. */
+  values?: Array<[string, number]>;
+  /** The established relationship type recorded for THIS viewer, when one exists. */
+  relationshipType?: string | null;
   /** The character's actual household, read from the existing residence records. */
   residence?: {
     locationName?: string | null;
     unitName?: string | null;
     housemates?: string[];
-    userOwnsHome?: boolean;
+    /** true = this viewer is a recorded resident here; false = not; null = unknown. */
+    viewerLivesHere?: boolean | null;
   } | null;
 };
 
@@ -52,65 +53,75 @@ function isPartnerDesignation(designation?: string | null): boolean {
   return PARTNER_WORDS.some(w => d.includes(w));
 }
 
-/** Only a value that actually exists is stated — never a default standing in for it. */
-function valueLines(character: any): string[] {
-  const dims: Array<[string, unknown]> = [
-    ['Friendship', character?.friendship_level],
-    ['Trust', character?.trust_level],
-    ['Respect', character?.user_respect_level],
-    ['Romantic', character?.romantic_level],
-    ['Social Pull', character?.attraction_level],
-    ['Chosen Family', character?.chosen_family_level],
-  ];
+/** The seven established dimensions, each only when a value actually exists. */
+const DIMENSIONS: Array<[string, string]> = [
+  ['Respect', 'user_respect_level'],
+  ['Trust', 'trust_level'],
+  ['Friendship', 'friendship_level'],
+  ['Romantic', 'romantic_level'],
+  ['Social Pull', 'attraction_level'],
+  ['Chosen Family', 'chosen_family_level'],
+  ['Jealousy', 'relational_jealousy'],
+];
 
-  const present = dims.filter(([, v]) => typeof v === 'number' && !Number.isNaN(v));
-  if (present.length === 0) return [];
-
-  return [
-    `Where things actually stand between you, as they are recorded right now: ${present
-      .map(([label, v]) => `${label} ${Math.round(v as number)}/100`)
-      .join(', ')}. These are the feelings themselves, not a label. They shape how you think about this person, what you say, what you hold back, and what you decide — they do not rename what the relationship is.`,
-  ];
+function collectValues(source: any): Array<[string, number]> {
+  const out: Array<[string, number]> = [];
+  for (const [label, field] of DIMENSIONS) {
+    const v = source?.[field];
+    if (typeof v === 'number' && !Number.isNaN(v)) out.push([label, Math.round(v)]);
+  }
+  // Envy is a second recorded jealousy dimension on the same record.
+  const envy = source?.envy_jealousy;
+  if (typeof envy === 'number' && !Number.isNaN(envy)) out.push(['Envy', Math.round(envy)]);
+  return out;
 }
 
-function identityLines(character: any, viewer: ViewerContext): string[] {
-  const ownerEmail = String(character?.owner_email || '').toLowerCase();
-  const ownerId = String(character?.owner_user_id || '');
-  const viewerEmail = String(viewer?.viewerEmail || '').toLowerCase();
-  const viewerId = String(viewer?.viewerId || '');
-
-  const isRecordOwner =
-    (ownerEmail && viewerEmail && ownerEmail === viewerEmail) ||
-    (ownerId && viewerId && ownerId === viewerId);
-
-  if (isRecordOwner) return [];
-
-  return [
-    'IMPORTANT — THIS IS NOT YOUR USER: the person you are speaking with now is not the person whose relationship record this is. Nothing from that relationship carries over to them — no marriage, no family tie, no friendship, no familiarity, no shared history, no personal knowledge. Treat them as someone you do not yet have an established relationship with, and let your own personality and this first impression decide how you meet them.',
-  ];
+/** A record of this character's relationship with one specific user, when one is kept. */
+function viewerRelationshipEntry(character: any, viewer: ViewerContext): any | null {
+  const id = String(viewer?.viewerId || '');
+  const email = String(viewer?.viewerEmail || '').toLowerCase();
+  const entries = Array.isArray(character?.fictional_relationships) ? character.fictional_relationships : [];
+  for (const e of entries) {
+    if (!e || typeof e !== 'object') continue;
+    const entryUser = String(e.related_user_id || e.owner_user_id || '');
+    const entryEmail = String(e.email || '').toLowerCase();
+    if (id && entryUser && entryUser === id) return e;
+    if (email && entryEmail && entryEmail === email) return e;
+  }
+  return null;
 }
 
 export function relationshipAndResidencyBlock(character: any, viewer: ViewerContext = {}): string {
   const lines: string[] = [];
-
-  lines.push(...identityLines(character || {}, viewer));
-
   const designation = viewer?.designation ? String(viewer.designation).trim() : '';
+  const relationshipType = viewer?.relationshipType ? String(viewer.relationshipType).trim() : '';
+  const values = Array.isArray(viewer?.values) ? viewer.values : [];
+
   if (designation) {
     lines.push(
       `The established relationship between you and this person is: ${designation}. That designation is the authority on what they are to you — speak and behave as that, not as something else.`,
     );
-  }
-
-  lines.push(...valueLines(character || {}));
-
-  if (lines.length === 0) {
+  } else if (relationshipType) {
     lines.push(
-      'No established relationship is recorded between you and this person. Do not assume friendship, trust, family or familiarity — nothing between you has been established yet. Let your personality and this first impression decide how you meet them.',
+      `The established relationship between you and this person is recorded as: ${relationshipType}. That is the authority on what they are to you.`,
     );
   }
 
-  // Residency — the actual household, never a guess.
+  if (values.length > 0) {
+    lines.push(
+      `Where things actually stand between you and this person, as they are recorded right now: ${values
+        .map(([label, v]) => `${label} ${v}/100`)
+        .join(', ')}. These are the feelings themselves, not a label. They shape how you think about this person, what you say, what you hold back, and what you decide — they do not rename what the relationship is.`,
+    );
+  }
+
+  if (lines.length === 0) {
+    lines.push(
+      'No established relationship between you and this person is recorded. Nothing is assumed in either direction: let your own personality, this person as they actually are, and what passes between you decide how you meet them.',
+    );
+  }
+
+  // Residency — the established household, never a guess.
   const residence = viewer?.residence;
   const residenceLines: string[] = [];
   if (residence?.locationName) {
@@ -121,13 +132,13 @@ export function relationshipAndResidencyBlock(character: any, viewer: ViewerCont
     if (residence.housemates && residence.housemates.length > 0) {
       residenceLines.push(`The people who share that home with you: ${residence.housemates.join(', ')}.`);
     }
-    if (residence.userOwnsHome) {
+    if (residence.viewerLivesHere === true) {
       residenceLines.push(
-        'This home is the household of the person you are speaking with — you share it with them. They are not a guest here: behave as someone sharing a household, never as though they are visiting.',
+        'This person is a recorded resident of that home — you share it with them. They are not a guest there: behave as someone sharing a household, never as though they are visiting.',
       );
-    } else {
+    } else if (residence.viewerLivesHere === false) {
       residenceLines.push(
-        'This person is not a recorded resident of your home. If they are in it, they are visiting: let your actual relationship decide how they are received — a partner, close relative or longtime friend moves through the house with ease; someone you barely know is a guest. Being a guest does not mean being unfamiliar with the house. Visiting your home never makes them a resident, and your household life does not pause because someone is visiting: keep your routines, your needs and your obligations.',
+        'This person does not live in your home. They may be here now, and how you receive them follows from what actually exists between you — familiarity, history, warmth, reserve, or none of it yet. Not living here says nothing on its own about how well they know the place or how close you are, and your household life does not pause for a visit.',
       );
     }
   }
@@ -157,23 +168,52 @@ ${affectionLines.join('\n')}
 
 /**
  * Reads the established facts this module needs, from the existing records only:
- * the interacting user's identity (from the session), the established
- * user→character designation recorded on that user's settings, and the character's
- * actual household from the residence records.
+ * the interacting user's identity (from the session and their own settings), the
+ * relationship values that belong to THAT person, and the character's household.
  *
  * Nothing here is inferred. A missing record produces a missing fact, never a default.
  */
 export async function resolveViewerContext(base44: any, character: any, viewerEmail: string): Promise<ViewerContext> {
   const email = String(viewerEmail || '').toLowerCase();
-  const context: ViewerContext = { viewerEmail: email, viewerId: null, designation: null, residence: null };
+  const context: ViewerContext = {
+    viewerEmail: email,
+    viewerId: null,
+    isRecordOwner: false,
+    designation: null,
+    values: [],
+    relationshipType: null,
+    residence: null,
+  };
 
+  let relatives: Record<string, string> = {};
   try {
     const settings = await base44.asServiceRole.entities.UserSettings.filter({ owner_email: email });
     const row = settings?.[0];
     if (row?.owner_user_id) context.viewerId = row.owner_user_id;
-    const relatives = row?.user_relatives || {};
-    if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
+    relatives = row?.user_relatives || {};
   } catch (_) {}
+
+  const ownerEmail = String(character?.owner_email || '').toLowerCase();
+  const ownerId = String(character?.owner_user_id || '');
+  context.isRecordOwner = Boolean(
+    (ownerEmail && email && ownerEmail === email) ||
+    (ownerId && context.viewerId && ownerId === context.viewerId),
+  );
+
+  if (context.isRecordOwner) {
+    // The character record's own relationship values are this person's relationship.
+    context.values = collectValues(character);
+    if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
+  } else {
+    // Another person: only a record kept for them may be delivered.
+    const entry = viewerRelationshipEntry(character, context);
+    if (entry) {
+      context.values = collectValues(entry);
+      context.relationshipType = entry.relationship_type || entry.relationshipType || null;
+      context.designation = entry.relationship_label || entry.label || null;
+      if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
+    }
+  }
 
   try {
     const homeId = character?.current_home_location_id || character?.temporary_housing_location_id;
@@ -195,13 +235,24 @@ export async function resolveViewerContext(base44: any, character: any, viewerEm
           if (name) housemates.push(name);
         }
 
+        // Established residency for THIS viewer, from the same records the user's own
+        // profile reads: the location's residents, or a residential unit they occupy.
+        let viewerLivesHere: boolean | null = null;
+        if (context.viewerId) {
+          const asResident = (home.resident_character_ids || []).includes(context.viewerId);
+          const asOccupant = (home.residential_units || []).some((u: any) =>
+            (u.occupant_character_ids || []).includes(context.viewerId),
+          ) || (home.environments || []).some((e: any) =>
+            (e.occupant_character_ids || []).includes(context.viewerId),
+          );
+          viewerLivesHere = asResident || asOccupant;
+        }
+
         context.residence = {
           locationName: home.name || null,
           unitName: unit?.unit_name || unit?.name || null,
           housemates,
-          userOwnsHome:
-            String(home.owner_email || '').toLowerCase() === email ||
-            String(home.created_by || '').toLowerCase() === email,
+          viewerLivesHere,
         };
       }
     }

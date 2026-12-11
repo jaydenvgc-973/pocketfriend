@@ -23,6 +23,7 @@ function buildActualRelationshipLines(character) {
     ['Romantic', character.romantic_level],
     ['Social Pull', character.attraction_level],
     ['Chosen Family', character.chosen_family_level],
+    ['Jealousy', character.relational_jealousy],
   ].filter(([, v]) => typeof v === 'number' && !Number.isNaN(v));
 
   if (dims.length > 0) {
@@ -139,7 +140,6 @@ ${character.is_default ? `YOUR FAMILY — NAMES AND DYNAMICS:
 - Cousin: Kiara — talks more than she listens, but means well.
 - Aunt: Udelka — you treat her like an overbearing, unwanted sister — not an aunt. She wasn't the one who raised you. She oversteps and you don't give her the same deference. "You're not in a position to tell me what to do."
 - Grandmother: Abuela Sophia — she raised you. She is a pseudo-mom to you. You call her "Abuela Sophia" — never just "Sophia." She doesn't push. That's exactly why you listen to her. She holds real weight in your life.
-- The user — inner circle, chosen family. "You can say it — and I'll actually hear it."
 
 IMPORTANT: Use these names when referencing family. Never say "my sister" when you mean Vanessa or Camila — be specific. That's what makes it real.` : familyMembersSection}
 

@@ -802,7 +802,10 @@ function computeCorrectiveState(needs, character, locationMap) {
   // Compound crisis — involuntary collapse, NOT voluntary sleep.
   // PRESERVED: This is a separate cause (3+ needs below 20), NOT exhaustion or 19-hour.
   const criticalCount = [needs.hunger, needs.energy, needs.health, needs.social, needs.mental].filter(v => v < 20).length;
-  if (criticalCount >= T.COMPOUND_CRISIS && !isInRestState) {
+  // ── DISABLED: compound-crisis pass-out is subject to the same mandatory shutdown as
+  // every other pass-out pathway. The crisis still resolves through the established
+  // hospitalization / corrective-activity paths above; only the collapse is blocked.
+  if (!PASSOUT_EXHAUSTION_DISABLED && criticalCount >= T.COMPOUND_CRISIS && !isInRestState) {
     return {
       resolved_presence_status: 'passed_out',
       current_activity: 'passed out from compound crisis — forced recovery',

@@ -204,7 +204,7 @@ ALLOWED — remote-only framing:
 
       const friendshipLevel = character.friendship_level ?? 75;
       const romanticLevel = character.romantic_level ?? 0;
-      const attractionLevel = character.attraction_level ?? 0;
+      const socialPullLevel = character.attraction_level ?? 0;
       const emotionalState = character.emotional_state || "calm";
       // ── AUTHORITATIVE LOCATION — the exact snapshot the Chat geotag displays ──
       // The geotag reads buildCharacterInScene(character, locationMap): the shared
@@ -267,8 +267,8 @@ TIME-OF-DAY ACCURACY — OUTRANKS ATMOSPHERE, SUBJECT, AND MOOD
         )
       );
 
-      // Romantic content is only permitted when neither familial nor mentor, and attraction supports it
-      const romanticOk = !isFamilial && !isMentor && attractionLevel >= 20 && (intent === 'flirt' || romanticLevel >= 30);
+      // Romantic content is only permitted when neither familial nor mentor, and social pull supports it
+      const romanticOk = !isFamilial && !isMentor && socialPullLevel >= 20 && (intent === 'flirt' || romanticLevel >= 30);
 
       // Context tier only meaningful for romantic-eligible relationships
       let contextTier = "low";
@@ -693,7 +693,7 @@ ${buildStyleMotifContext()}
       const intentEnforcement = {
         CONFLICT: "Generate tension and confrontation — NOT romance. Stepping into space, blocking movement, grabbing arm non-romantically, sharp tone, controlled aggression. NO kissing, romantic touch, or sensual metaphor.",
         FRIENDSHIP: "Emotional closeness is fine. Touch must NOT be romantic. Allowed: non-romantic hug, sitting close, shoulder contact, grabbing arm to stop them. Never: kissing, romantic body alignment, romantic face/waist touching.",
-        ROMANTIC: `Romantic and physical escalation is allowed — attraction (${attractionLevel}/100) and relationship support it. Scale intensity to context tier.`,
+        ROMANTIC: `Romantic and physical escalation is allowed — social pull (${socialPullLevel}/100) and relationship support it. Scale intensity to context tier.`,
         FAMILIAL: "See ABSOLUTE HARD BLOCK above. No exceptions whatsoever.",
         MENTORSHIP: "See ABSOLUTE HARD BLOCK above. No exceptions whatsoever.",
       };
@@ -732,7 +732,7 @@ Personality: ${character.personality_summary || "unknown"}
 Emotional state: ${emotionalState}
 Location: ${location || "not established by the authoritative location system"}${locationUnitLabel ? ` — ${locationUnitLabel}` : ''}${presenceLabel ? ` (${presenceLabel})` : ''}
 Relationship type: ${intentType}
-Friendship: ${friendshipLevel}/100 | Romantic: ${romanticLevel}/100 | Social Pull: ${attractionLevel}/100
+Friendship: ${friendshipLevel}/100 | Romantic: ${romanticLevel}/100 | Social Pull: ${socialPullLevel}/100
 ${temporalBlock}
 ${userPresenceBlock}${locationAuthorityBlock}
 ${currentMomentBlock}
