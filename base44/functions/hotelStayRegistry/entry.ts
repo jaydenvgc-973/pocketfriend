@@ -1,0 +1,191 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+
+/**
+ * hotelStayRegistry — the hotel's real stay records, written atomically on the server.
+ *
+ * WHY THIS EXISTS: a room's registry lives inside the property's own per-space map
+ * (`resident_housing_context`). Writing that whole map back from a browser copy loses any
+ * stay written after that copy was loaded — which is exactly how an active stay disappeared
+ * and a room that was occupied showed as available again.
+ *
+ * This function reads the property FRESH at the moment of the change, merges only the stay
+ * it is told about, and writes the merged map back. Nothing else in the map is touched.
+ *
+ *   action 'checkin'   → adds each guest's own stay to the chosen room, after verifying the
+ *                        room still exists in that hotel, still has space, and that no
+ *                        selected guest already holds an active stay in this property.
+ *   action 'checkout'  → releases only the named guests' stays.
+ *
+ * It creates no room, no reservation and no second record. It never moves a guest into a
+ * room another guest is staying in.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_OCCUPANTS = 3;
+
+const stayKey = (unitId) => `hotel_stay:${unitId}`;
+
+function parseStays(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s) => s && s.id && s.check_out_at) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isActive(stay, now) {
+  const end = new Date(stay.check_out_at).getTime();
+  return Number.isFinite(end) && end > now;
+}
+
+function clampNights(value) {
+  const n = Math.round(Number(value) || 1);
+  return Math.max(1, Math.min(30, n));
+}
+
+Deno.serve(async (req) => {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await req.json().catch(() => ({}));
+    const { action = 'checkin', locationId } = body;
+    if (!locationId) return Response.json({ error: 'locationId is required' }, { status: 400 });
+
+    const sr = base44.asServiceRole;
+    const location = await sr.entities.LocationReference
+      .get(locationId)
+      .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+    if (!location) return Response.json({ error: 'Location not found' }, { status: 404 });
+
+    const now = Date.now();
+    const context = { ...(location.resident_housing_context || {}) };
+    const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+
+    // Every active stay this property currently holds, by room.
+    const activeByUnit = {};
+    for (const unit of units) {
+      activeByUnit[unit.unit_id] = parseStays(context[stayKey(unit.unit_id)]).filter((s) => isActive(s, now));
+    }
+    const activeStayOf = (personId) => {
+      for (const unit of units) {
+        const stay = (activeByUnit[unit.unit_id] || []).find((s) => s.id === personId);
+        if (stay) return { ...stay, unit_id: unit.unit_id, unit_name: unit.unit_name };
+      }
+      return null;
+    };
+
+    if (action === 'checkout') {
+      const ids = new Set((Array.isArray(body.guestIds) ? body.guestIds : []).filter(Boolean));
+      if (ids.size === 0) return Response.json({ error: 'guestIds is required' }, { status: 400 });
+      const released = [];
+      const releasedUnits = new Set();
+      for (const unit of units) {
+        const stays = parseStays(context[stayKey(unit.unit_id)]);
+        if (stays.length === 0) continue;
+        const keep = stays.filter((s) => !ids.has(s.id));
+        if (keep.length === stays.length) continue;
+        released.push(...stays.filter((s) => ids.has(s.id)));
+        releasedUnits.add(unit.unit_id);
+        // A stay is retained only while it is active or within the day after its end, so
+        // the exact end instant stays known — never extended.
+        const retained = keep.filter((s) => new Date(s.check_out_at).getTime() + DAY_MS > now);
+        if (retained.length > 0) context[stayKey(unit.unit_id)] = JSON.stringify(retained);
+        else delete context[stayKey(unit.unit_id)];
+      }
+      const residentialUnits = units.map((u) => releasedUnits.has(u.unit_id)
+        ? { ...u, occupant_character_ids: (u.occupant_character_ids || []).filter((id) => !ids.has(id)) }
+        : u);
+      if (released.length === 0) {
+        return Response.json({ success: true, released: [], rooms: [] });
+      }
+      await sr.entities.LocationReference.update(locationId, {
+        residential_units: residentialUnits,
+        resident_housing_context: context,
+      });
+      return Response.json({ success: true, released });
+    }
+
+    // ── CHECK IN ────────────────────────────────────────────────────────────
+    const { unitId, workplaceId } = body;
+    const guests = (Array.isArray(body.guests) ? body.guests : []).filter((g) => g && g.id);
+    if (!unitId || !workplaceId) return Response.json({ error: 'unitId and workplaceId are required' }, { status: 400 });
+    if (guests.length === 0) return Response.json({ error: 'Select who is checking in' }, { status: 400 });
+
+    const unit = units.find((u) => u.unit_id === unitId) || null;
+    if (!unit) return Response.json({ success: false, reason: 'room_not_found', message: 'That room no longer exists at this hotel.' });
+    // The room must still be this hotel's own living space.
+    if (String(context[`workplace_ref:${unitId}`] || '') !== String(workplaceId)) {
+      return Response.json({ success: false, reason: 'room_not_found', message: 'That room does not belong to this hotel.' });
+    }
+    // A residence carrying an activated assignment lock accepts no new guests.
+    if (String(context[`unit_lock:${unitId}`] || '') === 'true') {
+      return Response.json({ success: false, reason: 'room_locked', message: `${unit.unit_name} is locked against new assignments.` });
+    }
+
+    const existing = activeByUnit[unitId] || [];
+    const free = Math.max(0, MAX_OCCUPANTS - existing.length);
+    if (guests.length > free) {
+      return Response.json({
+        success: false,
+        reason: 'room_full',
+        message: free === 0
+          ? `${unit.unit_name} is occupied — no space left.`
+          : `Only ${free} space left in ${unit.unit_name}.`,
+      });
+    }
+
+    // A guest who already holds an active stay anywhere in this property is never given a
+    // second one, and the room they are already in is never replaced.
+    const alreadyCheckedIn = guests
+      .map((g) => activeStayOf(g.id))
+      .filter(Boolean)
+      .map((s) => ({ id: s.id, name: s.name, unit_id: s.unit_id, unit_name: s.unit_name }));
+    if (alreadyCheckedIn.length > 0) {
+      return Response.json({
+        success: false,
+        reason: 'already_checked_in',
+        message: alreadyCheckedIn
+          .map((s) => `${s.name || 'That guest'} is already checked in to ${s.unit_name}.`)
+          .join(' '),
+        alreadyCheckedIn,
+      });
+    }
+
+    const checkOutAt = new Date(now + clampNights(body.nights) * DAY_MS).toISOString();
+    const checkInAt = new Date(now).toISOString();
+    const incoming = guests.map((g) => ({
+      id: g.id,
+      kind: g.kind === 'user' ? 'user' : 'character',
+      name: g.name || '',
+      check_in_at: checkInAt,
+      check_out_at: checkOutAt,
+    }));
+
+    const merged = [...existing, ...incoming];
+    context[stayKey(unitId)] = JSON.stringify(merged);
+
+    const characterIds = new Set(incoming.filter((s) => s.kind === 'character').map((s) => s.id));
+    const residentialUnits = units.map((u) => u.unit_id === unitId
+      ? { ...u, occupant_character_ids: [...new Set([...(u.occupant_character_ids || []), ...characterIds])] }
+      : u);
+
+    await sr.entities.LocationReference.update(locationId, {
+      residential_units: residentialUnits,
+      resident_housing_context: context,
+    });
+
+    return Response.json({
+      success: true,
+      unit: { unit_id: unit.unit_id, unit_name: unit.unit_name },
+      guests: incoming,
+      checkOutAt,
+      vacationEndAt: new Date(new Date(checkOutAt).getTime() + DAY_MS).toISOString(),
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+});

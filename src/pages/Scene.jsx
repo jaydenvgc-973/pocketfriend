@@ -104,6 +104,7 @@ import useGovernmentVenueScene from "@/hooks/useGovernmentVenueScene";
 import SceneChatFeed from "@/components/scene/SceneChatFeed";
 import SceneActionStrip from "@/components/scene/SceneActionStrip";
 import LifeNeedsPopover from "@/components/chat/LifeNeedsPopover";
+import { applySceneActionNeeds, applySceneNarrativeNeeds } from "@/lib/sceneNeedsEffects";
 
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import HotelCheckInModal from "@/components/scene/HotelCheckInModal";

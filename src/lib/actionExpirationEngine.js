@@ -112,8 +112,31 @@ export function resolveExpiredAction(character, actionType, timestamp) {
   }
 
   // Action has expired — determine need updates
+  const needUpdates = computeActionNeedUpdates(character, actionType);
+
+  console.log(`[actionExpiration] ✓ Action "${actionType}" EXPIRED after ${Math.round(elapsed / 60000)} min | Updates: ${JSON.stringify(needUpdates)}`);
+
+  return {
+    expired: true,
+    needUpdates,
+    nextState: 'completed_action',
+  };
+}
+
+/**
+ * THE ESTABLISHED NEED EFFECT OF A COMPLETED ACTION OR STATEMENT.
+ *
+ * This is the one place the amounts and the rules live. A completed action — or a narrative
+ * that records one as having happened — is evaluated here, so a shower taken in Scenes and a
+ * shower described in a narrative move the same bar by the same amount.
+ *
+ * It returns only the needs this text actually establishes. Text that establishes nothing
+ * returns nothing: no unrelated bar is ever given credit.
+ */
+export function computeActionNeedUpdates(character, actionText) {
   const needUpdates = {};
-  const normalizedAction = actionType.toLowerCase();
+  if (!character || !actionText) return needUpdates;
+  const normalizedAction = String(actionText).toLowerCase();
 
   // Eating actions improve hunger
   if (normalizedAction.includes('eat') || normalizedAction.includes('meal') || normalizedAction.includes('food')) {
@@ -177,13 +200,7 @@ export function resolveExpiredAction(character, actionType, timestamp) {
     needUpdates.health_value = Math.min(100, (character.health_value || 80) + 10);
   }
 
-  console.log(`[actionExpiration] ✓ Action "${actionType}" EXPIRED after ${Math.round(elapsed / 60000)} min | Updates: ${JSON.stringify(needUpdates)}`);
-
-  return {
-    expired: true,
-    needUpdates,
-    nextState: 'completed_action',
-  };
+  return needUpdates;
 }
 
 /**

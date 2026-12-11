@@ -1007,7 +1007,31 @@ RULE: Begin from AFTER the last beat resolves. Maintain established emotional/ph
     // canonicalData.systemPrompt owns: identity, personality, family, relationships,
     // memory, Life Journal, hard facts, soap opera life context.
     // Everything below is scene/time/beat formatting ONLY.
-    const prompt = `${canonicalData.systemPrompt}
+    // VACATION MODE — an active vacation suspends every employer duty, including work
+    // carried into a hotel room or any other vacation location. It is part of the identity
+    // base, so no scene, beat or narrative below can put them back to work.
+    const _vacationGuard = canonicalData?.character?.vacation_mode === true
+      ? `
+
+════════════════════════════════════
+VACATION MODE — ACTIVE (AUTHORITATIVE, READ BEFORE ANY NARRATIVE)
+════════════════════════════════════
+${characterName} is on vacation right now. Their employer's obligations are suspended for the entire vacation.
+
+FORBIDDEN in any narrative, beat, message or summary while this is active:
+  ✗ reporting to their workplace, being at work, checking in on a shift, or working a shift
+  ✗ performing their normal job responsibilities, serving customers, or doing their usual duties
+  ✗ reviewing, opening, editing or finishing work files, reports, spreadsheets, emails or paperwork for their employer
+  ✗ working on employer projects, deadlines, quotas or targets — INCLUDING remotely from a hotel room, a vacation rental or any other vacation location
+  ✗ inventing a workday, a deadline, project stress, a boss chasing them, or guilt about work left behind
+
+WHAT THIS DAY ACTUALLY IS:
+  ✓ rest, leisure, travel, sightseeing, meals, the pool or beach, shopping, reading, time with whoever is with them
+  ✓ ordinary vacation life at the place they actually are
+════════════════════════════════════`
+      : '';
+
+    const prompt = `${canonicalData.systemPrompt}${_vacationGuard}
 
 ════════════════════════════════════
 NARRATIVE GENERATION CONTEXT — SCENE AND TIME STATE

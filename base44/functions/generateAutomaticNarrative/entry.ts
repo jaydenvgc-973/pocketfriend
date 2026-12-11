@@ -384,13 +384,17 @@ Deno.serve(async (req) => {
     // isAtWork is true ONLY when the authoritative presence confirms work
     // (resolved_presence_status === 'at_work') OR the authoritative resolved location
     // IS their work location AND the schedule is currently active.
+    // VACATION MODE — the character's own authoritative vacation suspends their employer
+    // obligations for its whole duration. No workday is generated for a vacationing
+    // character, not even remotely from a hotel room or another vacation location.
+    const vacationActive = character.vacation_mode === true;
     let workState = 'off_work';
     let isAtWork = false;
-    if (character.resolved_presence_status === 'at_work') {
+    if (!vacationActive && character.resolved_presence_status === 'at_work') {
       workState = 'at_work';
       isAtWork = true;
     }
-    if (!isAtWork && character.work_days && character.work_start_time && character.work_end_time) {
+    if (!vacationActive && !isAtWork && character.work_days && character.work_start_time && character.work_end_time) {
       const dayOfWeek = nowET.getDay();
       const [wsh, wsm] = character.work_start_time.split(':').map(Number);
       const [weh, wem] = character.work_end_time.split(':').map(Number);
@@ -808,6 +812,17 @@ ${homeUnitName && presenceStatus === 'home' ? `- Their own living space: ${homeU
 - Do NOT open a new drama, a new conversation, an emotional confrontation or a location change. This is a snapshot of a living day, not a plot event.${activityLine}`;
     }
 
+    // VACATION MODE — this day is a vacation, not a workday. The restriction is stated in
+    // the same place the day's situation is decided, so no later block can hand them a job.
+    const vacationBlock = vacationActive ? `
+
+VACATION MODE — ACTIVE (AUTHORITATIVE):
+- ${narrativeName} is on vacation. Their employer's obligations are suspended for the entire vacation.
+- FORBIDDEN: reporting to their workplace, working a shift, performing their normal job duties, reviewing or finishing work files, reports, emails or paperwork, working on employer projects, deadlines or targets — INCLUDING remotely from this room or any other vacation location.
+- FORBIDDEN: inventing a workday, a deadline, project stress, a boss chasing them, or guilt about work left behind.
+- If CURRENT ACTIVITY or an earlier beat mentions work, it is over: do not continue it, do not resume it, and do not turn it into today's task.
+- Write ordinary vacation life instead: rest, leisure, meals, the pool or beach, sightseeing, shopping, reading, time with whoever is here.` : '';
+
     // SCHEDULED SHIFT COMPLETION overrides the working-state framing. The existing
     // enforcement pathway established that the scheduled shift reached its end time,
     // so the narrative must recognize the shift as complete — even when the stored
@@ -1078,7 +1093,7 @@ Generate a vivid, present-moment narrative (2-4 sentences) describing exactly wh
 
 TIME: ${timeStr} on ${dayName} (${timeOfDay.replace(/_/g, ' ')})
 
-${situationBlock}${userPresenceLine}${recentBeatsBlock}
+${situationBlock}${vacationBlock}${userPresenceLine}${recentBeatsBlock}
 LOCATION AUTHORITY — ${narrativeName}'s residence (home address in the profile) is where they LIVE, not where they are. It is never the scene by default. Write them at home only when the SITUATION block above says home. A previous narrative, an earlier activity, a home routine, or a remembered address is never authority to place them there now.
 ENVIRONMENT AUTHORITY — every room, surface, object and surrounding written into this narrative must belong to the space named in the SITUATION block. A bed, a sofa, a window, a kitchen, a bathroom, a desk or a doorway is written only as part of THAT space. Never place them in a room of another residence — above all not their permanent home — and never move them from one location to another: no leaving a room, coming in from somewhere else, or arriving anywhere. The location does not need to be named at all; only what they see and touch must be true to where they actually are.
 ${needsLine}${quirkLine}${householdActivityBlock}${healthActivityBlock}

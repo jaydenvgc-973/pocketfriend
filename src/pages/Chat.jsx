@@ -45,6 +45,7 @@ import { filterDashes, isDateDividerContent } from "@/lib/dashFilter";
 import { stripCharacterNamePrefix } from "@/lib/nameFilterUtils";
 import { useUnifiedBehaviour } from "@/lib/useUnifiedBehaviour";
 import { buildNeedsContextBlock } from "@/lib/needsStateEngine";
+import { vacationNarrativeBlock } from "@/lib/vacationNarrativeGuard";
 import { buildTemporalState, buildTemporalContextBlock } from "@/lib/temporalStateEngine";
 import { buildEmploymentPromptBlock } from "@/lib/employmentResolver.js";
 import LocationAliasResolutionPopup from "@/components/location/LocationAliasResolutionPopup";
@@ -1450,6 +1451,10 @@ If a QR code is present but cannot be decoded: return exactly the word "QR_UNREA
         // Pass canonical prompt as the identity base; buildSystemPrompt adds frontend-only layers
         systemPrompt = buildSystemPrompt(canonicalPrompt, characterInScene, { allowNarration: false, outfitHint, worldName: userDisplayName });
       }
+      // VACATION MODE — an active vacation suspends every employer duty, including work
+      // carried into a hotel room. Appended to the identity base so no layer of this prompt
+      // can put them back to work; it disappears the moment Vacation Mode is off.
+      if (character.vacation_mode === true) systemPrompt += vacationNarrativeBlock(character);
       const userNameForPrompts = userDisplayName || null;
       const modeInstruction = isPhone ? "\n\nYOU ARE TEXTING. Keep messages short like real texts. Use casual abbreviations sometimes. No long paragraphs." : "";
 
