@@ -138,13 +138,31 @@ export function computeActionNeedUpdates(character, actionText) {
   if (!character || !actionText) return needUpdates;
   const normalizedAction = String(actionText).toLowerCase();
 
-  // Eating actions improve hunger
-  if (normalizedAction.includes('eat') || normalizedAction.includes('meal') || normalizedAction.includes('food')) {
+  // COOKING IS NOT EATING. Preparing food feeds nobody: it is a task that can steady a
+  // person (Mental) and make the home feel good (Comfort). It often precedes a meal, and
+  // then the eating rule below applies on its own. Buying groceries likewise supplies food
+  // without consuming it, so an errand never moves Hunger.
+  const _cooking = /\b(cook|cooks|cooked|cooking|bake|bakes|baked|baking|prepares?|prepared|preparing|making (breakfast|lunch|dinner|supper|a meal))\b/.test(normalizedAction);
+  if (_cooking) {
+    needUpdates.mental_value = Math.min(100, (character.mental_value || 70) + 8);
+    needUpdates.comfort_value = Math.min(100, (character.comfort_value || 70) + 6);
+  }
+
+  // EATING — a finished act. Word boundaries keep "great" or "restaurant" from reading as
+  // an action, and cooking is excluded above because the food was not eaten yet.
+  const _eating = !_cooking && /\b(ate|eats|eating|eaten|meal|meals|food|breakfast|lunch|dinner|supper|snack|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|taco|sushi|bite)\b/.test(normalizedAction);
+  if (_eating) {
     needUpdates.hunger_value = Math.min(100, (character.hunger_value || 70) + 30);
   }
 
-  // Sleep/rest actions improve energy
-  if (normalizedAction.includes('sleep') || normalizedAction.includes('nap') || normalizedAction.includes('rest')) {
+  // A coffee or an energy drink restores a little Energy. It is a drink, not a meal, so it
+  // never carries the meal's Hunger benefit.
+  if (/\b(coffee|espresso|latte|cappuccino|energy drink|tea)\b/.test(normalizedAction)) {
+    needUpdates.energy_value = Math.min(100, (character.energy_value || 75) + 10);
+  }
+
+  // Sleep, naps and rest restore energy. Boundaries stop "restaurant" from reading as rest.
+  if (/\b(sleep|sleeps|slept|sleeping|nap|naps|napped|napping|rest|rests|rested|resting|dozed)\b/.test(normalizedAction)) {
     needUpdates.energy_value = Math.min(100, (character.energy_value || 75) + 40);
   }
 

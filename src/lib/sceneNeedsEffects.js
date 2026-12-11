@@ -73,7 +73,16 @@ const NARRATIVE_STATEMENTS = [
   [/\b(napped|napping|took a nap|dozed off)\b/i, "took a nap"],
   [/\b(slept|fell asleep|went to bed|is sleeping)\b/i, "slept"],
   [/\b(worked out|workout|exercised|exercising|lifted weights|went for a run|did yoga)\b/i, "worked out"],
+  // Cooking is a finished act of its own: it steadies the person and makes the home feel
+  // good. It never moves Hunger — only eating the food does.
+  [/\b(cooked|cooking|baked|baking|prepared|preparing|made|making)\b[^.!?\n]{0,25}\b(breakfast|lunch|dinner|supper|meal|food)\b/i, "cooked a meal"],
 ];
+
+/** Coffee and energy drinks restore Energy. A drink is not a meal. */
+const COFFEE_SENTENCE = /\b(coffee|espresso|latte|cappuccino|energy drink)\b/i;
+/** A sentence that records only drinking, with no food in it. */
+const DRINK_ONLY_SENTENCE = /\b(coffee|tea|drink|drank|water|juice|soda|sip|sipped|sipping)\b/i;
+const FOOD_WORD = /\b(meal|breakfast|lunch|dinner|supper|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|taco|sushi|bread|fruit|bite)\b/i;
 
 /** Eating as a narrative records it: only a finished act, never a plan or an intention. */
 const EATEN_SENTENCE = /\b(ate|eats|eating|finished|had)\b[^.!?\n]{0,40}\b(meal|breakfast|lunch|dinner|snack|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|coffee|drink|water|taco|sushi|bread|fruit|bite|sip)\b|\b(took|takes) a (bite|sip)\b|\b(bit|bites) into\b|\b(drank|drinks|sipping|sipped)\b/i;
@@ -189,7 +198,15 @@ export function applySceneNarrativeNeeds({ text, people = [], locationName, quer
       if (!name || !new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(sentence)) continue;
 
       if (EATEN_SENTENCE.test(sentence)) {
-        tasks.push(applySceneNeedEvent({ person, mealSize: "meal", statement: sentence, locationName, queryClient, ownerEmail }));
+        // A drink on its own is a snack, and coffee also restores Energy — the same event,
+        // credited once per need, in sequence so neither write overwrites the other.
+        const drinkOnly = DRINK_ONLY_SENTENCE.test(sentence) && !FOOD_WORD.test(sentence);
+        const coffee = COFFEE_SENTENCE.test(sentence);
+        tasks.push((async () => {
+          const meal = await applySceneNeedEvent({ person, mealSize: drinkOnly ? "snack" : "meal", statement: sentence, locationName, queryClient, ownerEmail });
+          if (coffee) await applySceneNeedEvent({ person, statement: "drank coffee", locationName, queryClient, ownerEmail });
+          return meal;
+        })());
         continue;
       }
       const matched = NARRATIVE_STATEMENTS.find(([pattern]) => pattern.test(sentence));

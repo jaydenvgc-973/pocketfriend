@@ -1570,6 +1570,24 @@ Deno.serve(async (req) => {
           const requestedStatus = selectedTransition.payload?.resolved_presence_status || null;
           const requestedLocId = selectedTransition.payload?.resolved_current_location_id || null;
           const requestedReason = selectedTransition.payload?.resolved_source_reason || selectedTransition.transition?.reason || null;
+
+          // The discharge authority reads the character's STORED needs. The values recovered in
+          // this cycle must already be on the record before it decides, or a patient who has met
+          // every requirement is refused and waits a whole further cycle for nothing. Only the
+          // discharge request writes its recovered values first; the authority still applies the
+          // unchanged 85% gate and still decides. No second discharge path, no new schedule.
+          if (selectedTransition.consequence?.type === 'hospital_discharge') {
+            await base44.asServiceRole.entities.Character.update(char.id, {
+              hunger_value: Math.round(newNeeds.hunger),
+              energy_value: Math.round(newNeeds.energy),
+              social_value: Math.round(newNeeds.social),
+              health_value: Math.round(newNeeds.health),
+              mental_value: Math.round(newNeeds.mental),
+              hygiene_value: Math.round(newNeeds.hygiene),
+              comfort_value: Math.round(newNeeds.comfort),
+              last_need_simulated_at: nowIso,
+            });
+          }
           try {
             const invokeRes = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
               character_id: char.id, owner_email: ownerEmail,

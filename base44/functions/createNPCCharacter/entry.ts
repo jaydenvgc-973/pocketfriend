@@ -335,6 +335,15 @@ Do not base them on any existing named person.`,
     financial_need_value: 60,
     hygiene_value: 75,
     comfort_value: 70,
+
+    // A newly spawned stranger has not met the user. Familiarity comes only from an actual
+    // introduction or a real interaction — never from being spawned into their scene.
+    user_respect_level: 30,
+    friendship_level: 5,
+    trust_level: 5,
+    romantic_level: 0,
+    attraction_level: 0,
+    chosen_family_level: 0,
   };
 
   const npc = await base44.asServiceRole.entities.Character.create(npcData);
