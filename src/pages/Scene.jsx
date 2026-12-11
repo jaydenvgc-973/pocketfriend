@@ -1001,8 +1001,14 @@ export default function Scene() {
   const directedPartnersFor = (action, actorId = null) =>
     sceneDirectedPartners({ action, actorId, candidates: action?.adults_only ? directedPickableTargets.filter((t) => t.is_adult) : directedPickableTargets, characters, sceneParticipants, observeCast, observeMode, userParticipant, locationMap });
 
-  // In a watched scene the person who starts it is chosen too — the observer never is.
-  const directedActorsFor = (action) => observeActors
+  // WHO MAY START IT: a watched scene's chosen cast, or the people actually here. Never the observer.
+  const directedPerformersHere = useMemo(() => sceneParticipants
+    .filter((p) => p?.id && !p.isUser && p.id !== currentUser?.id && p.isNpc !== true && !String(p.id).startsWith("npc_") && p.life_status !== "deceased" && p.status !== "deceased" && !isInfantCharacter(p))
+    .filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i)
+    .map((p) => ({ id: p.id, name: p.name || p.display_name, avatar_url: p.avatar_url, is_adult: isAdultForActivity(p) })),
+  [sceneParticipants.map((p) => p.id).join(","), currentUser?.id]);
+
+  const directedActorsFor = (action) => (observeMode ? observeActors : directedPerformersHere)
     .filter((c) => (action?.adults_only ? isAdultForActivity(c) : true))
     .filter((c) => directedPartnersFor(action, c.id).length > 0);
 
@@ -1083,8 +1089,8 @@ export default function Scene() {
     ? (observeCast.find((c) => !c.isNpc && c.id && !String(c.id).startsWith("npc_")) || null)
     : null;
   const { spawnNpc, spawnNpcModal } = useSpawnNpc({ location, activeZone, sceneParticipants, setExtraNpcs, setMessages, queryClient, currentUser });
-  const handleDirectedTarget = (target) => {
-    const action = directedAction;
+  const handleDirectedTarget = (target, actorOverride = null, actionOverride = null) => {
+    const action = actionOverride || directedAction;
     setDirectedAction(null);
     if (!action || !target?.id) return;
     // The top scene image must show the interaction itself — the person acting and the
@@ -1092,9 +1098,20 @@ export default function Scene() {
     // picked (or the only one here); when the user is present, the user is the one acting.
     // Aimed at the user: the character here does it, never the user toward themselves.
     const targetIsUser = target.isUser === true || target.id === currentUser?.id;
-    const userTargetActor = !targetIsUser ? null : (action.actorId
-      ? (sceneParticipants.find((p) => p.id === action.actorId) || characters.find((c) => c.id === action.actorId) || null)
-      : (sceneParticipants.find((p) => p?.id && !p.isUser && p.id !== currentUser?.id && p.isNpc !== true && !String(p.id).startsWith("npc_") && !isInfantCharacter(p)) || null));
+    // WHO PERFORMS IT IS NEVER ASSUMED. When the moment is aimed at the user, the person
+    // who carries it out is chosen by the user through the same picker every other
+    // directed moment already uses — the first person here is never silently assigned.
+    if (targetIsUser && !actorOverride && !action.actorId) {
+      setActorAction({ action: { ...action, pendingUserTarget: target }, mode: "directed" });
+      return;
+    }
+    // The chosen performer — the user's own selection, never a substitution.
+    const explicitActor = actorOverride
+      ? { id: actorOverride.id, name: actorOverride.name || actorOverride.display_name }
+      : (action.actorId
+        ? (sceneParticipants.find((p) => p.id === action.actorId) || characters.find((c) => c.id === action.actorId) || { id: action.actorId, name: action.actorName })
+        : null);
+    const userTargetActor = targetIsUser ? explicitActor : null;
     if (targetIsUser && !userTargetActor) return;
     const actor = observeMode
       ? (action.actorName
@@ -1817,7 +1834,7 @@ export default function Scene() {
     // assumed, and the two are never the same person.
     if (pending.action.id === "pickpocket") { setCrimeTargetAction({ action: pending.action, actor: person }); return; }
     if (CRIME_ACTIVITY_IDS.includes(pending.action.id)) { handleCrimeAction(pending.action, [person]); return; }
-    if (pending.mode === "directed") setDirectedAction({ ...pending.action, actorId: person.id, actorName: person.name, encounterId: pending.action.encounterId || `enc_${pending.action.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}` });
+    if (pending.mode === "directed") { if (pending.action.pendingUserTarget) { const { pendingUserTarget, ...restAction } = pending.action; handleDirectedTarget(pendingUserTarget, person, restAction); return; } setDirectedAction({ ...pending.action, actorId: person.id, actorName: person.name, encounterId: pending.action.encounterId || `enc_${pending.action.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}` }); }
     else if (observeMode) performObserveAction(pending.action, person);
     // The user is present: the chosen person performs it through the normal activity path.
     else handleAction(pending.action, [person]);

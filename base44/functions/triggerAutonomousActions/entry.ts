@@ -424,8 +424,9 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
 
   // Personality signals
   const isSocialChar     = personalityText.includes('extrovert') || personalityText.includes('social') || character.trait_flirty || character.social_energy === 'extrovert' || character.social_energy === 'mostly_extrovert';
-  const socialActivityWeight = isSocialChar ? 1.2 : (isIntrovert ? 0.7 : 1.0);
+  // Declared before use: this ordering is what makes the whole autonomous pass runnable.
   const isIntrovert      = character.social_energy === 'introvert' || character.social_energy === 'mostly_introvert';
+  const socialActivityWeight = isSocialChar ? 1.2 : (isIntrovert ? 0.7 : 1.0);
   const isAmbitious      = personalityText.includes('ambitious') || personalityText.includes('driven') || character.trait_competitive;
   const isDisciplined    = personalityText.includes('disciplined') || personalityText.includes('structured') || personalityText.includes('organized');
   const isFitnessFocused = personalityText.includes('gym') || personalityText.includes('fitness') || personalityText.includes('workout') || personalityText.includes('run') || /run|jog|lift|cardio/.test(character.health_habits || '');
@@ -448,9 +449,9 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   // Late night logic
   if (isLateNight) {
     if ((isSocialChar || isNightOwl || isNightlifeChar) && Math.random() < 0.3) {
-      return { activity: pickRandom(['out late — bar or lounge', 'out late — after-hours hangout', 'still out — late night social']), type: 'out', isBusy: false };
+      return { activity: pickRandom(['out late — bar or lounge', 'out — after-hours hangout', 'still out — late night social']), type: 'out', isBusy: false, needsEffect: { social: 12, mental: 8 } };
     }
-    return { activity: pickRandom(['at home, winding down', 'at home — late night']), type: 'home', isBusy: false };
+    return { activity: pickRandom(['at home, winding down', 'at home — late night']), type: 'home', isBusy: false, needsEffect: { energy: 8, mental: 6, comfort: 5 } };
   }
 
   const frequentedPlaces = character.frequented_places || [];
@@ -465,6 +466,19 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
     candidates.push({ weight: 55, label: 'eating', type: 'hunger_activity', needsEffect: { hunger: 25 } });
   } else if (hunger < 65 && (isMorning || isAfternoon) && financial >= 35) {
     candidates.push({ weight: 30, label: 'eating', type: 'hunger_activity', needsEffect: { hunger: 20 } });
+  }
+
+  // ── ENERGY — waking restoration, not sleep alone ─────────────────────────
+  // Coffee, energy drinks and a proper break restore Energy while awake. Sleep is not
+  // the only established recovery; a tired character reaches for a pick-me-up long
+  // before bed. Amounts stay modest and follow the existing activity-effect path.
+  if (energy < 50 && financial >= 10) {
+    candidates.push({
+      weight: energy < 30 ? 60 : 35,
+      label: pickRandom(['getting a coffee', 'grabbing an energy drink', 'taking a coffee break']),
+      type: 'energy_activity',
+      needsEffect: { energy: energy < 30 ? 18 : 12, hunger: 5 },
+    });
   }
 
   // Grocery / supplies — only if food at home is depleted
@@ -796,16 +810,50 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   }
 
   // ── HOME-STAY — activities at current location, no travel implied ─────────
+  // Every home activity carries its own established effect. A label alone is not an
+  // activity: breakfast feeds, resting and recovering restore energy, relaxing and a
+  // quiet evening restore mental and comfort. These flow through the same
+  // applyNeedsEffect path every other activity already uses — no second mechanism.
   const homeActivities = [];
-  if (isMorning) homeActivities.push('at home — making breakfast', 'at home — getting ready', 'at home — morning routine', 'at home — slow morning');
-  if (isAfternoon) homeActivities.push('at home — taking care of things', 'at home — relaxing', 'at home — doing chores', 'at home — cooking', 'at home — free time');
-  if (isEvening) homeActivities.push('at home — cooking dinner', 'at home — winding down', 'at home — watching something', 'at home — low-key evening', 'at home — quiet night in');
-  if (energy < 40) homeActivities.push('at home — resting', 'at home — low energy', 'at home — recovering');
-  if (mental < 40) homeActivities.push('at home — quiet day', 'at home — taking a mental break', 'at home — keeping it simple');
-  if (isIntrovert) homeActivities.push('at home — recharging', 'at home — solo time', 'at home — downtime');
+  if (isMorning) homeActivities.push(
+    { label: 'at home — making breakfast', needsEffect: { hunger: 25 } },
+    { label: 'at home — getting ready', needsEffect: { comfort: 5, mental: 4 } },
+    { label: 'at home — morning routine', needsEffect: { comfort: 5, mental: 5 } },
+    { label: 'at home — slow morning', needsEffect: { comfort: 4, mental: 6 } },
+  );
+  if (isAfternoon) homeActivities.push(
+    { label: 'at home — taking care of things', needsEffect: { comfort: 5 } },
+    { label: 'at home — relaxing', needsEffect: { mental: 10, comfort: 8 } },
+    { label: 'at home — doing chores', needsEffect: { comfort: 8, mental: 5 } },
+    { label: 'at home — cooking', needsEffect: { hunger: 28, comfort: 4 } },
+    { label: 'at home — free time', needsEffect: { mental: 6 } },
+  );
+  if (isEvening) homeActivities.push(
+    { label: 'at home — cooking dinner', needsEffect: { hunger: 30, comfort: 5 } },
+    { label: 'at home — winding down', needsEffect: { mental: 10, comfort: 8 } },
+    { label: 'at home — watching something', needsEffect: { mental: 8, comfort: 5 } },
+    { label: 'at home — low-key evening', needsEffect: { mental: 8, comfort: 6 } },
+    { label: 'at home — quiet night in', needsEffect: { mental: 10, comfort: 6 } },
+  );
+  if (energy < 40) homeActivities.push(
+    { label: 'at home — resting', needsEffect: { energy: 12, comfort: 8 } },
+    { label: 'at home — low energy', needsEffect: { energy: 10, comfort: 6 } },
+    { label: 'at home — recovering', needsEffect: { energy: 14, comfort: 8 } },
+  );
+  if (mental < 40) homeActivities.push(
+    { label: 'at home — quiet day', needsEffect: { mental: 10, comfort: 5 } },
+    { label: 'at home — taking a mental break', needsEffect: { mental: 12 } },
+    { label: 'at home — keeping it simple', needsEffect: { mental: 8, comfort: 5 } },
+  );
+  if (isIntrovert) homeActivities.push(
+    { label: 'at home — recharging', needsEffect: { mental: 10, energy: 6 } },
+    { label: 'at home — solo time', needsEffect: { mental: 8, energy: 5 } },
+    { label: 'at home — downtime', needsEffect: { comfort: 8, mental: 6 } },
+  );
 
   if (homeActivities.length > 0) {
-    return { activity: pickRandom(homeActivities), type: 'home', isBusy: false, needsEffect: {} };
+    const chosen = pickRandom(homeActivities);
+    return { activity: chosen.label, type: 'home', isBusy: false, needsEffect: chosen.needsEffect || {} };
   }
   return { activity: 'at home', type: 'home', isBusy: false, needsEffect: {} };
 }

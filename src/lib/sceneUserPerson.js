@@ -7,7 +7,13 @@
  */
 export function sceneUserPerson(currentUser, displayName, observeMode) {
   if (observeMode || !currentUser?.id) return null;
-  const avatar = currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null;
+  // The current avatar, in the order the app already stores it. Only when none exists does
+  // the selector fall back to an initial.
+  const avatar = currentUser?.generated_avatar_urls?.[0]
+    || currentUser?.avatar_url
+    || currentUser?.image_avatar_url
+    || currentUser?.profile_image_url
+    || null;
   return {
     id: currentUser.id,
     name: displayName,

@@ -975,8 +975,11 @@ Deno.serve(async (req) => {
             (char.resolved_current_location_id === char.current_home_location_id ||
              char.resolved_current_location_id === char.temporary_housing_location_id);
           const _atWork = _awake && isOnShift(char, locationMap);
+          // A character attending school eats there. Leaving school to travel to a
+          // restaurant or home is never required to address Hunger.
+          const _atSchool = _awake && char.resolved_presence_status === 'at_school' && isInSchoolSession(char, locationMap);
           const _atHospital = _awake && char.resolved_presence_status === 'hospitalized';
-          if (_atHome || _atWork || _atHospital) {
+          if (_atHome || _atWork || _atSchool || _atHospital) {
             const isMeal = (needs.hunger ?? 70) < 30;
             const hungerRestore = isMeal ? 33 : 16.5;
             // Home: deplete pantry if a HouseholdResource food record exists,
@@ -997,7 +1000,8 @@ Deno.serve(async (req) => {
               } catch (e) { /* Non-fatal — eating still proceeds at $0 */ }
             }
             needs.hunger = clamp((needs.hunger ?? 70) + hungerRestore);
-            results.push({ character: charName, event: isMeal ? (_atHome ? 'home_meal_consumed' : 'work_meal_consumed') : (_atHome ? 'home_snack_consumed' : 'work_snack_consumed'), eating_location: _atHome ? 'home' : 'work', cost: 0, hunger_before: char.hunger_value ?? 70, hunger_after: Math.round(needs.hunger) });
+            const _eatPlace = _atHome ? 'home' : _atWork ? 'work' : _atSchool ? 'school' : 'hospital';
+            results.push({ character: charName, event: isMeal ? `${_eatPlace}_meal_consumed` : `${_eatPlace}_snack_consumed`, eating_location: _eatPlace, cost: 0, hunger_before: char.hunger_value ?? 70, hunger_after: Math.round(needs.hunger) });
           }
         }
 
@@ -1103,8 +1107,18 @@ Deno.serve(async (req) => {
         // direct-adjustment patterns already in this function (same as the eating
         // block). The eating block above already handles active hunger recovery
         // when hunger < 50; this clamp prevents passive decay between meals.
+        // A patient receives continuous care, not only treatment of the need that
+        // caused admission. Nutrition and social contact recover PROGRESSIVELY toward
+        // the discharge requirement — the ordinary autonomous eating threshold
+        // (hunger < 50) never applies to a patient under care, so a character admitted
+        // at 53% is not frozen there for the length of the stay. Nutrition +3/hr and
+        // social +2/hr (staff, visitors) sit alongside the existing hygiene care.
+        // No need decays while admitted, and the discharge gate itself is unchanged.
         if (char.resolved_presence_status === 'hospitalized') {
-          newNeeds.hunger = Math.max(newNeeds.hunger, needs.hunger ?? 70);
+          const HOSPITAL_NUTRITION_PER_HOUR = 3;
+          const HOSPITAL_SOCIAL_PER_HOUR = 2;
+          newNeeds.hunger = clamp(Math.max(newNeeds.hunger, (needs.hunger ?? 70) + HOSPITAL_NUTRITION_PER_HOUR * elapsedHours));
+          newNeeds.social = clamp(Math.max(newNeeds.social, (needs.social ?? 65) + HOSPITAL_SOCIAL_PER_HOUR * elapsedHours));
           newNeeds.hygiene = clamp(newNeeds.hygiene + 2 * elapsedHours);
         }
 

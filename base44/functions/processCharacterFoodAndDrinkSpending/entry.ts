@@ -799,6 +799,28 @@ Deno.serve(async (req) => {
       log.push(`balance unchanged — $0 transaction`);
     }
 
+    // ── THE MEAL ITSELF ───────────────────────────────────────────────────────
+    // A charge at a food or drink venue is a meal that was actually eaten. The
+    // purchase alone never moved Hunger — the visit charged money and left the need
+    // untouched. The canonical hunger writer is invoked here so the destination that
+    // was travelled to for Hunger produces its established benefit. Groceries are
+    // supplies for later, not a meal now, so they are never credited as one.
+    if (spendCategory !== 'grocery') {
+      try {
+        const eatRes = await base44.asServiceRole.functions.invoke('recordEatingEvent', {
+          characterId: character_id,
+          mealSize: (spendCategory === 'restaurant' || spendCategory === 'fast_food') ? 'meal' : 'snack',
+          foodDescription: txDescriptionBase,
+          locationName: destination_location_name,
+        });
+        log.push(`hunger_credited_by_meal category=${spendCategory} result=${JSON.stringify(eatRes?.data || {})}`);
+      } catch (eatErr) {
+        // The charge already happened — a failed credit is reported, never hidden.
+        log.push(`hunger_credit_failed: ${eatErr.message}`);
+        console.error(`[foodDrinkSpending] hunger credit FAILED for ${char.name}: ${eatErr.message}`);
+      }
+    }
+
     // ── GROCERY: create or update HouseholdResource ───────────────────────────
     // $0 grocery transactions are skipped — no meaningful food value from $0 purchase
     if (spendCategory === 'grocery' && home_location_id && !isZeroAmountTransaction) {
