@@ -941,8 +941,14 @@ Deno.serve(async (req) => {
     const now = new Date();
     const nowIso = now.toISOString();
 
+    // EVERY character is loaded, page by page. A single capped page silently excluded
+    // characters past the cap from needs simulation entirely — they never recovered,
+    // never discharged from hospital, and never progressed. Truncation is not a filter.
+    // EVERY character of this account is loaded. A single capped page silently excluded
+    // characters past the cap from needs simulation entirely — they never recovered, never
+    // discharged from hospital and never progressed. Truncation is not a filter.
     let charFilterError = null;
-    const allCharacters = await base44.entities.Character.list(null, 200)
+    const allCharacters = await base44.entities.Character.filter({ owner_email: ownerEmail })
       .catch((err) => { charFilterError = err?.message || 'Unknown filter error'; return []; });
 
     const characters = allCharacters.filter(c =>

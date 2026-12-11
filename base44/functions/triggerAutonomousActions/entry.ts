@@ -261,10 +261,15 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
 
   // Who credits a meal. A character already standing inside a food & drink venue has that
   // meal recorded by the purchase path (processCharacterFoodAndDrinkSpending →
-  // recordEatingEvent). Crediting Hunger here as well would pay the same meal twice, so the
-  // out-dining candidates below are not offered at a food venue. Eating at home is unaffected.
+  // recordEatingEvent). Crediting Hunger here as well would pay the same meal twice — so at
+  // a food venue the dining candidates still run and still carry every OTHER benefit of the
+  // experience (Social, Energy, Mental), with only the Hunger amount zeroed. Removing the
+  // candidates outright withheld those unrelated benefits, which is not what preventing a
+  // duplicate payment means. A separate, later meal is a separate occurrence and is credited
+  // normally once the character is no longer standing in the venue.
   const currentLocation = (allLocations || []).find(l => l.id === character.resolved_current_location_id);
   const atFoodVenue = (currentLocation?.category || '').toLowerCase() === 'food_drink';
+  const diningEffect = (effect) => (atFoodVenue ? { ...effect, hunger: 0 } : effect);
 
   // ── 1. SLEEPING ──────────────────────────────────────────────────────────
   const sleepStart = character.sleep_start_time || '23:00';
@@ -594,19 +599,19 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   // ── RESTAURANTS / CAFÉS / DINING — activity pressure for eating out ──────
   // A visit carries every benefit the experience provides, not only the one that prompted it:
   // a coffee restores Energy and Hunger and is a social moment; dining out feeds and connects.
-  if (!atFoodVenue && isEvening && financial >= 30) {
-    candidates.push({ weight: isSocialChar ? 38 : 22, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 25, social: 10 } });
+  if (isEvening && financial >= 30) {
+    candidates.push({ weight: isSocialChar ? 38 : 22, label: 'dining out', type: 'hunger_activity', needsEffect: diningEffect({ hunger: 25, social: 10 }) });
   }
-  if (!atFoodVenue && isMorning && financial >= 25) {
-    candidates.push({ weight: 28, label: 'getting coffee', type: 'hunger_activity', needsEffect: { energy: 8, hunger: 10, social: 5 } });
+  if (isMorning && financial >= 25) {
+    candidates.push({ weight: 28, label: 'getting coffee', type: 'hunger_activity', needsEffect: diningEffect({ energy: 8, hunger: 10, social: 5 }) });
   }
-  if (!atFoodVenue && isAfternoon && financial >= 30 && Math.random() < 0.4) {
-    candidates.push({ weight: 25, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 20, social: 8 } });
+  if (isAfternoon && financial >= 30 && Math.random() < 0.4) {
+    candidates.push({ weight: 25, label: 'dining out', type: 'hunger_activity', needsEffect: diningEffect({ hunger: 20, social: 8 }) });
   }
 
   // Weekend brunch / social meals
-  if (!atFoodVenue && isWeekend && isMorning && financial >= 30) {
-    candidates.push({ weight: 40, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 20, social: 15 } });
+  if (isWeekend && isMorning && financial >= 30) {
+    candidates.push({ weight: 40, label: 'dining out', type: 'hunger_activity', needsEffect: diningEffect({ hunger: 20, social: 15 }) });
   }
 
   // Weekend social / fun outings
@@ -774,7 +779,11 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
         }
       }
       // Add budget-conscious alternatives
-      candidates.push({ weight: 30, label: pickRandom(['out running errands — keeping it budget', 'at the grocery store — sticking to basics', 'out — handling necessities']), type: 'out', needsEffect: { hunger: 10 } });
+      // An errand feeds only when the place it happens in actually serves food. A budget
+      // errand or a grocery run does not establish that anything was eaten, so it carries no
+      // Hunger benefit of its own — while the same errand at a café or diner does, because
+      // the destination and the experience support it. Errands are never stripped wholesale.
+      candidates.push({ weight: 30, label: pickRandom(['out running errands — keeping it budget', 'at the grocery store — sticking to basics', 'out — handling necessities']), type: 'out', needsEffect: atFoodVenue ? { hunger: 10, social: 3 } : {} });
     }
   }
 
