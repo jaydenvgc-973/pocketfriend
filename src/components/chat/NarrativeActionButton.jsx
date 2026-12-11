@@ -732,7 +732,7 @@ Personality: ${character.personality_summary || "unknown"}
 Emotional state: ${emotionalState}
 Location: ${location || "not established by the authoritative location system"}${locationUnitLabel ? ` — ${locationUnitLabel}` : ''}${presenceLabel ? ` (${presenceLabel})` : ''}
 Relationship type: ${intentType}
-Friendship: ${friendshipLevel}/100 | Romantic: ${romanticLevel}/100 | Attraction: ${attractionLevel}/100
+Friendship: ${friendshipLevel}/100 | Romantic: ${romanticLevel}/100 | Social Pull: ${attractionLevel}/100
 ${temporalBlock}
 ${userPresenceBlock}${locationAuthorityBlock}
 ${currentMomentBlock}

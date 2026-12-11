@@ -33,7 +33,7 @@ import { hotelAccommodationBlock } from './hotelAccommodation.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
-import { relationshipAndResidencyBlock } from './relationshipContext.ts';
+import { relationshipAndResidencyBlock, resolveViewerContext } from './relationshipContext.ts';
 
 // ── INLINE HELPERS ────────────────────────────────────────────────────────────
 // Deno functions cannot import local lib files — all helpers are inlined.
@@ -2197,7 +2197,7 @@ Deno.serve(async (req) => {
 
     // The hotel's real rooms and who is staying in them, so its staff never invent a room.
     let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place)
-      + relationshipAndResidencyBlock(character);
+      + relationshipAndResidencyBlock(character, await resolveViewerContext(base44, character, resolvedEmail));
 
     // ── MARKETING / PROMOTION CAPABILITY INJECTION ──────────────────────────
     // Injects behavioral instructions for active Marketing/Promotion traits AND

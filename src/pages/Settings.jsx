@@ -814,7 +814,7 @@ export default function Settings() {
               </div>
               <div className="flex-1">
                 <p className="text-sm font-medium text-foreground">Edit Relationship Levels</p>
-                <p className="text-xs text-muted-foreground">Respect, friendship, romantic, attraction & chosen family</p>
+                <p className="text-xs text-muted-foreground">Respect, friendship, romantic, social pull & chosen family</p>
               </div>
             </button>
           </Link>

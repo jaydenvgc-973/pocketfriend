@@ -17,27 +17,14 @@ Deno.serve(async (req) => {
     }
 
     // PROSPECTIVE RELATIONSHIP INITIALIZATION
-    // The authoritative distinction is the character's DEFAULT-CHARACTER designation, not how
-    // many records exist. The user's initial default character keeps the established Friend
-    // relationship; every other character begins as an Acquaintance and becomes a friend only
-    // through real interaction. This decides the values written on the character being created
-    // right now — no existing record is read for its values, changed or recalculated, and no
-    // backfill is performed.
-    const settingsList = await base44.entities.UserSettings
-      .filter({ owner_email: user.email.toLowerCase() })
-      .catch(() => []);
-    const designatedDefaultId = settingsList?.[0]?.default_character_id || null;
-
-    // Designated default (this creation carries is_default), or the account's very first
-    // character while no default exists yet — that first one IS the initial default character.
-    const isDesignatedDefault = characterData?.is_default === true;
-    const existingCharacters = await base44.entities.Character.filter(
-      { owner_email: user.email.toLowerCase() },
-      '-created_date',
-      1
-    );
-    const accountHasNoCharacter = !existingCharacters || existingCharacters.length === 0;
-    const startsAsFriend = isDesignatedDefault || (accountHasNoCharacter && !designatedDefaultId);
+    // The ONLY authority is the character's default-character designation. Character count,
+    // temporary character count and the absence of other records never decide this. The
+    // designated default character begins with the established Friend relationship; every
+    // other character begins as an Acquaintance and becomes a friend only through real
+    // interaction. This decides the values written on the character being created right now —
+    // no existing record is read for its values, changed or recalculated, and no backfill is
+    // performed.
+    const startsAsFriend = characterData?.is_default === true;
 
     // STRICT: owner_email and owner_user_id always come from the authenticated session.
     // Never trust or use caller-supplied ownership fields.

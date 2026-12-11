@@ -16,7 +16,7 @@ const REL_LEVELS = [
   { key: "user_respect_level", label: "Respect", color: "text-blue-400", fallback: 50, readFrom: ["user_respect_level", "respect_level"] },
   { key: "friendship_level", label: "Friendship", color: "text-emerald-400", fallback: 75 },
   { key: "romantic_level", label: "Romantic", color: "text-pink-400", fallback: 0 },
-  { key: "attraction_level", label: "Attraction", color: "text-orange-400", fallback: 0 },
+  { key: "attraction_level", label: "Social Pull", color: "text-orange-400", fallback: 0 },
   { key: "chosen_family_level", label: "Chosen Family", color: "text-purple-400", fallback: 0 },
 ];
 

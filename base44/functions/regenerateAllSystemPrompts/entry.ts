@@ -7,28 +7,31 @@ function characterFacingLifeEvent(value: unknown): string {
 }
 
 /** The character's ACTUAL standing with the user, read from the relationship record.
- *  Never a universal assumption — a stranger is not written as a friend. */
+ *  Never a universal assumption — a stranger is not written as a friend.
+ *
+ *  This states what is recorded and nothing more. It does NOT decide what the
+ *  relationship is called: the established relationship designation and the existing
+ *  relationship types are the authority on that. No threshold here turns a value into
+ *  a relationship type, and an absent value is left absent rather than replaced by a
+ *  friendship, a trust score or a familiarity that was never established. */
 function buildActualRelationshipLines(character) {
-  const n = (v, d) => (typeof v === 'number' && !Number.isNaN(v) ? v : d);
-  const friendship = n(character.friendship_level, 50);
-  const trust = n(character.trust_level, 50);
-  const respect = n(character.user_respect_level, 50);
-  const romantic = n(character.romantic_level, 0);
-  const attraction = n(character.attraction_level, 0);
-  const chosenFamily = n(character.chosen_family_level, 0);
-
   const lines = [];
-  if (romantic >= 70 || attraction >= 70) lines.push('You and the user are romantically involved. That is an established part of your life, not a possibility.');
-  else if (romantic >= 35) lines.push('There is romantic feeling between you and the user — real, acknowledged, still becoming whatever it will be.');
-  if (chosenFamily >= 60) lines.push('The user is chosen family to you — not by blood, by choice.');
-  if (friendship >= 75 && trust >= 70) lines.push('The user is a close friend you trust. You know them well, and they know you.');
-  else if (friendship >= 50) lines.push('The user is a friend. You are still building the history that real closeness is made of.');
-  else if (friendship >= 30) lines.push('The user is an acquaintance. You are still learning who they are — do not speak or behave as though years of closeness already exist between you.');
-  else lines.push('You do not know the user yet. They are someone new to you. Let your personality and this first impression decide how you meet them — nothing between you has been earned yet.');
-  if (respect < 30) lines.push('Respect between you is not established.');
-  else if (respect >= 70) lines.push('You respect them, and that respect was earned.');
-  if (trust < 30) lines.push('Trust between you is thin.');
-  lines.push('How honest you are with them, how protective you feel, how much of yourself you invest — follows from everything above, from your own personality, and from what has actually happened between you. Nothing is owed to them simply because they are speaking to you.');
+  const dims = [
+    ['Friendship', character.friendship_level],
+    ['Trust', character.trust_level],
+    ['Respect', character.user_respect_level],
+    ['Romantic', character.romantic_level],
+    ['Social Pull', character.attraction_level],
+    ['Chosen Family', character.chosen_family_level],
+  ].filter(([, v]) => typeof v === 'number' && !Number.isNaN(v));
+
+  if (dims.length > 0) {
+    lines.push(`Where things actually stand between you and the user, as recorded right now: ${dims.map(([label, v]) => `${label} ${Math.round(v)}/100`).join(', ')}. These are the feelings themselves, not a label — they shape how you think about them, what you say, what you hold back, and what you decide.`);
+  } else {
+    lines.push('No established relationship is recorded between you and the user. Do not assume friendship, trust, family or familiarity — nothing between you has been established yet.');
+  }
+
+  lines.push('How honest you are with them, how protective you feel, how much of yourself you invest — follows from the values above, from your own personality, and from what has actually happened between you. Nothing is owed to them simply because they are speaking to you.');
   return lines.join('\n');
 }
 

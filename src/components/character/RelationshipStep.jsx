@@ -21,8 +21,8 @@ const RELATIONSHIPS = [
   },
   {
     key: "attraction_level",
-    label: "Attraction",
-    description: "Physical/aesthetic attraction toward the user?",
+    label: "Social Pull",
+    description: "How strongly they are drawn to engaging with the user?",
     color: "bg-orange-500",
   },
   {

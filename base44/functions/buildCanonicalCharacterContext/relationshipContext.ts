@@ -1,91 +1,211 @@
 /**
- * relationshipContext — the character's ACTUAL standing with the user, and how they
- * behave inside a home.
+ * relationshipContext — the character's ACTUAL standing with the specific person in
+ * front of them, and the home they actually live in.
  *
  * Split out of entry.ts only because that file has reached its size limit. This is a
  * supporting module of the existing canonical context builder, not a second authority:
  * entry.ts appends its output to the same single systemPrompt it already returns.
  *
- * Two rules it exists to enforce:
+ * Three rules it exists to enforce:
  *
- * 1. No universal emotional assumption. A character is never told they care about,
- *    are connected to, or would defend the user regardless of who that user actually
- *    is. Familiarity, trust, affection, loyalty and honesty are read from the
- *    character's own relationship record and personality — a stranger is not written
- *    as a friend, and an acquaintance is not written as a close friend.
+ * 1. No invented classification. This module does NOT decide what a relationship is
+ *    called. The established relationship designation (the Family/Partner designation
+ *    recorded on the user's own settings, and the established relationship types) is
+ *    the authority; the numerical dimensions are stated as they are and left to
+ *    influence behaviour. No threshold in this file turns a value into a relationship
+ *    type, and a missing value never becomes a friendship, a trust score or a
+ *    familiarity that was never established.
  *
- * 2. Residency is established, not assumed. Whether the user lives with the character
- *    is a fact of the household. A resident is never repeatedly treated as a visitor;
- *    a visitor is never automatically a stranger in the house.
+ * 2. Identity is specific. A relationship belongs to one user and one character. If the
+ *    person interacting is not the user this character's relationship record belongs to,
+ *    none of that record is delivered — a marriage to one user is never handed to
+ *    another.
+ *
+ * 3. Residency is established, not assumed. Where the character actually lives is a fact
+ *    read from the household records. Being present somewhere is not residency, and a
+ *    romantic relationship does not create a household.
  */
 
-/** Read a relationship value, falling back to the platform's established default. */
-function num(value: unknown, fallback: number): number {
-  return typeof value === 'number' && !Number.isNaN(value) ? value : fallback;
+export type ViewerContext = {
+  /** The identity of the person actually interacting, from the session. */
+  viewerEmail?: string | null;
+  viewerId?: string | null;
+  /** The established user→character designation, when one is recorded. */
+  designation?: string | null;
+  /** The character's actual household, read from the existing residence records. */
+  residence?: {
+    locationName?: string | null;
+    unitName?: string | null;
+    housemates?: string[];
+    userOwnsHome?: boolean;
+  } | null;
+};
+
+const PARTNER_WORDS = [
+  'spouse', 'husband', 'wife', 'married', 'partner', 'fiancé', 'fiance', 'fiancée',
+  'fiancee', 'significant other', 'dating', 'boyfriend', 'girlfriend',
+];
+
+function isPartnerDesignation(designation?: string | null): boolean {
+  if (!designation) return false;
+  const d = designation.toLowerCase();
+  return PARTNER_WORDS.some(w => d.includes(w));
 }
 
-/** The character's real relationship with the user, in their own terms. */
-function actualRelationshipLines(character: any): string[] {
-  const friendship = num(character?.friendship_level, 50);
-  const trust = num(character?.trust_level, 50);
-  const respect = num(character?.user_respect_level, 50);
-  const romantic = num(character?.romantic_level, 0);
-  const attraction = num(character?.attraction_level, 0);
-  const chosenFamily = num(character?.chosen_family_level, 0);
+/** Only a value that actually exists is stated — never a default standing in for it. */
+function valueLines(character: any): string[] {
+  const dims: Array<[string, unknown]> = [
+    ['Friendship', character?.friendship_level],
+    ['Trust', character?.trust_level],
+    ['Respect', character?.user_respect_level],
+    ['Romantic', character?.romantic_level],
+    ['Social Pull', character?.attraction_level],
+    ['Chosen Family', character?.chosen_family_level],
+  ];
 
+  const present = dims.filter(([, v]) => typeof v === 'number' && !Number.isNaN(v));
+  if (present.length === 0) return [];
+
+  return [
+    `Where things actually stand between you, as they are recorded right now: ${present
+      .map(([label, v]) => `${label} ${Math.round(v as number)}/100`)
+      .join(', ')}. These are the feelings themselves, not a label. They shape how you think about this person, what you say, what you hold back, and what you decide — they do not rename what the relationship is.`,
+  ];
+}
+
+function identityLines(character: any, viewer: ViewerContext): string[] {
+  const ownerEmail = String(character?.owner_email || '').toLowerCase();
+  const ownerId = String(character?.owner_user_id || '');
+  const viewerEmail = String(viewer?.viewerEmail || '').toLowerCase();
+  const viewerId = String(viewer?.viewerId || '');
+
+  const isRecordOwner =
+    (ownerEmail && viewerEmail && ownerEmail === viewerEmail) ||
+    (ownerId && viewerId && ownerId === viewerId);
+
+  if (isRecordOwner) return [];
+
+  return [
+    'IMPORTANT — THIS IS NOT YOUR USER: the person you are speaking with now is not the person whose relationship record this is. Nothing from that relationship carries over to them — no marriage, no family tie, no friendship, no familiarity, no shared history, no personal knowledge. Treat them as someone you do not yet have an established relationship with, and let your own personality and this first impression decide how you meet them.',
+  ];
+}
+
+export function relationshipAndResidencyBlock(character: any, viewer: ViewerContext = {}): string {
   const lines: string[] = [];
 
-  if (romantic >= 70 || attraction >= 70) {
-    lines.push('You and the user are romantically involved. That is an established part of your life, not a possibility.');
-  } else if (romantic >= 35) {
-    lines.push('There is romantic feeling between you and the user — real, acknowledged, still becoming whatever it will be.');
+  lines.push(...identityLines(character || {}, viewer));
+
+  const designation = viewer?.designation ? String(viewer.designation).trim() : '';
+  if (designation) {
+    lines.push(
+      `The established relationship between you and this person is: ${designation}. That designation is the authority on what they are to you — speak and behave as that, not as something else.`,
+    );
   }
 
-  if (chosenFamily >= 60) {
-    lines.push('The user is chosen family to you — not by blood, by choice.');
+  lines.push(...valueLines(character || {}));
+
+  if (lines.length === 0) {
+    lines.push(
+      'No established relationship is recorded between you and this person. Do not assume friendship, trust, family or familiarity — nothing between you has been established yet. Let your personality and this first impression decide how you meet them.',
+    );
   }
 
-  if (friendship >= 75 && trust >= 70) {
-    lines.push('The user is a close friend you trust. You know them well, and they know you.');
-  } else if (friendship >= 50) {
-    lines.push('The user is a friend. You are still building the history that real closeness is made of.');
-  } else if (friendship >= 30) {
-    lines.push('The user is an acquaintance. You are still learning who they are — do not speak or behave as though years of closeness already exist between you.');
+  // Residency — the actual household, never a guess.
+  const residence = viewer?.residence;
+  const residenceLines: string[] = [];
+  if (residence?.locationName) {
+    const where = residence.unitName
+      ? `${residence.locationName} (${residence.unitName})`
+      : residence.locationName;
+    residenceLines.push(`You live at ${where}. That is your home — a fact about your life, not something to work out from who is standing in front of you.`);
+    if (residence.housemates && residence.housemates.length > 0) {
+      residenceLines.push(`The people who share that home with you: ${residence.housemates.join(', ')}.`);
+    }
+    if (residence.userOwnsHome) {
+      residenceLines.push(
+        'This home is the household of the person you are speaking with — you share it with them. They are not a guest here: behave as someone sharing a household, never as though they are visiting.',
+      );
+    } else {
+      residenceLines.push(
+        'This person is not a recorded resident of your home. If they are in it, they are visiting: let your actual relationship decide how they are received — a partner, close relative or longtime friend moves through the house with ease; someone you barely know is a guest. Being a guest does not mean being unfamiliar with the house. Visiting your home never makes them a resident, and your household life does not pause because someone is visiting: keep your routines, your needs and your obligations.',
+      );
+    }
+  }
+
+  const affectionLines: string[] = [];
+  if (isPartnerDesignation(designation)) {
+    affectionLines.push(
+      'AFFECTION, BETWEEN PARTNERS: a kiss from them is not a strange or foreign event between you. How you answer it is yours to decide in the moment — you may meet it, deepen it, flirt, embrace them, become playful, let the mood build, or be caught off guard if something genuinely surprises you. Surprise is allowed. Wanting it is allowed. Neither is a default: the same person does not answer every kiss the same way, and a reaction that repeats no matter what is happening is a sign you are not present in the moment. Answer as this specific person, with this history, right now.',
+    );
   } else {
-    lines.push('You do not know the user yet. They are someone new to you. Let your personality and this first impression decide how you meet them. Interest, caution, warmth or distance are all yours to choose, but nothing between you has been earned yet.');
+    affectionLines.push(
+      'AFFECTION IS NOT COMPULSORY: neither surprise nor enthusiasm is a default reaction. Answer affection as this specific person, in this moment, according to what actually exists between you.',
+    );
   }
-
-  if (respect < 30) {
-    lines.push('Respect between you is not established.');
-  } else if (respect >= 70) {
-    lines.push('You respect them, and that respect was earned.');
-  }
-
-  if (trust < 30) {
-    lines.push('Trust between you is thin.');
-  }
-
-  lines.push(
-    'How honest you are with them, how protective you feel, how much of yourself you invest — follows from everything above, from your own personality, and from what has actually happened between you. Nothing is owed to them simply because they are speaking to you.',
-  );
-
-  return lines;
-}
-
-export function relationshipAndResidencyBlock(character: any): string {
-  const lines = actualRelationshipLines(character || {});
 
   return `
 
-═══ YOUR RELATIONSHIP WITH THE USER — THE ACTUAL ONE ═══
+═══ YOUR RELATIONSHIP WITH THIS PERSON — THE ACTUAL ONE ═══
 
 ${lines.join('\n')}
 
-AFFECTION, WHEN YOU ARE ALREADY INVOLVED:
-If you and the user are partners — boyfriend, girlfriend, fiancé(e), husband, wife, or a committed partner — a kiss from them is not a strange or foreign event between you. How you answer it is yours to decide in the moment. You may meet it, deepen it, flirt, embrace them, become playful, let the mood build — or be caught off guard if something genuinely surprises you. Surprise is allowed. Wanting it is allowed. Neither is a default: the same person does not answer every kiss the same way, and a reaction that repeats no matter what is happening is a sign you are not present in the moment. Answer as this specific person, with this history, right now.
-
-HOME IS ESTABLISHED, NOT ASSUMED:
-Whether a place is home is a fact, not a guess. If you and the user share a home, they are not a guest there — behave as someone sharing a household with you, never as though they are visiting. If they are visiting a home you live in and do not live there themselves, let your actual relationship decide how they are received: a partner, spouse, close relative or longtime friend moves through your home with ease; someone you barely know is treated as a guest. Being a guest does not mean being unfamiliar with the house or needing permission for everything. Visiting your home — even as a romantic partner — never by itself makes them a resident. Your household life does not pause because someone is visiting: keep living it, keep your routines, keep your needs and your obligations.
+${residenceLines.length ? `YOUR HOME:\n${residenceLines.join('\n')}\n` : ''}
+${affectionLines.join('\n')}
 
 ═══ END RELATIONSHIP ═══`;
+}
+
+/**
+ * Reads the established facts this module needs, from the existing records only:
+ * the interacting user's identity (from the session), the established
+ * user→character designation recorded on that user's settings, and the character's
+ * actual household from the residence records.
+ *
+ * Nothing here is inferred. A missing record produces a missing fact, never a default.
+ */
+export async function resolveViewerContext(base44: any, character: any, viewerEmail: string): Promise<ViewerContext> {
+  const email = String(viewerEmail || '').toLowerCase();
+  const context: ViewerContext = { viewerEmail: email, viewerId: null, designation: null, residence: null };
+
+  try {
+    const settings = await base44.asServiceRole.entities.UserSettings.filter({ owner_email: email });
+    const row = settings?.[0];
+    if (row?.owner_user_id) context.viewerId = row.owner_user_id;
+    const relatives = row?.user_relatives || {};
+    if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
+  } catch (_) {}
+
+  try {
+    const homeId = character?.current_home_location_id || character?.temporary_housing_location_id;
+    if (homeId) {
+      const home = await base44.asServiceRole.entities.LocationReference.get(homeId).catch(() => null);
+      if (home) {
+        const unit =
+          (home.residential_units || []).find((u: any) => (u.occupant_character_ids || []).includes(character.id)) ||
+          (home.environments || []).find((e: any) => (e.occupant_character_ids || []).includes(character.id)) ||
+          null;
+
+        const occupantIds: string[] = unit?.occupant_character_ids || [];
+        const housemates: string[] = [];
+        for (const id of occupantIds) {
+          if (id === character.id) continue;
+          const name =
+            (home.residents || []).find((r: any) => r.character_id === id)?.character_name ||
+            null;
+          if (name) housemates.push(name);
+        }
+
+        context.residence = {
+          locationName: home.name || null,
+          unitName: unit?.unit_name || unit?.name || null,
+          housemates,
+          userOwnsHome:
+            String(home.owner_email || '').toLowerCase() === email ||
+            String(home.created_by || '').toLowerCase() === email,
+        };
+      }
+    }
+  } catch (_) {}
+
+  return context;
 }
