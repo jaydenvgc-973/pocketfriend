@@ -259,6 +259,13 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   const now = Date.now();
   const isWeekend = currentDay === 0 || currentDay === 6;
 
+  // Who credits a meal. A character already standing inside a food & drink venue has that
+  // meal recorded by the purchase path (processCharacterFoodAndDrinkSpending →
+  // recordEatingEvent). Crediting Hunger here as well would pay the same meal twice, so the
+  // out-dining candidates below are not offered at a food venue. Eating at home is unaffected.
+  const currentLocation = (allLocations || []).find(l => l.id === character.resolved_current_location_id);
+  const atFoodVenue = (currentLocation?.category || '').toLowerCase() === 'food_drink';
+
   // ── 1. SLEEPING ──────────────────────────────────────────────────────────
   const sleepStart = character.sleep_start_time || '23:00';
   const wakeUp = character.wake_up_time || '07:00';
@@ -483,7 +490,9 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
 
   // Grocery / supplies — only if food at home is depleted
   if (hunger < 60 || (isAfternoon && Math.random() < 0.25)) {
-    candidates.push({ weight: hunger < 50 ? 35 : 20, label: 'grocery shopping', type: 'hunger_activity', needsEffect: { hunger: 15 } });
+    // Groceries are supplies for later. Buying food is not eating it, so this errand
+    // carries no Hunger benefit of its own.
+    candidates.push({ weight: hunger < 50 ? 35 : 20, label: 'grocery shopping', type: 'errand', needsEffect: {} });
   }
 
   // ── HEALTH — activity pressure only ──────────────────────────────────────
@@ -583,18 +592,20 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   }
 
   // ── RESTAURANTS / CAFÉS / DINING — activity pressure for eating out ──────
-  if (isEvening && financial >= 30) {
+  // A visit carries every benefit the experience provides, not only the one that prompted it:
+  // a coffee restores Energy and Hunger and is a social moment; dining out feeds and connects.
+  if (!atFoodVenue && isEvening && financial >= 30) {
     candidates.push({ weight: isSocialChar ? 38 : 22, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 25, social: 10 } });
   }
-  if (isMorning && financial >= 25) {
-    candidates.push({ weight: 28, label: 'getting coffee', type: 'hunger_activity', needsEffect: { hunger: 10 } });
+  if (!atFoodVenue && isMorning && financial >= 25) {
+    candidates.push({ weight: 28, label: 'getting coffee', type: 'hunger_activity', needsEffect: { energy: 8, hunger: 10, social: 5 } });
   }
-  if (isAfternoon && financial >= 30 && Math.random() < 0.4) {
+  if (!atFoodVenue && isAfternoon && financial >= 30 && Math.random() < 0.4) {
     candidates.push({ weight: 25, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 20, social: 8 } });
   }
 
   // Weekend brunch / social meals
-  if (isWeekend && isMorning && financial >= 30) {
+  if (!atFoodVenue && isWeekend && isMorning && financial >= 30) {
     candidates.push({ weight: 40, label: 'dining out', type: 'hunger_activity', needsEffect: { hunger: 20, social: 15 } });
   }
 
@@ -816,7 +827,8 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   // applyNeedsEffect path every other activity already uses — no second mechanism.
   const homeActivities = [];
   if (isMorning) homeActivities.push(
-    { label: 'at home — making breakfast', needsEffect: { hunger: 25 } },
+    { label: 'at home — making breakfast', needsEffect: { mental: 5, comfort: 4 } },
+    { label: 'at home — having breakfast', needsEffect: { hunger: 25 } },
     { label: 'at home — getting ready', needsEffect: { comfort: 5, mental: 4 } },
     { label: 'at home — morning routine', needsEffect: { comfort: 5, mental: 5 } },
     { label: 'at home — slow morning', needsEffect: { comfort: 4, mental: 6 } },
@@ -825,11 +837,13 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
     { label: 'at home — taking care of things', needsEffect: { comfort: 5 } },
     { label: 'at home — relaxing', needsEffect: { mental: 10, comfort: 8 } },
     { label: 'at home — doing chores', needsEffect: { comfort: 8, mental: 5 } },
-    { label: 'at home — cooking', needsEffect: { hunger: 28, comfort: 4 } },
+    { label: 'at home — cooking', needsEffect: { mental: 8, comfort: 6 } },
+    { label: 'at home — having lunch', needsEffect: { hunger: 26 } },
     { label: 'at home — free time', needsEffect: { mental: 6 } },
   );
   if (isEvening) homeActivities.push(
-    { label: 'at home — cooking dinner', needsEffect: { hunger: 30, comfort: 5 } },
+    { label: 'at home — cooking dinner', needsEffect: { mental: 8, comfort: 6 } },
+    { label: 'at home — having dinner', needsEffect: { hunger: 30, social: 5 } },
     { label: 'at home — winding down', needsEffect: { mental: 10, comfort: 8 } },
     { label: 'at home — watching something', needsEffect: { mental: 8, comfort: 5 } },
     { label: 'at home — low-key evening', needsEffect: { mental: 8, comfort: 6 } },
@@ -837,7 +851,7 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
   );
   if (energy < 40) homeActivities.push(
     { label: 'at home — resting', needsEffect: { energy: 12, comfort: 8 } },
-    { label: 'at home — low energy', needsEffect: { energy: 10, comfort: 6 } },
+    { label: 'at home — lying down for a while', needsEffect: { energy: 10, comfort: 6 } },
     { label: 'at home — recovering', needsEffect: { energy: 14, comfort: 8 } },
   );
   if (mental < 40) homeActivities.push(
@@ -1096,11 +1110,18 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const characters = await base44.asServiceRole.entities.Character.filter(
+    let characters = await base44.asServiceRole.entities.Character.filter(
       { created_by: user.email, status: 'active' },
       '-updated_date',
       60
     );
+
+    // A verification call may name specific designated test characters. Absent that, the
+    // pass covers the account exactly as it always has — the scheduled cycle is unchanged.
+    const requestedIds = await req.clone().json().then(b => b?.character_ids).catch(() => null);
+    if (Array.isArray(requestedIds) && requestedIds.length > 0) {
+      characters = characters.filter(c => requestedIds.includes(c.id));
+    }
 
     const now = new Date();
     const windowStart = new Date(now.getTime() - 4 * 3600000).toISOString();

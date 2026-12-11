@@ -533,15 +533,31 @@ function applyElapsedTime(needs, elapsedHours, context) {
   // based on their current_activity. Stabilization is a one-time admission event
   // committed by enforceCharacterLocationPresence — never a recurring rate here.
   const rates = RATES[context] || RATES.default;
-  return {
-    hunger:  clamp((needs.hunger  ?? 70) + rates.hunger  * elapsedHours),
-    energy:  clamp((needs.energy  ?? 75) + rates.energy  * elapsedHours),
-    social:  clamp((needs.social  ?? 65) + rates.social  * elapsedHours),
-    health:  clamp((needs.health  ?? 80) + rates.health  * elapsedHours),
-    mental:  clamp((needs.mental  ?? 70) + rates.mental  * elapsedHours),
-    hygiene: clamp((needs.hygiene ?? 75) + rates.hygiene * elapsedHours),
-    comfort: clamp((needs.comfort ?? 70) + rates.comfort * elapsedHours),
-  };
+
+  // ── RESOURCE-EFFICIENT HOME MAINTENANCE ────────────────────────────────────
+  // A person at their own residence eats, washes and is comfortable without a generated
+  // cooking, showering or narration sequence. Hunger, Hygiene and Comfort therefore never
+  // decay at home, and a need that arrives low is met through the established benefit of
+  // the ordinary activity — the existing eating rate for a meal, the established full
+  // shower result for hygiene. Energy is deliberately untouched: sleep, naps, coffee and
+  // the whole waking cycle continue exactly as they always have. Social, Mental, Health
+  // and Financial keep their existing rules.
+  const atOwnHome = context === 'home_resting' || context === 'home_active';
+
+  let hunger  = clamp((needs.hunger  ?? 70) + (atOwnHome ? Math.max(0, rates.hunger)  : rates.hunger)  * elapsedHours);
+  let energy  = clamp((needs.energy  ?? 75) + rates.energy  * elapsedHours);
+  const social  = clamp((needs.social  ?? 65) + rates.social  * elapsedHours);
+  const health  = clamp((needs.health  ?? 80) + rates.health  * elapsedHours);
+  const mental  = clamp((needs.mental  ?? 70) + rates.mental  * elapsedHours);
+  let hygiene = clamp((needs.hygiene ?? 75) + (atOwnHome ? Math.max(0, rates.hygiene) : rates.hygiene) * elapsedHours);
+  const comfort = clamp((needs.comfort ?? 70) + (atOwnHome ? Math.max(0, rates.comfort) : rates.comfort) * elapsedHours);
+
+  // Arrives home hungry → eats at home, at the established eating rate. One meal, never 100%.
+  if (atOwnHome && hunger < 50) hunger = clamp(hunger + RATES.eating.hunger);
+  // Arrives home unwashed → showers, at the established full-shower benefit.
+  if (atOwnHome && hygiene < 50) hygiene = 100;
+
+  return { hunger, energy, social, health, mental, hygiene, comfort };
 }
 
 function applyStatInfection(needs, elapsedHours) {
