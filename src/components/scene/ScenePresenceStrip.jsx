@@ -41,8 +41,8 @@ export default function ScenePresenceStrip({
       {!observeMode && (
         <div className="flex flex-col items-center gap-1">
           <div className="w-8 h-8 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center overflow-hidden">
-            {currentUser?.generated_avatar_urls?.[0]
-              ? <img src={currentUser.generated_avatar_urls[0]} alt={displayName} className="w-full h-full object-cover" />
+            {currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url
+              ? <img src={currentUser.generated_avatar_urls?.[0] || currentUser.avatar_url} alt={displayName} className="w-full h-full object-cover" />
               : <span className="text-xs font-bold text-primary">{displayName?.[0]}</span>}
           </div>
           <span className="text-[9px] text-primary font-medium">{displayName}</span>

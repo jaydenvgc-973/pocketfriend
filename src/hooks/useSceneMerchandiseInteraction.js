@@ -109,12 +109,16 @@ export function useSceneMerchandiseInteraction({
 
   const begin = (msg, itemImageUrl, kind) => {
     if (!msg || !itemImageUrl) return;
-    const cast = observeMode ? observeCast : selectedPeopleHere;
+    // The account holder is a person here too, so they are offered alongside everyone else.
+    const cast = observeMode
+      ? observeCast
+      : (userParticipant && !selectedPeopleHere.some((p) => p.id === userParticipant.id)
+        ? [...selectedPeopleHere, userParticipant]
+        : selectedPeopleHere);
     if (cast.length > 0) {
       setRequest({ msg, itemImageUrl, kind, cast });
       return;
     }
-    // Nobody else is in the scene: the account holder does it themselves.
     if (userParticipant && !observeMode) {
       run({ msg, itemImageUrl, kind }, { id: userParticipant.id, name: displayName });
     }

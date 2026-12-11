@@ -80,6 +80,7 @@ import { isAdultCharacter } from "@/lib/characterAgeSystem";
 import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
 import { userPregnancyParent } from "@/lib/userPregnancyParent";
 import { sceneDirectedPartners } from "@/lib/sceneDirectedPartners";
+import { useSceneActorPools } from "@/hooks/useSceneActorPools";
 import PregnancyNotificationModal from "@/components/scene/PregnancyNotificationModal";
 import RecordPregnancyModal from "@/components/scene/RecordPregnancyModal";
 import { activityBehaviorFor, activityFeedLine } from "@/lib/sceneActivityBehavior";
@@ -911,33 +912,9 @@ export default function Scene() {
     [observeCast.map((c) => c.id).join(',')]
   );
 
-  // The people who can perform an activity while the user is present: the selected scene
-  // cast only. A coworker on shift, a resident or a background person of the venue is here
-  // but not part of the scene, so they are never offered as the one doing it.
-  const userPresentActors = useMemo(
-    () => selectedPeopleHere.filter((c) => c?.id
-      && !c.isUser
-      && c.id !== currentUser?.id
-      && c.isNpc !== true
-      && !String(c.id).startsWith("npc_")
-      && !isInfantCharacter(c)),
-    [selectedPeopleHere.map((c) => c.id).join(','), currentUser?.id]
-  );
-
-  // The user is a person in this scene whenever they are physically here. An activity that
-  // someone performs must be able to be performed by them — watching is not presence, so
-  // the observer is never added. This only feeds the activity selector.
-  const activityActors = useMemo(() => {
-    if (observeMode || !currentUser?.id) return userPresentActors;
-    const alreadyListed = userPresentActors.some((c) => c.id === currentUser.id);
-    if (alreadyListed) return userPresentActors;
-    return [...userPresentActors, {
-      id: currentUser.id,
-      name: displayName,
-      avatar_url: currentUser.avatar_url || null,
-      isUser: true,
-    }];
-  }, [observeMode, currentUser?.id, currentUser?.avatar_url, displayName, userPresentActors.map((c) => c.id).join(',')]);
+  // The people who can be chosen here: the selected scene cast, with the account holder
+  // among them whenever they are present.
+  const { userScenePerson, activityActors } = useSceneActorPools({ observeMode, currentUser, displayName, selectedPeopleHere });
   // A selected character's own avatar opens a LIVE read-only view of their Life Needs, and
   // every completed activity or narrative moves the bars it describes at once.
   const { needsCharacter, openCharacterNeeds, closeCharacterNeeds, applyActionNeeds, applyPurchasedMeal } = useSceneNeeds({
@@ -987,14 +964,13 @@ export default function Scene() {
   }, [observeMode, observeCast.map((c) => c.id).join(','), venueAmbientPopulation, selectedNpcs.map((n) => n.id).join(',')]);
 
   // ── DIRECTED CHARACTER INTERACTIONS ──
-  // Kiss / Flirt With / Argue With need a target the user chooses from the people who
-  // are actually present. The list comes from the authoritative scene participants:
-  // NPC placeholders, the user, deceased characters and infants are never offered.
+  // A directed moment needs a target chosen from the people actually present: NPC
+  // placeholders, deceased characters and infants are never offered.
   const directedTargets = useMemo(() => {
     const seen = new Set();
     // In a watched scene the moment belongs to the chosen cast — target one of them.
     const castSet = observeMode ? new Set(observeCastIdList) : null;
-    return sceneParticipants
+    const list = sceneParticipants
       .filter((p) => {
         if (!p || !p.id || p.isNpc || p.isUser) return false;
         if (p.id === currentUser?.id) return false;
@@ -1007,7 +983,11 @@ export default function Scene() {
         return true;
       })
       .map((p) => ({ id: p.id, name: p.name || p.display_name, avatar_url: p.avatar_url, is_adult: isAdultForActivity(p) }));
-  }, [sceneParticipants.map((p) => p.id).join(","), currentUser?.id, observeMode, observeCastIdList.join(",")]);
+    // The user is here as themselves and is offered too, with their own avatar. Never
+    // offered alone: someone else must be here for a moment to be aimed at them.
+    if (userScenePerson && list.length > 0 && !list.some((t) => t.id === userScenePerson.id)) list.push(userScenePerson);
+    return list;
+  }, [sceneParticipants.map((p) => p.id).join(","), currentUser?.id, observeMode, observeCastIdList.join(","), userScenePerson]);
 
   // WHO THE SELECTOR MAY OFFER — exactly the people already taking part in this scene,
   // the same pool Kiss, Flirt With and Argue With use. The Who's Here directory is a
@@ -1110,11 +1090,17 @@ export default function Scene() {
     // The top scene image must show the interaction itself — the person acting and the
     // person it is aimed at. In a watched scene the actor is the character the observer
     // picked (or the only one here); when the user is present, the user is the one acting.
+    // Aimed at the user: the character here does it, never the user toward themselves.
+    const targetIsUser = target.isUser === true || target.id === currentUser?.id;
+    const userTargetActor = !targetIsUser ? null : (action.actorId
+      ? (sceneParticipants.find((p) => p.id === action.actorId) || characters.find((c) => c.id === action.actorId) || null)
+      : (sceneParticipants.find((p) => p?.id && !p.isUser && p.id !== currentUser?.id && p.isNpc !== true && !String(p.id).startsWith("npc_") && !isInfantCharacter(p)) || null));
+    if (targetIsUser && !userTargetActor) return;
     const actor = observeMode
       ? (action.actorName
         ? { id: action.actorId, name: action.actorName }
         : (observeCast.find((c) => c.id !== target.id && sceneParticipants.some((p) => p.id === c.id)) || null))
-      : userParticipant;
+      : (targetIsUser ? userTargetActor : userParticipant);
     const actorName = actor?.name || actor?.display_name || null;
     // The direction names the person taking the action, so the moment belongs to them
     // and never to the absent observer.
@@ -1194,10 +1180,13 @@ export default function Scene() {
       else runObserveBeat({ direction: label, actorName, initiatorName: actorName, activity });
       return;
     }
+    // Aimed at the user, the character who did it is the one who answers — the user is
+    // never asked to speak as themselves in the third person.
+    const responder = targetIsUser ? userTargetActor : target;
     sendMessage(label, true, null, null, null, null, null, false, {
-      id: target.id,
-      name: target.name,
-      instruction: `${displayName} ${behavior === "immediate" ? (action.past_verb || action.verb) : action.verb} ${target.name}.`,
+      id: responder.id,
+      name: responder.name,
+      instruction: `${targetIsUser ? responder.name : (actorName || displayName)} ${behavior === "immediate" ? (action.past_verb || action.verb) : action.verb} ${target.name}.`,
       behavior,
     }, activity);
   };
