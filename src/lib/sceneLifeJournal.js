@@ -22,6 +22,37 @@
 
 import { base44 } from "@/api/base44Client";
 import { queryClientInstance } from "@/lib/query-client";
+import { resolveOrCreateConversation } from "@/lib/conversationResolver";
+
+/**
+ * The same entry is carried into the character's Chat as a narrative message, so the moment
+ * the user reads their conversation it is already part of what that character remembers.
+ * It is written once per occurrence: a retried scene completion finds it already there.
+ */
+async function writeChatNarrative({ char, narrative, occurredAt, ownerEmail }) {
+  const conversationId = await resolveOrCreateConversation({
+    characterId: char.id,
+    characterName: char.name,
+    chatType: "direct",
+    ownerEmail,
+  });
+  if (!conversationId) return null;
+  const existing = await base44.entities.Message
+    .filter({ conversation_id: conversationId, character_id: char.id, content: narrative }, "-created_date", 1)
+    .catch(() => []);
+  if ((existing || []).length > 0) return null;
+  return base44.entities.Message.create({
+    conversation_id: conversationId,
+    sender_type: "character",
+    character_id: char.id,
+    character_name: char.name,
+    content: narrative,
+    is_narrative: true,
+    is_read: false,
+    channel: "direct",
+    timestamp: occurredAt || new Date().toISOString(),
+  }).catch(() => null);
+}
 
 function realParticipants(participants = []) {
   const seen = new Set();
@@ -227,8 +258,16 @@ Return JSON only, nothing before or after it, exactly this shape:
       systems_updated: ["memory"],
       // The experience's own occurrence time, never the scene-exit time.
       timestamp: momentEvent?.ts || occurredAt || now,
-    }).then((created) => {
+    }).then(async (created) => {
       queryClientInstance.invalidateQueries({ queryKey: ["lifeEvents", char.id] });
+      // The journal entry is also what the character brings into Chat — the same words, once.
+      await writeChatNarrative({
+        char,
+        narrative,
+        occurredAt: momentEvent?.ts || occurredAt || now,
+        ownerEmail,
+      });
+      queryClientInstance.invalidateQueries({ queryKey: ["conversations"] });
       return created;
     }).catch((err) => {
       console.error(`[sceneLifeJournal] ✗ LifeEvent FAILED for ${char.name} (${char.id}):`, err?.message || err);

@@ -8,7 +8,11 @@ import { hotelRoomsWithAvailability, MAX_HOTEL_OCCUPANTS } from "@/lib/hotelStay
  *
  * It lists only the accommodations that actually exist inside this hotel and are actually
  * assignable right now. Nothing is invented: a room that does not exist is never offered, a
- * locked room is never assignable, and a room already holding three guests has no space.
+ * locked room is never assignable, and a room already holding three guests shows Occupied.
+ *
+ * A guest who already holds a stay in this hotel is shown as ALREADY CHECKED IN with their
+ * room and cannot be checked in a second time — so a conflicting check-in is impossible from
+ * this screen, not merely rejected afterwards.
  *
  * The user is a guest like anyone else — they are selectable without needing Life Needs or
  * a character profile, and they count toward the same three-occupant limit.
@@ -24,6 +28,14 @@ export default function HotelCheckInModal({
 }) {
   const rooms = useMemo(() => hotelRoomsWithAvailability(location, workplace), [location, workplace]);
   const available = rooms.filter((r) => r.available);
+
+  // Who is already staying in this hotel, and in which room.
+  const staysByPerson = useMemo(() => {
+    const map = new Map();
+    rooms.forEach(({ unit, guests }) => guests.forEach((g) => map.set(g.id, unit)));
+    return map;
+  }, [rooms]);
+
   const [unitId, setUnitId] = useState(() => available[0]?.unit?.unit_id || "");
   const [nights, setNights] = useState(2);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -31,8 +43,10 @@ export default function HotelCheckInModal({
   const room = rooms.find((r) => r.unit.unit_id === unitId) || null;
   const capacity = room ? room.free : 0;
   const selectedPeople = candidates.filter((p) => selectedIds.has(p.id));
+  const checkableCandidates = candidates.filter((p) => !staysByPerson.has(p.id));
 
   const togglePerson = (id) => {
+    if (staysByPerson.has(id)) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -44,10 +58,7 @@ export default function HotelCheckInModal({
   const selectRoom = (nextUnitId) => {
     setUnitId(nextUnitId);
     const nextRoom = rooms.find((r) => r.unit.unit_id === nextUnitId);
-    setSelectedIds((prev) => {
-      const kept = [...prev].slice(0, nextRoom ? nextRoom.free : 0);
-      return new Set(kept);
-    });
+    setSelectedIds((prev) => new Set([...prev].slice(0, nextRoom ? nextRoom.free : 0)));
   };
 
   const canConfirm = !!room && room.available && selectedPeople.length > 0 && !saving;
@@ -73,24 +84,36 @@ export default function HotelCheckInModal({
               <p className="text-xs text-muted-foreground py-2">No one is here to check in.</p>
             )}
             {candidates.map((person) => {
+              const stayUnit = staysByPerson.get(person.id) || null;
               const checked = selectedIds.has(person.id);
-              const atLimit = !checked && selectedIds.size >= capacity;
+              const atLimit = !checked && !stayUnit && selectedIds.size >= capacity;
               return (
                 <button
                   key={person.id}
                   onClick={() => togglePerson(person.id)}
-                  disabled={atLimit}
-                  className={`w-full flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${checked ? "border-primary bg-primary/10" : "border-border bg-secondary/50"} ${atLimit ? "opacity-40" : ""}`}
+                  disabled={!!stayUnit || atLimit}
+                  className={`w-full flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${checked ? "border-primary bg-primary/10" : "border-border bg-secondary/50"} ${(atLimit || stayUnit) ? "opacity-60" : ""}`}
                 >
                   <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] flex-shrink-0 ${checked ? "bg-primary border-primary text-primary-foreground" : "border-border"}`}>
                     {checked ? "✓" : ""}
                   </span>
-                  <span className="text-sm text-foreground flex-1 truncate">{person.name}</span>
-                  {person.isUser && <span className="text-[10px] text-muted-foreground">you</span>}
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm text-foreground truncate">
+                      {person.name}{person.isUser ? " (you)" : ""}
+                    </span>
+                    {stayUnit && (
+                      <span className="block text-[10px] text-emerald-400 truncate">
+                        Already checked in · {stayUnit.unit_name}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
           </div>
+          {candidates.length > 0 && checkableCandidates.length === 0 && (
+            <p className="text-[11px] text-muted-foreground">Everyone here is already checked in.</p>
+          )}
         </div>
 
         {/* The hotel's real accommodations. */}
@@ -115,7 +138,7 @@ export default function HotelCheckInModal({
                   key={unit.unit_id}
                   onClick={() => !locked && free > 0 && selectRoom(unit.unit_id)}
                   disabled={locked || free === 0}
-                  className={`w-full flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${isSelected ? "border-primary bg-primary/10" : "border-border bg-secondary/50"} ${(locked || free === 0) ? "opacity-50" : ""}`}
+                  className={`w-full flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${isSelected ? "border-primary bg-primary/10" : "border-border bg-secondary/50"} ${(locked || free === 0) ? "opacity-60" : ""}`}
                 >
                   {image ? (
                     <img src={image} alt={unit.unit_name} className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
@@ -130,6 +153,8 @@ export default function HotelCheckInModal({
                       {unit.residence_type || "Room"} ·{" "}
                       {locked ? (
                         <span className="inline-flex items-center gap-0.5"><Lock className="w-2.5 h-2.5" /> locked</span>
+                      ) : free === 0 ? (
+                        <span className="text-rose-400">Occupied</span>
                       ) : guests.length === 0 ? (
                         "available"
                       ) : (
@@ -159,11 +184,6 @@ export default function HotelCheckInModal({
           </select>
         </div>
 
-        {room && selectedPeople.length > capacity && (
-          <p className="text-[11px] text-amber-400">
-            {room.unit.unit_name} holds up to {MAX_HOTEL_OCCUPANTS} guests including you.
-          </p>
-        )}
         {error && <p className="text-[11px] text-destructive">{error}</p>}
 
         <div className="flex gap-2">

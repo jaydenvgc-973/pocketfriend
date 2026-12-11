@@ -71,7 +71,6 @@ import SceneProductCard from "@/components/scene/SceneProductCard";
 import { handleCharacterWorldPhoneAction } from "@/lib/worldPhoneActionHandler";
 import { detectWorldPhoneIntent } from "@/lib/worldPhoneIntentDetector";
 import { buildWatchContextLabel } from "@/lib/videoEmbedSanitizer";
-import { isVickServicioCharacter } from "@/lib/vickDiagnosticIntentCheck";
 import { resolveSceneRole } from "@/lib/sceneRoleResolver";
 import { isSelectableParticipantAtZone, isIncarceratedCharacter, isJailOrPrison } from "@/lib/jailSceneRules";
 import { buildSceneCircumstances, describeSceneEnvironmentLine } from "@/lib/sceneCircumstances";
@@ -104,7 +103,7 @@ import useGovernmentVenueScene from "@/hooks/useGovernmentVenueScene";
 import SceneChatFeed from "@/components/scene/SceneChatFeed";
 import SceneActionStrip from "@/components/scene/SceneActionStrip";
 import LifeNeedsPopover from "@/components/chat/LifeNeedsPopover";
-import { applySceneActionNeeds, applySceneNarrativeNeeds } from "@/lib/sceneNeedsEffects";
+import useSceneNeeds from "@/hooks/useSceneNeeds";
 
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import HotelCheckInModal from "@/components/scene/HotelCheckInModal";
@@ -829,19 +828,9 @@ export default function Scene() {
   const [observeCastIds, setObserveCastIds] = useState(null);
   const observeAutoStartedRef = useRef(false);
 
-  // A selected character's own avatar opens their Life Needs. Read-only: no selection,
-  // movement, activity, image or conversation change.
-  const [needsCharacter, setNeedsCharacter] = useState(null);
   // A sporting activity the property can host in more than one approved space: the user
   // chooses which one before anything is performed.
   const [sportSpacePicker, setSportSpacePicker] = useState(null);
-  const openCharacterNeeds = async (c) => {
-    if (!c?.id) return;
-    // The authoritative record only: the scene's own copy may predate recent changes, and
-    // outdated values are never presented as current.
-    const fresh = await base44.entities.Character.get(c.id).catch(() => null);
-    if (fresh) setNeedsCharacter(fresh);
-  };
 
   // Everybody who is here: those sent ahead, whoever was already here, and any
   // background person of the venue the observer picked from Who's Here. Background
@@ -949,6 +938,17 @@ export default function Scene() {
       isUser: true,
     }];
   }, [observeMode, currentUser?.id, currentUser?.avatar_url, displayName, userPresentActors.map((c) => c.id).join(',')]);
+  // A selected character's own avatar opens a LIVE read-only view of their Life Needs, and
+  // every completed activity or narrative moves the bars it describes at once.
+  const { needsCharacter, openCharacterNeeds, closeCharacterNeeds, applyActionNeeds } = useSceneNeeds({
+    queryClient,
+    currentUser,
+    characters,
+    messages,
+    locationName: location?.name,
+    people: observeMode ? observeCast : selectedPeopleHere,
+  });
+
   // The existing Check In / Check Out activities, connected to this hotel's real rooms.
   const hotelCheckIn = useSceneHotelCheckIn({ base44, queryClient, currentUser, location, locationsData, characters, activityActors, guests: sceneParticipants, traveledWithChars: broughtCharacters, presentHere: getPresenceAtLocation(location, unifiedPresenceEntities), selectedCast: observeMode ? observeCast : selectedPeopleHere, userPresentHere: !!currentUser?.id && getPresenceAtLocation(location, unifiedPresenceEntities).some((e) => isUserPresenceEntity(e, currentUser.id)), userPresenceLocationId: settings?.user_current_location_id || null, userDisplayName: displayName, activeZone, setMessages });
 
@@ -1778,11 +1778,9 @@ export default function Scene() {
         generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), showerState: SHOWER_ACTION_IDS.includes(action.id), actionOverridePrompt: actionImageFn(location?.name || location?.category, whoNames) });
       }
       if (observedPet?.pet) await drawPetMoment({ action, pet: observedPet.pet, ownerName: observedPet.ownerName, actors, draw: (extra) => generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), ...extra }) });
-      if (EATING_ACTION_IDS.includes(action.id)) {
-        const mealSize = ['buy_round', 'char_buy_round', 'drinks', 'drink'].includes(action.id) ? 'snack' : 'meal';
-        actors.forEach((actor) => { base44.functions.invoke('recordEatingEvent', { characterId: actor.id, mealSize, foodDescription: action.label, locationName: location?.name }).catch(() => {}); });
-        queryClient.invalidateQueries({ queryKey: ['characters', currentUser?.email] });
-      }
+      // A meal eaten in a watched scene moves the same bars, immediately — and a shower or a
+      // nap taken in it moves theirs.
+      applyActionNeeds(action, actors);
       // Which mode this activity uses is decided in one place — a meal already on the
       // table is an established event, cooking is behavior carried out now.
       const behavior = activityBehaviorFor(action);
@@ -2155,7 +2153,8 @@ export default function Scene() {
       // Shopfeed card at no charge, never through the purchase path.
       const isFreeOfferingAction = !!action.free_offering && !!action.action_category;
       const eatingActionIds = EATING_ACTION_IDS;
-      if (eatingActionIds.includes(action.id) && broughtCharacters.length > 0) { const mealSize = ['buy_round', 'char_buy_round', 'drinks', 'drink'].includes(action.id) ? 'snack' : 'meal'; const eatingChars = broughtCharacters.filter((c) => !isVickServicioCharacter(c)); eatingChars.forEach((char) => { base44.functions.invoke('recordEatingEvent', { characterId: char.id, mealSize, foodDescription: action.label, locationName: location?.name }).catch(() => {}); }); queryClient.invalidateQueries({ queryKey: ['characters', currentUser?.email] }); }
+      // Every established effect applies now, to the people who performed or experienced it.
+      applyActionNeeds(action, eatingActionIds.includes(action.id) && broughtCharacters.length > 0 ? broughtCharacters : actingPeople);
       if (isPaidClass && cost > 0 && !isProductCardAction) { base44.functions.invoke('executeSceneTransaction', { action_class: actionClass, is_paid: true, cost, payer_type: payer, action_id: action.id, purchase_source: action.purchase_source || null, service_source: actionClass === 'service' ? location?.name : null, fee_source: actionClass === 'fee' ? location?.name : null, action_label: action.label, location_name: location?.name, character_id: payer === 'character' ? broughtCharacters[0]?.id : null }).then(() => { queryClient.invalidateQueries({ queryKey: ['userSettings'] }); }).catch(() => {}); }
       const actionImageFn = ACTION_IMAGE_PROMPTS[action.id];
       // The room the activity establishes is the room the scene is now in — set here without
@@ -2483,7 +2482,7 @@ export default function Scene() {
       <PregnancyNotificationModal open={!!pregnancyNotice} motherId={pregnancyNotice?.motherId} fatherId={pregnancyNotice?.fatherId} onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }} onLater={() => setPregnancyNotice(null)} />
       <RecordPregnancyModal open={!!recordPregnancyFor} characterId={recordPregnancyFor?.id} onClose={() => setRecordPregnancyFor(null)} onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })} />
       {pendingInvitations && <InviteOutModal invitations={pendingInvitations} onAccept={handleAcceptInvite} onDecline={(selectedInv) => { base44.functions.invoke('recordCharacterInviteDeclined', { characterId: selectedInv.characterId, locationId: selectedInv.locationId }).catch(() => {}); const remaining = pendingInvitations.filter((i) => i.characterId !== selectedInv.characterId); setPendingInvitations(remaining.length > 0 ? remaining : null); }} onClose={() => { if (settings.id) base44.entities.UserSettings.update(settings.id, { pending_character_invites: [] }).catch(() => {}); setPendingInvitations(null); }} />}
-      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={() => setNeedsCharacter(null)} showAvatar vacationLocation={locationsData.find((l) => l.id === needsCharacter?.vacation_home_location_id) || null} />
+      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={closeCharacterNeeds} showAvatar vacationLocation={locationsData.find((l) => l.id === needsCharacter?.vacation_home_location_id) || null} />
       <SportSpacePickerModal open={!!sportSpacePicker} action={sportSpacePicker?.action} spaces={sportSpacePicker?.spaces || []} onClose={() => setSportSpacePicker(null)} onReady={(a) => { setSportSpacePicker(null); handleAction(a); }} base44={base44} location={location} participants={selectedPeopleHere} setActiveZone={setActiveZone} changeSpace={handleUnitChange} />
     </div>
   );

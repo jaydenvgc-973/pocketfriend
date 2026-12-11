@@ -26,7 +26,7 @@ const alreadyApplied = (key, now) => {
   return Number.isFinite(at) && now - at < SAME_EVENT_WINDOW_MS;
 };
 
-/** The completed statement an activity id establishes, in the words the rules read. */
+/** The completed statement a strip activity establishes, in the words the rules read. */
 const ACTION_STATEMENTS = {
   home_shower: "took a shower",
   jail_shower: "took a shower",
@@ -59,6 +59,25 @@ export function mealSizeForAction(action) {
   return DRINK_ACTION_IDS.includes(action.id) ? "snack" : "meal";
 }
 
+/**
+ * What a narrative sentence establishes, expressed as the completed statement the rules
+ * understand. Only an explicit finished act matches — a plan, an offer or a description of
+ * the room matches nothing.
+ */
+const NARRATIVE_STATEMENTS = [
+  [/\b(showered|showering|took a shower|takes a shower|in the shower)\b/i, "took a shower"],
+  [/\b(bathed|bathing|took a bath|takes a bath)\b/i, "took a bath"],
+  [/\b(brushed|brushes|brushing)\b[^.!?\n]{0,20}\bteeth\b/i, "brushed their teeth"],
+  [/\b(wash|washed|washing)\b[^.!?\n]{0,20}\bface\b/i, "washed their face"],
+  [/\b(groomed|grooming|haircut|got their hair done)\b/i, "groomed their hair"],
+  [/\b(napped|napping|took a nap|dozed off)\b/i, "took a nap"],
+  [/\b(slept|fell asleep|went to bed|is sleeping)\b/i, "slept"],
+  [/\b(worked out|workout|exercised|exercising|lifted weights|went for a run|did yoga)\b/i, "worked out"],
+];
+
+/** Eating as a narrative records it: only a finished act, never a plan or an intention. */
+const EATEN_SENTENCE = /\b(ate|eats|eating|finished|had)\b[^.!?\n]{0,40}\b(meal|breakfast|lunch|dinner|snack|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|coffee|drink|water|taco|sushi|bread|fruit|bite|sip)\b|\b(took|takes) a (bite|sip)\b|\b(bit|bites) into\b|\b(drank|drinks|sipping|sipped)\b/i;
+
 const isWorldService = (character) =>
   character?.character_type === "npc_world_service" ||
   character?.is_world_service === true ||
@@ -79,7 +98,8 @@ async function refresh(queryClient, characterId, ownerEmail) {
 
 /**
  * Apply one completed activity, or one completed narrative statement, to one person.
- * `statement` is either a strip activity or the sentence that recorded what happened.
+ * `statement` is either a strip activity's completed statement or a canonical one derived
+ * from the sentence that recorded what happened.
  */
 export async function applySceneNeedEvent({
   person,
@@ -144,16 +164,13 @@ export async function applySceneNeedEvent({
 /** A completed strip activity, applied to everyone who actually performed or experienced it. */
 export function applySceneActionNeeds({ action, people = [], locationName, queryClient, ownerEmail }) {
   if (!action?.id) return Promise.resolve([]);
-  const statement = ACTION_STATEMENTS[action.id] || action.completed_statement || null;
+  const statement = ACTION_STATEMENTS[action.id] || null;
   const mealSize = mealSizeForAction(action);
   if (!statement && !mealSize) return Promise.resolve([]);
   return Promise.all((people || [])
     .filter((p, i, arr) => p?.id && arr.findIndex((x) => x.id === p.id) === i)
     .map((person) => applySceneNeedEvent({ person, statement, action, mealSize, locationName, queryClient, ownerEmail })));
 }
-
-// Eating, as a narrative records it: only a finished act, never a plan or an intention.
-const EATEN_SENTENCE = /\b(ate|eats|eating|finished|had)\b[^.!?\n]{0,40}\b(meal|breakfast|lunch|dinner|snack|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|coffee|drink|water|sandwich|taco|sushi|bread|fruit|bite|sip|drink)\b|\b(took|takes) a (bite|sip)\b|\b(bit|bites) into\b|\b(drank|drinks|sipping|sipped)\b/i;
 
 /**
  * A scene narrative that records a completed event. Each sentence is read on its own, so
@@ -175,8 +192,10 @@ export function applySceneNarrativeNeeds({ text, people = [], locationName, quer
         tasks.push(applySceneNeedEvent({ person, mealSize: "meal", statement: sentence, locationName, queryClient, ownerEmail }));
         continue;
       }
-      // Bathing, washing, grooming, resting, a workout — whatever this sentence establishes.
-      tasks.push(applySceneNeedEvent({ person, statement: sentence, locationName, queryClient, ownerEmail }));
+      const matched = NARRATIVE_STATEMENTS.find(([pattern]) => pattern.test(sentence));
+      if (matched) {
+        tasks.push(applySceneNeedEvent({ person, statement: matched[1], locationName, queryClient, ownerEmail }));
+      }
     }
   }
   return Promise.all(tasks);
