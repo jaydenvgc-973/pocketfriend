@@ -14,26 +14,34 @@ function getAttractionMultiplier(characterOrientation, characterGender, targetGe
     tgtGender === 'non-binary' || tgtGender === 'other' || tgtGender === 'non_binary';
 
   if (orientation === 'straight') {
-    if (isNonBinary) return 0.15;
-    if (isSameGender) return 0.1; // 90% slower
+    if (isNonBinary) return 0.95; // small influence only
+    if (isSameGender) return 0.95; // small influence only
     return 1.0;
   }
   if (orientation === 'gay' || orientation === 'lesbian') {
-    if (isOppositeGender) return 0.1; // 90% slower
-    if (isNonBinary) return 0.5;
+    if (isOppositeGender) return 0.95; // small influence only
+    if (isNonBinary) return 0.95;
     return 1.0;
   }
   // bisexual, pansexual, queer, prefer not to say — full speed
   return 1.0;
 }
 
-// Returns a new orientation if the 30% attraction threshold triggers a shift
-function checkOrientationShift(currentOrientation, attractionLevel, characterGender, targetGender) {
+// Eligibility, never an outcome. A consideration requires ALL of: Social Pull at or
+// above 85, the relationship's own recorded romantic development (romantic_level above
+// 0 — it exists only because the actual interaction produced it), and a genuinely
+// significant interaction (the scene produced an emotional milestone). Exceptionally
+// high Social Pull on its own establishes nothing about attraction. Every branch can
+// return null, which means the character keeps their established orientation.
+const ORIENTATION_SHIFT_MIN_PULL = 85;
+function checkOrientationShift(currentOrientation, attractionLevel, characterGender, targetGender, romanticLevel, emotionalMilestone) {
   const orientation = (currentOrientation || '').toLowerCase();
   const charGender = (characterGender || '').toLowerCase();
   const tgtGender = (targetGender || '').toLowerCase();
 
-  if (attractionLevel < 30) return null;
+  if (attractionLevel < ORIENTATION_SHIFT_MIN_PULL) return null;
+  if (!(typeof romanticLevel === 'number' && romanticLevel > 0)) return null;
+  if (!emotionalMilestone) return null;
 
   const isSameGender = charGender && tgtGender && charGender === tgtGender;
   const isNonBinary = tgtGender === 'non-binary' || tgtGender === 'other' || tgtGender === 'non_binary';
@@ -42,11 +50,11 @@ function checkOrientationShift(currentOrientation, attractionLevel, characterGen
     (charGender === 'female' && tgtGender === 'male');
 
   if (orientation === 'straight') {
-    if (isNonBinary) return 'pansexual';
-    if (isSameGender) return Math.random() > 0.5 ? 'bisexual' : 'prefer not to say';
+    if (isNonBinary) return Math.random() > 0.6 ? 'pansexual' : null;
+    if (isSameGender) return Math.random() > 0.5 ? 'bisexual' : null;
   }
   if (orientation === 'gay' || orientation === 'lesbian') {
-    if (isOppositeGender) return 'bisexual';
+    if (isOppositeGender) return Math.random() > 0.6 ? 'bisexual' : null;
   }
   return null;
 }
@@ -354,10 +362,12 @@ NON-PHYSICAL ATTRACTION TRAIT DETECTION — for each character, detect if the OT
 Use detected traits to update attraction_level_change for each character. Apply more weight to traits that align with that character's specific archetype and personality. Apply ZERO or minimal weight to traits that don't match the character's attraction profile.
 
 SEXUAL ORIENTATION ATTRACTION RULES — CRITICAL:
-- "straight" characters attract at 90% SLOWER rate to same-gender characters (multiply positive attraction delta by 0.1). For non-binary targets: multiply by 0.15.
-- "gay" or "lesbian" characters attract at 90% SLOWER rate to opposite-gender characters (multiply by 0.1). For non-binary: multiply by 0.5.
-- "bisexual", "pansexual", "queer", "prefer not to say" — full normal attraction speed for all genders.
+- Sexual orientation has only a SMALL influence on how drawn a character becomes to another person. It is not a barrier to connection. The system applies this, not you.
+- "straight" character toward a same-gender or non-binary person: the system multiplies a positive attraction delta by 0.95 — a 5% reduction.
+- "gay" or "lesbian" character toward an opposite-gender or non-binary person: the system multiplies a positive attraction delta by 0.95 — a 5% reduction.
+- "bisexual", "pansexual", "queer", "prefer not to say" — no reduction for any gender.
 - These multipliers apply to positive attraction changes only. Negative changes are unaffected.
+- Report attraction_level_change BEFORE the multiplier is applied.
 
 For each character, provide their updated relationship levels toward EACH other character (the changes should reflect the above rules).
 
@@ -502,7 +512,9 @@ Return a JSON object with:
         character.sexual_orientation,
         thisRel?.attraction_level ?? 0,
         character.gender,
-        otherChar.gender
+        otherChar.gender,
+        thisRel?.romantic_level ?? 0,
+        response.emotional_milestone,
       );
 
       const characterUpdatePayload = {

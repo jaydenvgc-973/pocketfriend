@@ -243,27 +243,45 @@ function getAttractionMultiplier(orientation, charGender, targetGender) {
   const opposite = (cg === 'male' && tg === 'female') || (cg === 'female' && tg === 'male');
   const nb = tg === 'non-binary' || tg === 'other';
   if (o === 'straight') { if (nb) return 0.95; if (same) return 0.95; return 1.0; }
-  if (o === 'gay' || o === 'gay (dl)') { if (opposite) return 0.95; if (nb) return 0.5; return 1.0; }
+  if (o === 'gay' || o === 'gay (dl)') { if (opposite) return 0.95; if (nb) return 0.95; return 1.0; }
   if (o === 'lesbian') { if (opposite) return 0.95; return 1.0; }
   return 1.0;
 }
 
 // ── ORIENTATION SHIFT ─────────────────────────────────────────────────────────
-// Social Pull below 85 never initiates this evaluation. At 85 or above the character
-// becomes eligible for consideration — a person-specific possibility, never an outcome
-// the threshold decides on its own.
+// Eligibility, never an outcome. A consideration requires ALL of:
+//   • Social Pull at or above 85 — the intense-pull range. Below 85 the pathway
+//     cannot initiate anything.
+//   • The relationship's own recorded romantic development (romantic_level above 0),
+//     which exists only because the actual interactions produced it. Exceptionally
+//     high Social Pull on its own establishes nothing about attraction.
+//   • A genuinely significant interaction (a major or defining event). This is what
+//     keeps an unchanged 85+ Social Pull from being re-rolled on every relationship
+//     update until a change becomes inevitable — a new evaluation follows a real
+//     development, not the persistence of the same number.
+// Every branch can return null, which means the character keeps their established
+// orientation. A change is a possibility, never a requirement.
 const ORIENTATION_SHIFT_MIN_PULL = 85;
-function checkOrientationShift(orientation, attractionLevel, charGender, targetGender) {
+const ORIENTATION_SHIFT_EVENT_SIZES = new Set(['major', 'defining']);
+function checkOrientationShift(orientation, attractionLevel, charGender, targetGender, romanticLevel, eventSize) {
   const o = (orientation || '').toLowerCase();
   const cg = (charGender || '').toLowerCase();
   const tg = (targetGender || '').toLowerCase();
   if (attractionLevel < ORIENTATION_SHIFT_MIN_PULL) return null;
+  if (!(typeof romanticLevel === 'number' && romanticLevel > 0)) return null;
+  if (!ORIENTATION_SHIFT_EVENT_SIZES.has(String(eventSize || '').toLowerCase())) return null;
   const same = cg && tg && cg === tg;
   const nb = tg === 'non-binary' || tg === 'other';
   const opposite = (cg === 'male' && tg === 'female') || (cg === 'female' && tg === 'male');
   if (o === 'straight') {
     if (nb) return Math.random() > 0.6 ? 'pansexual' : null;
-    if (same) return Math.random() > 0.6 ? 'gay (dl)' : (Math.random() > 0.5 ? 'bisexual' : 'prefer not to say');
+    if (same) {
+      // Gay (DL) is an established male-specific classification — never assigned to
+      // a female character. Eligibility above still governs; the old 50 threshold
+      // is not restored.
+      if (cg === 'male' && Math.random() > 0.6) return 'gay (dl)';
+      return Math.random() > 0.5 ? 'bisexual' : null;
+    }
   }
   if (o === 'gay' || o === 'gay (dl)' || o === 'lesbian') {
     if (opposite) return Math.random() > 0.6 ? 'bisexual' : null;
@@ -682,7 +700,14 @@ Respond with ONLY valid JSON:
     // ── ORIENTATION SHIFT CHECK ───────────────────────────────────────────────
     let orientationShift = null;
     if (playingAsCharacter && updated.attraction_level >= ORIENTATION_SHIFT_MIN_PULL) {
-      const shift = checkOrientationShift(character.sexual_orientation, updated.attraction_level, character.gender, playingAsCharacter.gender);
+      const shift = checkOrientationShift(
+        character.sexual_orientation,
+        updated.attraction_level,
+        character.gender,
+        playingAsCharacter.gender,
+        updated.romantic_level,
+        eventSize,
+      );
       if (shift && shift !== (character.sexual_orientation || '').toLowerCase()) {
         orientationShift = shift;
       }
