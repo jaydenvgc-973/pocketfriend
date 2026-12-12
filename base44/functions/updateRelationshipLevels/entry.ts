@@ -233,6 +233,8 @@ const MILESTONES = [
 ];
 
 // ── ATTRACTION ORIENTATION MULTIPLIER ────────────────────────────────────────
+// Social Pull is how drawn the character is to this person as a person, not physical
+// attraction, so orientation may only have a minimal influence on its growth.
 function getAttractionMultiplier(orientation, charGender, targetGender) {
   const o = (orientation || '').toLowerCase();
   const cg = (charGender || '').toLowerCase();
@@ -240,27 +242,31 @@ function getAttractionMultiplier(orientation, charGender, targetGender) {
   const same = cg && tg && cg === tg;
   const opposite = (cg === 'male' && tg === 'female') || (cg === 'female' && tg === 'male');
   const nb = tg === 'non-binary' || tg === 'other';
-  if (o === 'straight') { if (nb) return 0.15; if (same) return 0.1; return 1.0; }
-  if (o === 'gay' || o === 'gay (dl)') { if (opposite) return 0.1; if (nb) return 0.5; return 1.0; }
-  if (o === 'lesbian') { if (opposite) return 0.1; return 1.0; }
+  if (o === 'straight') { if (nb) return 0.95; if (same) return 0.95; return 1.0; }
+  if (o === 'gay' || o === 'gay (dl)') { if (opposite) return 0.95; if (nb) return 0.5; return 1.0; }
+  if (o === 'lesbian') { if (opposite) return 0.95; return 1.0; }
   return 1.0;
 }
 
 // ── ORIENTATION SHIFT ─────────────────────────────────────────────────────────
+// Social Pull below 85 never initiates this evaluation. At 85 or above the character
+// becomes eligible for consideration — a person-specific possibility, never an outcome
+// the threshold decides on its own.
+const ORIENTATION_SHIFT_MIN_PULL = 85;
 function checkOrientationShift(orientation, attractionLevel, charGender, targetGender) {
   const o = (orientation || '').toLowerCase();
   const cg = (charGender || '').toLowerCase();
   const tg = (targetGender || '').toLowerCase();
-  if (attractionLevel < 30) return null;
+  if (attractionLevel < ORIENTATION_SHIFT_MIN_PULL) return null;
   const same = cg && tg && cg === tg;
   const nb = tg === 'non-binary' || tg === 'other';
   const opposite = (cg === 'male' && tg === 'female') || (cg === 'female' && tg === 'male');
   if (o === 'straight') {
-    if (nb) return 'pansexual';
-    if (same) return (cg === 'male' && attractionLevel >= 50 && Math.random() > 0.6) ? 'gay (dl)' : (Math.random() > 0.5 ? 'bisexual' : 'prefer not to say');
+    if (nb) return Math.random() > 0.6 ? 'pansexual' : null;
+    if (same) return Math.random() > 0.6 ? 'gay (dl)' : (Math.random() > 0.5 ? 'bisexual' : 'prefer not to say');
   }
   if (o === 'gay' || o === 'gay (dl)' || o === 'lesbian') {
-    if (opposite) return 'bisexual';
+    if (opposite) return Math.random() > 0.6 ? 'bisexual' : null;
   }
   return null;
 }
@@ -493,7 +499,7 @@ TRUST — "How SAFE and RELIABLE do you feel?"
 
 FRIENDSHIP — Positive: warm exchanges, remembers details, genuine support. Negative: betrayal, coldness.
 ROMANCE — Positive: tailored flirting, specific admiration, vulnerable moments. Negative: generic/pushy, clashes with values.
-SOCIAL PULL — Based on personality archetype fit (see trait detection above).
+SOCIAL PULL — How drawn the character is to this person as a person: platonic, emotional, intellectual, romantic, or any combination. More than friendship, and not exclusively romantic or sexual. Based on personality archetype fit (see trait detection above).
 CHOSEN FAMILY — Only increases if friendship_level >= 70.
 
 RELATIONAL JEALOUSY — "I fear losing your attention to someone else."
@@ -675,7 +681,7 @@ Respond with ONLY valid JSON:
 
     // ── ORIENTATION SHIFT CHECK ───────────────────────────────────────────────
     let orientationShift = null;
-    if (playingAsCharacter && updated.attraction_level >= 55) {
+    if (playingAsCharacter && updated.attraction_level >= ORIENTATION_SHIFT_MIN_PULL) {
       const shift = checkOrientationShift(character.sexual_orientation, updated.attraction_level, character.gender, playingAsCharacter.gender);
       if (shift && shift !== (character.sexual_orientation || '').toLowerCase()) {
         orientationShift = shift;
