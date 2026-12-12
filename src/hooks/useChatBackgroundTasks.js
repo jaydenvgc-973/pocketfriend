@@ -405,15 +405,31 @@ Return ONLY valid JSON, nothing else.`,
       if (isGloballyRateLimited()) return;
 
       if (!isOnCooldown(characterId, 'relationships', 120000)) {
-        safeInvoke('updateRelationshipLevels', {
-          characterId, conversationId: convoId,
-          recentMessages: (recentMsgs || []).slice(-10),
-        }, characterId, 'relationships').then(res => {
-          if (res?.data?.change_reason) {
-            setLastChangeReason(res.data.change_reason);
-            queryClient.invalidateQueries({ queryKey: ["character", characterId] });
-          }
-        });
+        // updateRelationshipLevels requires the actual interaction — the user's own
+        // message (or an emoji reaction) and the character's reply. It does not derive
+        // them from conversationId or recentMessages. Supply the real conversation
+        // information, and skip the call when there is none rather than sending an
+        // invocation that can only be rejected.
+        const relationshipRecent = recentMsgs || [];
+        const relationshipUserMessage = ((text || '').trim()
+          || ([...relationshipRecent].reverse().find(m => m.sender_type === 'user' && String(m.content || '').trim())?.content || '')).trim();
+        const relationshipCharacterReply = ([...relationshipRecent].reverse()
+          .find(m => m.sender_type === 'character' && String(m.content || '').trim())?.content || '').trim();
+
+        if (relationshipUserMessage) {
+          safeInvoke('updateRelationshipLevels', {
+            characterId,
+            conversationId: convoId,
+            userMessage: relationshipUserMessage,
+            characterReply: relationshipCharacterReply,
+            recentMessages: relationshipRecent.slice(-10),
+          }, characterId, 'relationships').then(res => {
+            if (res?.data?.change_reason) {
+              setLastChangeReason(res.data.change_reason);
+              queryClient.invalidateQueries({ queryKey: ["character", characterId] });
+            }
+          });
+        }
       }
 
       if (!isOnCooldown(characterId, 'achievements', 120000)) {

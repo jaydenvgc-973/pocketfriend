@@ -43,7 +43,7 @@
       "minimum": 0,
       "maximum": 100,
       "default": 0,
-      "description": "Physical/emotional attraction (0-100)"
+      "description": "Social Pull (0-100) \u2014 the character's interpersonal pull toward this person: how drawn they are to them as a person, socially and personally. Romantic interest is its own separate dimension."
     },
     "family_score": {
       "type": "number",

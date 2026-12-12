@@ -37,10 +37,27 @@ export type ViewerContext = {
     locationName?: string | null;
     unitName?: string | null;
     housemates?: string[];
-    /** true = this viewer is a recorded resident here; false = not; null = unknown. */
-    viewerLivesHere?: boolean | null;
+    /** The viewer's own recorded residence inside the same property, when they have one. */
+    viewerUnitName?: string | null;
+    /**
+     * How the viewer's established residency relates to the character's household:
+     * same_household = one shared home.
+     * same_property_different_household = both are residents of the property, but in
+     *   separate residences — neighbours under one roof, not housemates.
+     * property_resident_household_unknown = a recorded resident of the property with no
+     *   residence recorded beside the character's.
+     * not_a_resident = no recorded residency here.
+     * null = the viewer's identity or residency could not be resolved — nothing stated.
+     */
+    household?: HouseholdRelation | null;
   } | null;
 };
+
+export type HouseholdRelation =
+  | 'same_household'
+  | 'same_property_different_household'
+  | 'property_resident_household_unknown'
+  | 'not_a_resident';
 
 const PARTNER_WORDS = [
   'spouse', 'husband', 'wife', 'married', 'partner', 'fiancé', 'fiance', 'fiancée',
@@ -70,9 +87,6 @@ function collectValues(source: any): Array<[string, number]> {
     const v = source?.[field];
     if (typeof v === 'number' && !Number.isNaN(v)) out.push([label, Math.round(v)]);
   }
-  // Envy is a second recorded jealousy dimension on the same record.
-  const envy = source?.envy_jealousy;
-  if (typeof envy === 'number' && !Number.isNaN(envy)) out.push(['Envy', Math.round(envy)]);
   return out;
 }
 
@@ -116,8 +130,11 @@ export function relationshipAndResidencyBlock(character: any, viewer: ViewerCont
   }
 
   if (lines.length === 0) {
+    // Absence of a numerical standing is NOT absence of a relationship. What the
+    // character already remembers and has already lived with this person stays the
+    // authority — this module adds nothing in either direction.
     lines.push(
-      'No established relationship between you and this person is recorded. Nothing is assumed in either direction: let your own personality, this person as they actually are, and what passes between you decide how you meet them.',
+      'Nothing is recorded here as a numerical standing between you and this person. That does not mean you do not know them: your own memories of them and your own history of communicating with them are the authority on what exists between you. Let what you actually remember, your own personality, and what passes between you now decide how you meet them.',
     );
   }
 
@@ -132,11 +149,19 @@ export function relationshipAndResidencyBlock(character: any, viewer: ViewerCont
     if (residence.housemates && residence.housemates.length > 0) {
       residenceLines.push(`The people who share that home with you: ${residence.housemates.join(', ')}.`);
     }
-    if (residence.viewerLivesHere === true) {
+    if (residence.household === 'same_household') {
       residenceLines.push(
-        'This person is a recorded resident of that home — you share it with them. They are not a guest there: behave as someone sharing a household, never as though they are visiting.',
+        'This person shares that home with you — you live together. They are not a guest there: behave as someone sharing a household, never as though they are visiting.',
       );
-    } else if (residence.viewerLivesHere === false) {
+    } else if (residence.household === 'same_property_different_household') {
+      residenceLines.push(
+        `This person also lives in ${residence.locationName}${residence.viewerUnitName ? ` — in ${residence.viewerUnitName}, a separate residence from yours` : ', in a separate residence from yours'}. You are residents of the same property, not housemates: you do not share a home, and neither of you lives in the other's household. Whether they come into your home, and how, follows from what actually exists between you.`,
+      );
+    } else if (residence.household === 'property_resident_household_unknown') {
+      residenceLines.push(
+        `This person is a recorded resident of ${residence.locationName}, but the records do not place them in your household. Do not assume you share a home with them — and do not assume they are a stranger either.`,
+      );
+    } else if (residence.household === 'not_a_resident') {
       residenceLines.push(
         'This person does not live in your home. They may be here now, and how you receive them follows from what actually exists between you — familiarity, history, warmth, reserve, or none of it yet. Not living here says nothing on its own about how well they know the place or how close you are, and your household life does not pause for a visit.',
       );
@@ -193,25 +218,52 @@ export async function resolveViewerContext(base44: any, character: any, viewerEm
     relatives = row?.user_relatives || {};
   } catch (_) {}
 
+  // ── USER ID: the established identity of the interacting user ────────────────
+  // Every account has a user id associated with its email. When the settings record
+  // does not carry it, the email leads back to the established profile and the id is
+  // read from there — the email locates the id, it does not replace it. A resolved id
+  // is never overridden by an email match.
+  if (!context.viewerId && email) {
+    try {
+      const users = await base44.asServiceRole.entities.User.filter({ email }, null, 1).catch(() => []);
+      const userId = users?.[0]?.id;
+      if (userId) context.viewerId = userId;
+    } catch (_) {}
+  }
+
   const ownerEmail = String(character?.owner_email || '').toLowerCase();
   const ownerId = String(character?.owner_user_id || '');
+  // created_by is the established legacy ownership fallback used elsewhere in the app.
+  // It applies only when a record carries neither authoritative owner field, so a legacy
+  // character is still recognized as belonging to its own user.
+  const legacyOwner = String(character?.created_by || '').toLowerCase();
   context.isRecordOwner = Boolean(
     (ownerEmail && email && ownerEmail === email) ||
-    (ownerId && context.viewerId && ownerId === context.viewerId),
+    (ownerId && context.viewerId && ownerId === context.viewerId) ||
+    (!ownerEmail && !ownerId && legacyOwner && email && legacyOwner === email),
   );
 
+  // ── DESIGNATION: the established name for this relationship ─────────────────
+  // Read from the interacting person's own profile map for this character. It is an
+  // authority in its own right: a recorded Family or Partner designation is delivered
+  // whether or not any other relationship record exists.
+  if (character?.id && relatives[character.id]) {
+    context.designation = String(relatives[character.id]);
+  }
+
+  // ── NUMERICAL STANDING: only ever this person's own ─────────────────────────
   if (context.isRecordOwner) {
     // The character record's own relationship values are this person's relationship.
     context.values = collectValues(character);
-    if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
   } else {
     // Another person: only a record kept for them may be delivered.
     const entry = viewerRelationshipEntry(character, context);
     if (entry) {
       context.values = collectValues(entry);
       context.relationshipType = entry.relationship_type || entry.relationshipType || null;
-      context.designation = entry.relationship_label || entry.label || null;
-      if (character?.id && relatives[character.id]) context.designation = String(relatives[character.id]);
+      if (!context.designation) {
+        context.designation = entry.relationship_label || entry.label || null;
+      }
     }
   }
 
@@ -220,39 +272,66 @@ export async function resolveViewerContext(base44: any, character: any, viewerEm
     if (homeId) {
       const home = await base44.asServiceRole.entities.LocationReference.get(homeId).catch(() => null);
       if (home) {
-        const unit =
-          (home.residential_units || []).find((u: any) => (u.occupant_character_ids || []).includes(character.id)) ||
-          (home.environments || []).find((e: any) => (e.occupant_character_ids || []).includes(character.id)) ||
-          null;
+        // The property's own residence structure: its residential units and residential
+        // environments. Two people in different residences of one property are residents
+        // of the same property, NOT of the same household.
+        // A residential environment is one configured residence; other environment types
+        // are not households.
+        const spaces: any[] = [
+          ...(Array.isArray(home.residential_units) ? home.residential_units : []),
+          ...(Array.isArray(home.environments)
+            ? home.environments.filter((e: any) => e?.type === 'residential')
+            : []),
+        ];
+        const spaceName = (s: any) => s?.unit_name || s?.name || null;
 
-        const occupantIds: string[] = unit?.occupant_character_ids || [];
+        const charSpace = spaces.find((s: any) => (s.occupant_character_ids || []).includes(character.id)) || null;
+        const viewerSpace = context.viewerId
+          ? spaces.find((s: any) => (s.occupant_character_ids || []).includes(context.viewerId)) || null
+          : null;
+        const viewerIsPropertyResident = context.viewerId
+          ? (home.resident_character_ids || []).includes(context.viewerId)
+          : false;
+
+        // Housemates are the people in the character's own residence. A property with no
+        // separate residences configured is one home, so its residents are the household.
+        const occupantIds: string[] = charSpace?.occupant_character_ids
+          || (spaces.length === 0 ? (home.resident_character_ids || []) : []);
         const housemates: string[] = [];
         for (const id of occupantIds) {
           if (id === character.id) continue;
-          const name =
-            (home.residents || []).find((r: any) => r.character_id === id)?.character_name ||
-            null;
+          const name = (home.residents || []).find((r: any) => r.character_id === id)?.character_name || null;
           if (name) housemates.push(name);
         }
 
         // Established residency for THIS viewer, from the same records the user's own
-        // profile reads: the location's residents, or a residential unit they occupy.
-        let viewerLivesHere: boolean | null = null;
+        // profile reads — resolved per residence, never per property alone.
+        let household: HouseholdRelation | null = null;
         if (context.viewerId) {
-          const asResident = (home.resident_character_ids || []).includes(context.viewerId);
-          const asOccupant = (home.residential_units || []).some((u: any) =>
-            (u.occupant_character_ids || []).includes(context.viewerId),
-          ) || (home.environments || []).some((e: any) =>
-            (e.occupant_character_ids || []).includes(context.viewerId),
-          );
-          viewerLivesHere = asResident || asOccupant;
+          if (charSpace && viewerSpace) {
+            household = charSpace === viewerSpace ? 'same_household' : 'same_property_different_household';
+          } else if (charSpace) {
+            household = viewerIsPropertyResident
+              ? 'property_resident_household_unknown'
+              : 'not_a_resident';
+          } else if (spaces.length === 0) {
+            // No separate residences are configured — the property is a single home.
+            household = viewerIsPropertyResident ? 'same_household' : 'not_a_resident';
+          } else if (viewerSpace) {
+            household = 'same_property_different_household';
+          } else {
+            household = viewerIsPropertyResident
+              ? 'property_resident_household_unknown'
+              : 'not_a_resident';
+          }
         }
 
         context.residence = {
           locationName: home.name || null,
-          unitName: unit?.unit_name || unit?.name || null,
+          unitName: spaceName(charSpace),
           housemates,
-          viewerLivesHere,
+          viewerUnitName: spaceName(viewerSpace),
+          household,
         };
       }
     }

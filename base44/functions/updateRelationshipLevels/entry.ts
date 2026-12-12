@@ -348,7 +348,7 @@ CURRENT STATE WITH SEMANTIC MEANING (use this to prevent contradictions):
 - Trust: ${current.trust_level}/100 → "${getBandLabel('trust', current.trust_level)}"
 - Friendship: ${current.friendship_level}/100 → "${getBandLabel('friendship', current.friendship_level)}"
 - Romantic: ${current.romantic_level}/100 → "${getBandLabel('romance', current.romantic_level)}"
-- Attraction: ${current.attraction_level}/100 → "${getBandLabel('attraction', current.attraction_level)}"
+- Social Pull: ${current.attraction_level}/100 → "${getBandLabel('attraction', current.attraction_level)}"
 - Relational Jealousy: ${current.relational_jealousy}/100 → "${getBandLabel('relational_jealousy', current.relational_jealousy)}"
 - Envy Jealousy: ${current.envy_jealousy}/100 → "${getBandLabel('envy_jealousy', current.envy_jealousy)}"
 - Chosen Family: ${current.chosen_family_level}/100 → "${getBandLabel('chosen_family', current.chosen_family_level)}"`;
@@ -367,7 +367,7 @@ Reactor reacted with "${emojiReaction}" to: "${reactedMessageContent || '(image)
 
 EMOJI CHANGE RULES (small interactions — ±1 to ±3 max each):
 - ❤️: +Trust 1–3, +Romance 2–4 if romance>40 else +Friendship 2–3
-- 😂: +Friendship 1–3, +Attraction 1–2 if character values humor
+- 😂: +Friendship 1–3, +Social Pull 1–2 if character values humor
 - 😮: +Respect 1–3 if message was impressive/competent
 - 😢: +Friendship 2–4 (empathy), +Trust 1–2 (opening up)
 - 😡: -Friendship 2–4, -Respect 1–3
@@ -393,8 +393,8 @@ POSITIVE:
   Defending them → +Respect 6–12, +Trust 5–8
   Loyalty moment → +Trust 8–15, +Respect 5–10
   Shared joy → +Friendship 5–10
-  Romantic moment → +Romance 6–12, +Attraction 4–8
-  Physical chemistry → +Attraction 6–12
+  Romantic moment → +Romance 6–12, +Social Pull 4–8
+  Physical chemistry → +Social Pull 6–12
   Reassurance → -Relational Jealousy 5–10, +Trust 4–8
 
 NEGATIVE:
