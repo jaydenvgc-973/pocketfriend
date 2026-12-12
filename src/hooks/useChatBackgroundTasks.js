@@ -411,10 +411,11 @@ Return ONLY valid JSON, nothing else.`,
         // information, and skip the call when there is none rather than sending an
         // invocation that can only be rejected.
         const relationshipRecent = recentMsgs || [];
-        const relationshipUserMessage = ((text || '').trim()
-          || ([...relationshipRecent].reverse().find(m => m.sender_type === 'user' && String(m.content || '').trim())?.content || '')).trim();
-        const relationshipCharacterReply = ([...relationshipRecent].reverse()
-          .find(m => m.sender_type === 'character' && String(m.content || '').trim())?.content || '').trim();
+        // The interaction being evaluated is the one that just happened: the user's own
+        // message and the character's reply for THIS turn. Conversation history stays
+        // supporting context only — it never stands in for the current interaction.
+        const relationshipUserMessage = (text || '').trim();
+        const relationshipCharacterReply = (responseText || '').trim();
 
         if (relationshipUserMessage) {
           safeInvoke('updateRelationshipLevels', {

@@ -87,6 +87,9 @@ function collectValues(source: any): Array<[string, number]> {
     const v = source?.[field];
     if (typeof v === 'number' && !Number.isNaN(v)) out.push([label, Math.round(v)]);
   }
+  // Envy is a second recorded jealousy dimension on the same record.
+  const envy = source?.envy_jealousy;
+  if (typeof envy === 'number' && !Number.isNaN(envy)) out.push(['Envy', Math.round(envy)]);
   return out;
 }
 

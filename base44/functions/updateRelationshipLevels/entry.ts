@@ -115,13 +115,13 @@ const SCALE_BANDS = {
     [91,100,'Deep love/defining attachment'],
   ],
   attraction: [
-    [0,10,'No attraction'],
+    [0,10,'No draw'],
     [11,25,'Minimal interest'],
-    [26,40,'Mild attraction'],
+    [26,40,'Mild pull'],
     [41,60,'Noticeable pull'],
-    [61,75,'Strong attraction'],
-    [76,90,'Intense desire'],
-    [91,100,'Magnetic/overwhelming'],
+    [61,75,'Strong pull'],
+    [76,90,'Intense pull'],
+    [91,100,'Magnetic/overwhelming pull'],
   ],
   relational_jealousy: [
     [0,10,'Completely secure'],
@@ -226,8 +226,8 @@ const MILESTONES = [
   { field: 'chosen_family_level', threshold: 25, label: 'feeling like family' },
   { field: 'chosen_family_level', threshold: 50, label: 'a chosen family bond' },
   { field: 'chosen_family_level', threshold: 75, label: 'an unbreakable family bond' },
-  { field: 'attraction_level', threshold: 30, label: 'noticeable attraction' },
-  { field: 'attraction_level', threshold: 60, label: 'strong attraction' },
+  { field: 'attraction_level', threshold: 30, label: 'noticeable social pull' },
+  { field: 'attraction_level', threshold: 60, label: 'strong social pull' },
   { field: 'trust_level', threshold: 50, label: 'genuine trust' },
   { field: 'trust_level', threshold: 75, label: 'deep trust' },
 ];
@@ -414,9 +414,9 @@ COMPLEX:
   Reassurance → Trust ↑, Jealousy ↓, Romance stabilizes
   Respect < 30 → Loyalty risk increases sharply (system derives this)
 
-NON-PHYSICAL ATTRACTION TRAIT DETECTION:
+SOCIAL PULL TRAIT DETECTION (NON-PHYSICAL):
   KINDNESS, HUMOR, INTEGRITY, VULNERABILITY, INTELLECTUAL_GROWTH, RELIABILITY, EMOTIONAL_SAFETY
-  Only boost attraction for traits this character archetype responds to.`;
+  Only boost Social Pull for traits this character archetype responds to.`;
     }
 
     const interactingPartyDesc = playingAsCharacter
@@ -493,7 +493,7 @@ TRUST — "How SAFE and RELIABLE do you feel?"
 
 FRIENDSHIP — Positive: warm exchanges, remembers details, genuine support. Negative: betrayal, coldness.
 ROMANCE — Positive: tailored flirting, specific admiration, vulnerable moments. Negative: generic/pushy, clashes with values.
-ATTRACTION — Based on personality archetype fit (see trait detection above).
+SOCIAL PULL — Based on personality archetype fit (see trait detection above).
 CHOSEN FAMILY — Only increases if friendship_level >= 70.
 
 RELATIONAL JEALOUSY — "I fear losing your attention to someone else."
