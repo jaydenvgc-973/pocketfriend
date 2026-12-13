@@ -114,3 +114,16 @@ export async function maybeConceiveFromMoonwink({ actionId, encounterId, partici
 
   return { conceived: true, motherId: parents.mother.id, fatherId: parents.father.id };
 }
+
+/**
+ * The scene's own use of the above: evaluate once per completed encounter and hand a
+ * conception to the caller's notice. A moment that was not accepted never reaches here.
+ */
+export function notifyMoonwinkConception(args, onConceived) {
+  return maybeConceiveFromMoonwink(args)
+    .then((result) => {
+      if (result?.conceived) onConceived?.(result);
+      return result;
+    })
+    .catch(() => null);
+}

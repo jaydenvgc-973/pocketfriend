@@ -22,6 +22,9 @@ export function useSceneCompletion({
   displayName,
   ownerEmail,
   presenceWindows = null,
+  // Where the ongoing recording already got to. The exit writes only what is still
+  // unrecorded, so an experience is never journalled twice.
+  journalFromIndexRef = null,
 }) {
   // Only the people who were actually taking part keep a memory of the scene: a character
   // the user deselected is not a participant, so the exit is not written for them.
@@ -63,7 +66,11 @@ export function useSceneCompletion({
     journalDoneRef.current = true;
     // The journal is written before the page changes, but a failed write is a failure of the
     // write — never of the exit. The scene still completes and the chosen page still opens.
-    return writeSceneLifeEvents({ ...journalArgsRef.current, outcome }).catch((err) => {
+    return writeSceneLifeEvents({
+      ...journalArgsRef.current,
+      outcome,
+      fromIndex: journalFromIndexRef?.current ?? 0,
+    }).catch((err) => {
       console.error("[sceneCompletion] ✗ Journal write failed:", err?.message || err);
       return 0;
     });

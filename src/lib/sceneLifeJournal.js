@@ -75,6 +75,10 @@ function realParticipants(participants = []) {
  * @param {string}   params.ownerEmail       - current user's email
  * @param {string}   params.outcome          - "left_together" | "stayed_behind" | null
  * @param {boolean}  params.userPresent      - false while watching / sent without the user
+ * @param {number}   params.fromIndex        - only what has NOT been recorded yet. A scene
+ *                                             that is being recorded while it is still going
+ *                                             passes the position it last recorded to, so the
+ *                                             same experience is never written twice.
  */
 export async function writeSceneLifeEvents({
   participants = [],
@@ -85,6 +89,7 @@ export async function writeSceneLifeEvents({
   ownerEmail,
   outcome = null,
   userPresent = true,
+  fromIndex = 0,
 }) {
   const cast = realParticipants(participants);
   if (!location?.name || cast.length === 0) return 0;
@@ -94,6 +99,9 @@ export async function writeSceneLifeEvents({
   // is context for meaning only — it is never written into the memory.
   const timeline = [];
   (messages || []).forEach((m, index) => {
+    // Only what has not already been recorded is written. Everything before this position
+    // belongs to an entry that was written when it happened.
+    if (index < (Number.isInteger(fromIndex) ? fromIndex : 0)) return;
     const text = String(m?.content || "").trim();
     if (!text) return;
     // Each moment keeps the time it actually happened. Leaving the scene later never
@@ -116,8 +124,9 @@ export async function writeSceneLifeEvents({
   // Each person's own part of the scene, from when they were present to when they left.
   const parts = cast.map((char) => {
     const window = presenceWindows?.[char.id];
-    const from = Number.isInteger(window?.from) ? window.from : 0;
-    const to = Number.isInteger(window?.to) ? window.to : (messages || []).length;
+    // Their own part of the scene, never wider than what this recording covers.
+    const from = Math.max(Number.isInteger(window?.from) ? window.from : 0, Number.isInteger(fromIndex) ? fromIndex : 0);
+    const to = Math.min(Number.isInteger(window?.to) ? window.to : (messages || []).length, (messages || []).length);
     const mine = timeline.filter((t) => t.index >= from && t.index < to);
     // The memory is dated by the last moment this person was actually there for — the
     // scene's own occurrence time, not the time the user left the page.

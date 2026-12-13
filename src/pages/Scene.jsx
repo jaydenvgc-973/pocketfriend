@@ -77,7 +77,8 @@ import { buildSceneCircumstances, describeSceneEnvironmentLine } from "@/lib/sce
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { sceneRecipientTargets } from "@/lib/sceneRecipientTargets";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
-import { maybeConceiveFromMoonwink } from "@/lib/moonwinkPregnancy";
+import { notifyMoonwinkConception } from "@/lib/moonwinkPregnancy";
+import { isRomanticMoment, resolveRomanticMoment, buildRomanticImagePrompt } from "@/lib/romanticMoment";
 import { userPregnancyParent } from "@/lib/userPregnancyParent";
 import { sceneDirectedPartners } from "@/lib/sceneDirectedPartners";
 import { useSceneActorPools } from "@/hooks/useSceneActorPools";
@@ -130,6 +131,10 @@ import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, office
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
 import { buildObserveCandidates, buildObserveDefaultIds, buildObserveSentIds, buildNextSceneParticipants } from "@/lib/sceneParticipantLists";
+import useScenePresenceWindows from "@/hooks/useScenePresenceWindows";
+import useSceneLifeJournalCadence from "@/hooks/useSceneLifeJournalCadence";
+import useSceneTimeZone from "@/hooks/useSceneTimeZone";
+import { buildTemporalContext } from "@/lib/temporalContext";
 import { readSceneUrlState } from "@/lib/sceneUrlState";
 
 export default function Scene() {
@@ -1086,7 +1091,7 @@ export default function Scene() {
     ? (observeCast.find((c) => !c.isNpc && c.id && !String(c.id).startsWith("npc_")) || null)
     : null;
   const { spawnNpc, spawnNpcModal } = useSpawnNpc({ location, activeZone, sceneParticipants, setExtraNpcs, setMessages, queryClient, currentUser });
-  const handleDirectedTarget = (target, actorOverride = null, actionOverride = null) => {
+  const handleDirectedTarget = async (target, actorOverride = null, actionOverride = null) => {
     const action = actionOverride || directedAction;
     setDirectedAction(null);
     if (!action || !target?.id) return;
@@ -1116,6 +1121,14 @@ export default function Scene() {
         : (observeCast.find((c) => c.id !== target.id && sceneParticipants.some((p) => p.id === c.id)) || null))
       : (targetIsUser ? userTargetActor : userParticipant);
     const actorName = actor?.name || actor?.display_name || null;
+    // ── THE MOMENT IS RESOLVED BEFORE IT IS SHOWN ──────────────────────────────
+    // Flirt With, Kiss and Moonwink are answered by the person they are aimed at, from
+    // their own established attributes. What actually happened then decides the picture,
+    // the scene's own line, the response and the journal — never a predetermined romantic
+    // image of an interaction that may not have happened.
+    const romantic = isRomanticMoment(action) && actor?.id && target?.id
+      ? await resolveRomanticMoment({ action, actor, target, location, characters: [...(characters || []), ...(sceneCharacters || []), ...(observeCast || [])], userDisplayName: displayName })
+      : null;
     // The direction names the person taking the action, so the moment belongs to them
     // and never to the absent observer.
     // An interface-only title never becomes character vocabulary: where the strip's name
@@ -1123,23 +1136,14 @@ export default function Scene() {
     // A completed Moonwink encounter between two adult characters is the one place a
     // pregnancy may begin. Evaluated here, once per encounter, through the existing
     // pregnancy record — never through a new system.
-    if (action.id === "moonwink" && actor?.id && target?.id) {
-      maybeConceiveFromMoonwink({
-        actionId: action.id,
-        encounterId: action.encounterId,
-        participants: [actor, target],
+    if (action.id === "moonwink" && romantic?.accepted && actor?.id && target?.id) {
+      // Only a completed, accepted encounter with a successful outcome notifies.
+      notifyMoonwinkConception({
+        actionId: action.id, encounterId: action.encounterId, participants: [actor, target],
         pool: [...(characters || []), ...(observeCast || []), ...(sceneCharacters || [])],
         // The account holder takes part as themselves — resolved from their own profile.
         userParent: userPregnancyParent(currentUser, settings),
-      })
-        .then((result) => {
-          // Only a completed encounter with a successful outcome notifies. The record
-          // already exists, so confirming opens the existing interface right here.
-          if (result?.conceived) {
-            setPregnancyNotice({ motherId: result.motherId, fatherId: result.fatherId });
-          }
-        })
-        .catch(() => {});
+      }, (result) => setPregnancyNotice({ motherId: result.motherId, fatherId: result.fatherId }));
     }
     const inWorld = IN_WORLD_ACTIVITY_TEXT[action.id] || null;
     const pairNames = actorName ? `${actorName} with ${target.name}` : target.name;
@@ -1160,28 +1164,25 @@ export default function Scene() {
         actionFocusIds: inCarShot ? inCarShot.visibleIds : [actor.id, target.id],
         // The sentence names the selected zone, not only the property: "at Street — Riverside"
         // is where the moment happens, and the activity never moves it somewhere else.
-        actionOverridePrompt: inCarShot ? null : buildDirectedActionPrompt({
-          actionId: action.id,
-          actorName,
-          targetName: target.name,
-          locationName: [location?.name, typeof activeZone === "string" ? activeZone : null].filter(Boolean).join(" — ") || location?.name,
-        }),
+        actionOverridePrompt: inCarShot ? null : (romantic
+          ? buildRomanticImagePrompt({ action, actorName, targetName: target.name, locationName: [location?.name, activeZone].filter(Boolean).join(" — ") || location?.name, outcome: romantic })
+          : buildDirectedActionPrompt({ actionId: action.id, actorName, targetName: target.name, locationName: [location?.name, typeof activeZone === "string" ? activeZone : null].filter(Boolean).join(" — ") || location?.name })),
         ...(inCarShot ? sceneRideImageRequest(ride, inCarShot) : {}),
       });
     }
     // Whether this action is an established event or behavior being carried out now is
     // decided in one place, so the feed, the scene and the picture agree.
-    const behavior = activityBehaviorFor(action);
+    // What actually happened is what is recorded. A romantic moment has already been
+    // resolved, so its own outcome is the line, and it is a lived moment rather than a
+    // proposal: a declined kiss is never written as a kiss.
+    const behavior = romantic ? "immediate" : activityBehaviorFor(action);
     const activity = {
-      content: activityFeedLine({
-        actionId: action.id,
-        label: action.label,
-        verb: behavior === "immediate" ? (action.past_verb || action.verb) : action.verb,
-        participants: [actorName, target.name],
-      }),
+      content: romantic ? romantic.what_happened : activityFeedLine({ actionId: action.id, label: action.label, verb: behavior === "immediate" ? (action.past_verb || action.verb) : action.verb, participants: [actorName, target.name] }),
       emoji: action.emoji,
       behavior,
     };
+    // What actually happened moves how they stand, through the existing mechanism.
+    if (romantic) noteRelationshipMoment({ people: [actor, target], summary: `${romantic.what_happened} ${romantic.relationship_note}`.trim() });
     // A watched scene stages the moment between the people in it: the cast acts on it.
     if (observeMode) {
       // Both people in a directed interaction take part in it, so the scene is written
@@ -1200,7 +1201,7 @@ export default function Scene() {
     sendMessage(label, true, null, null, null, null, null, false, {
       id: responder.id,
       name: responder.name,
-      instruction: `${targetIsUser ? responder.name : (actorName || displayName)} ${behavior === "immediate" ? (action.past_verb || action.verb) : action.verb} ${target.name}.`,
+      instruction: romantic ? romantic.response_direction : `${targetIsUser ? responder.name : (actorName || displayName)} ${behavior === "immediate" ? (action.past_verb || action.verb) : action.verb} ${target.name}.`,
       behavior,
     }, activity);
   };
@@ -1373,25 +1374,20 @@ export default function Scene() {
   // remember what happened before they got there, and someone who leaves does not remember
   // what came after. Recorded against message positions so each person's memory is built
   // from their own part of the scene.
-  const presenceWindowsRef = useRef({});
   const messagesLengthRef = useRef(0);
   messagesLengthRef.current = messages.length;
-  const participantKey = observeMode
-    ? (observeCastIdList || []).join(',')
-    : selectedNpcIdList.join(',');
-  useEffect(() => {
-    const at = messagesLengthRef.current;
-    const windows = presenceWindowsRef.current;
-    const present = new Set(participantKey ? participantKey.split(',') : []);
-    Object.keys(windows).forEach((id) => {
-      if (!present.has(id) && !Number.isInteger(windows[id].to)) windows[id].to = at;
-    });
-    present.forEach((id) => {
-      if (!id) return;
-      if (!windows[id]) windows[id] = { from: at };
-      else if (Number.isInteger(windows[id].to)) delete windows[id].to; // came back
-    });
-  }, [participantKey, observeMode]);
+  const participantKey = observeMode ? (observeCastIdList || []).join(',') : selectedNpcIdList.join(',');
+  const presenceWindowsRef = useScenePresenceWindows(participantKey, messagesLengthRef);
+  // The place's own clock: its World's World Time, otherwise its owner's Application Time.
+  const sceneTimeZone = useSceneTimeZone(location, currentUser);
+
+  // The Life Journal is written while the scene is still going — every few actual messages,
+  // for everyone who was there for them. The exit writes only what is still unrecorded.
+  const { cursorRef: journalCursorRef } = useSceneLifeJournalCadence({
+    participants: observeMode ? observeCast : [...selectedNpcs, ...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id))],
+    location, messages, presenceWindows: presenceWindowsRef.current, userDisplayName: displayName,
+    ownerEmail: currentUser?.email, userPresent: !observeMode,
+  });
 
   // The scene's single completion (Life Journal + exit memory), shared by every exit path.
   const {
@@ -1402,6 +1398,7 @@ export default function Scene() {
     broughtCharacters, selectedNpcIdList, selectedNpcs, observeCast, observeMode,
     sceneCharacters, location, messages, displayName,
     ownerEmail: currentUser?.email, presenceWindows: presenceWindowsRef.current,
+    journalFromIndexRef: journalCursorRef,
   });
 
 
@@ -1593,9 +1590,11 @@ export default function Scene() {
 
       // The scene stays in the selected space; the rest of the property is elsewhere.
       const unitBoundary = buildUnitBoundaryBlock(sceneUnitScope);
+      // The hour these people are actually living in, in this place's own clock.
+      const temporalBlock = buildTemporalContext({ timeZone: sceneTimeZone, placeName: location.name });
 
       const responses = await base44.integrations.Core.InvokeLLM({
-        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: activeUnitId, zoneName: activeZone }) || location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
+        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: activeUnitId, zoneName: activeZone }) || location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}\n${temporalBlock}\n${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
         response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } }, spontaneous_actions: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, description: { type: "string" }, emoji: { type: "string" }, ongoing: { type: "boolean" } } } } } }
       });
 
@@ -1773,12 +1772,17 @@ export default function Scene() {
     // An interface-only label never becomes character vocabulary: the scene is given what
     // is actually happening instead of the button's name.
     const inWorld = IN_WORLD_ACTIVITY_TEXT[action.id] || null;
+    // A romantic moment between the two people here is answered by the person it is aimed
+    // at before anything is shown. The picture and the line describe what actually happened.
+    const romantic = isRomanticMoment(action) && actors.length === 2
+      ? await resolveRomanticMoment({ action, actor: actors[0], target: actors[1], location, characters: [...(characters || []), ...(observeCast || [])], userDisplayName: displayName })
+      : null;
     setActionCooldown(true);
     try {
       const actionImageFn = ACTION_IMAGE_PROMPTS[action.id];
       if (actionImageFn) {
         // The picture is the activity itself, drawn in the room the activity establishes.
-        generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), showerState: SHOWER_ACTION_IDS.includes(action.id), actionOverridePrompt: actionImageFn(location?.name || location?.category, whoNames) });
+        generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), showerState: SHOWER_ACTION_IDS.includes(action.id), actionOverridePrompt: romantic ? buildRomanticImagePrompt({ action, actorName: names[0], targetName: names[1], locationName: location?.name, outcome: romantic }) : actionImageFn(location?.name || location?.category, whoNames) });
       }
       if (observedPet?.pet) await drawPetMoment({ action, pet: observedPet.pet, ownerName: observedPet.ownerName, actors, draw: (extra) => generateSceneImage({ location, locationZones, activeZone: action.suggested_zone_name || activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: true, ambientPopulation: sceneAmbientPopulation, actionFocusIds: actors.map((a) => a.id), ...extra }) });
       // A meal eaten in a watched scene moves the same bars, immediately — and a shower or a
@@ -1786,14 +1790,9 @@ export default function Scene() {
       applyActionNeeds(action, actors);
       // Which mode this activity uses is decided in one place — a meal already on the
       // table is an established event, cooking is behavior carried out now.
-      const behavior = activityBehaviorFor(action);
+      const behavior = romantic ? "immediate" : activityBehaviorFor(action);
       const activity = {
-        content: activityFeedLine({
-          actionId: action.id,
-          label: action.label,
-          verb: behavior === "immediate" ? (action.past_verb || action.verb) : action.verb,
-          participants: names,
-        }),
+        content: romantic ? romantic.what_happened : activityFeedLine({ actionId: action.id, label: action.label, verb: behavior === "immediate" ? (action.past_verb || action.verb) : action.verb, participants: names }),
         emoji: action.emoji,
         behavior,
       };
@@ -1804,7 +1803,7 @@ export default function Scene() {
         if (behavior === "immediate") {
           // Already the case: it is canon the moment it is chosen, and it replaces what
           // they were doing before it (eating after cooking is the meal, not more cooking).
-          const established = action.past_verb && names.length === 2
+          const established = romantic ? romantic.what_happened : action.past_verb && names.length === 2
             ? `${names[0]} ${action.past_verb} ${names[1]}.`
             : `${whoNames} ${inWorld ? inWorld.past : action.label.toLowerCase()}${location?.name ? ` at ${location.name}` : ""}.`;
           runObserveBeat({ narrative: established, actorName: names.length === 1 ? names[0] : null, actorNames: names, activity, serviceStaff });
@@ -2292,7 +2291,7 @@ export default function Scene() {
       {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} onCharacterClick={openCharacterNeeds} />
 
       {/* Chat area */}
-      <SceneChatFeed messages={messages} observeMode={observeMode} observeCast={observeCast} activeWorkspace={activeWorkspace} location={location} activeZone={activeZone} traveledWithChars={traveledWithChars} isWorkspaceScene={isWorkspaceScene} homeResidentsPresent={homeResidentsPresent} familyMemberNpcsPresent={familyMemberNpcsPresent} homeResidentsAway={homeResidentsAway} familyMemberNpcsAway={familyMemberNpcsAway} workerCharacters={workerCharacters} unifiedPresenceEntities={unifiedPresenceEntities} characterIds={characterIds} isTyping={isTyping} isObservingTurn={isObservingTurn} settings={settings} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={handleTryOn} onPlayWith={handlePlayWith} onTestVehicle={handleTestVehicle} bottomRef={bottomRef} />
+      <SceneChatFeed messages={messages} observeMode={observeMode} observeCast={observeCast} activeWorkspace={activeWorkspace} location={location} activeZone={activeZone} traveledWithChars={traveledWithChars} isWorkspaceScene={isWorkspaceScene} homeResidentsPresent={homeResidentsPresent} familyMemberNpcsPresent={familyMemberNpcsPresent} homeResidentsAway={homeResidentsAway} familyMemberNpcsAway={familyMemberNpcsAway} workerCharacters={workerCharacters} unifiedPresenceEntities={unifiedPresenceEntities} characterIds={characterIds} isTyping={isTyping} isObservingTurn={isObservingTurn} settings={settings} timeZone={sceneTimeZone} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={handleTryOn} onPlayWith={handlePlayWith} onTestVehicle={handleTestVehicle} bottomRef={bottomRef} />
 
       {/* Action strip — everything available here. In a watched scene it is what they do. */}
       <SceneActionStrip

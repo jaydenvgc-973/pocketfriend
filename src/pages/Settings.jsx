@@ -33,6 +33,7 @@ import AdminIssueReportViewer from "@/components/settings/AdminIssueReportViewer
 import HomeAnchorsEditor from "@/components/settings/HomeAnchorsEditor";
 import RecoverySignalGlossary from "@/components/settings/RecoverySignalGlossary";
 import SectionIsolate from "@/components/sections/SectionIsolate";
+import TimeZoneField from "@/components/settings/TimeZoneField";
 import SleepDebtCleanupPanel from "@/components/settings/SleepDebtCleanupPanel";
 import { getCharactersForSettingsList } from "@/lib/characterEditableListResolver";
 import { usePageContext } from "@/hooks/usePageContext";
@@ -335,6 +336,9 @@ export default function Settings() {
             </div>
           )}
         </div>
+        <SectionIsolate name="TimeZoneField">
+          <TimeZoneField user={user} />
+        </SectionIsolate>
         <SectionIsolate name="SettingsTextFields">
           <SettingsTextFields
             settings={settings}

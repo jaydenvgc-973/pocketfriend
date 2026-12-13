@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft, Sparkles, RefreshCw, DollarSign, Key, MapPin, Briefcase,
   Home, Phone, Send, User, Eye, Wallet, Shirt, Palette, Users, ChevronRight,
-  TrendingUp, Pencil, Settings as SettingsIcon, ChevronDown, ChevronUp, Car,
+  TrendingUp, Pencil, Settings as SettingsIcon, ChevronDown, ChevronUp, Car, Clock,
 } from "lucide-react";
 import BelongingsPanel from "@/components/property/BelongingsPanel";
 import ProfileAnalytics from "@/components/profile/ProfileAnalytics";
@@ -16,6 +16,7 @@ import UserClosetPanel from "@/components/user/UserClosetPanel";
 import RotationSchedulePreview from "@/components/character/RotationSchedulePreview";
 import UserCharacterRelationshipSelector from "@/components/user/UserCharacterRelationshipSelector";
 import UserWorldPhonePanel from "@/components/user/UserWorldPhonePanel";
+import TimeZoneField from "@/components/settings/TimeZoneField";
 import UserTransactionHistory from "@/components/finance/UserTransactionHistory";
 import BottomNav from "@/components/BottomNav";
 import ProfileSectionHeader from "@/components/profile/ProfileSectionHeader";
@@ -342,6 +343,12 @@ export default function MyProfile() {
               Edit in Settings →
             </button>
           </Link>
+        </section>
+
+        {/* Application Time — the same account setting Settings edits. One record, not two. */}
+        <section className="bg-card border border-border rounded-2xl p-5">
+          <ProfileSectionHeader icon={Clock} title="Application Time" />
+          <TimeZoneField user={user} />
         </section>
 
         {/* Your own car and pet. Scenes read these records — nothing is ever assumed. */}

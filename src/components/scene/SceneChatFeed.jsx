@@ -38,6 +38,9 @@ export default function SceneChatFeed({
   isTyping,
   isObservingTurn,
   settings,
+  // The resolved clock for this place (World Time, otherwise the place owner's
+  // Application Time), supplied by the page that already resolved it.
+  timeZone: resolvedTimeZone,
   currentUser,
   queryClient,
   base44,
@@ -50,7 +53,7 @@ export default function SceneChatFeed({
 }) {
   // The clock that governs this place: the World's own time when it belongs to one,
   // otherwise the account's Application Time.
-  const timeZone = timeZoneForLocation(location, settings);
+  const timeZone = resolvedTimeZone || timeZoneForLocation(location, settings);
   let lastDateKey = null;
 
   return (

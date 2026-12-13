@@ -28,6 +28,7 @@ import SavedPlaces from "@/components/location/SavedPlaces";
 import PlacesWelcomeModal from "@/components/location/PlacesWelcomeModal";
 import WorldsSection from "@/components/location/WorldsSection";
 import WorldCoverImageField from "@/components/location/WorldCoverImageField";
+import WorldTimeZoneField from "@/components/location/WorldTimeZoneField";
 import LocationDescriptionGenerator from "@/components/location/LocationDescriptionGenerator";
 import ZonesSection from "@/components/location/ZonesSection";
 import { readAccessPoints, toggleAccessPoint, writeDistrictReference } from "@/lib/spaceDesignations";
@@ -1021,6 +1022,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
             onChange={(url) => update("images", url ? [url] : [])}
             readOnly={currentUser?.role !== "admin"}
           />
+          {/* The World's own time. Every place inside it reads by this clock. */}
+          {editingLocation?.id && <WorldTimeZoneField world={editingLocation} user={currentUser} />}
         </div>
       ) : (
         <div>

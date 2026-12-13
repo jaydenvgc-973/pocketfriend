@@ -1,0 +1,97 @@
+{
+  "name": "TimeZoneSetting",
+  "type": "object",
+  "description": "One authoritative time zone configuration per scope. scope=account is an account's Application Time (Settings and Profile read and write the SAME record). scope=world is one World's own World Time (set in the World editor, and readable by anyone who can visit that World). A time zone is never duplicated: a scope has at most one record, and nothing here changes when an event actually happened.",
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "data.scope": "world"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "account",
+        "world"
+      ],
+      "description": "account = this account's Application Time. world = one World's own World Time.",
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "Account that owns this configuration. For scope=account it is the account itself; for scope=world it is the account that configured the World."
+    },
+    "owner_user_id": {
+      "type": "string"
+    },
+    "world_location_id": {
+      "type": "string",
+      "description": "The World's LocationReference id. Set only for scope=world."
+    },
+    "world_name": {
+      "type": "string",
+      "description": "The World's name at the time of configuration, for display only."
+    },
+    "time_zone": {
+      "type": "string",
+      "description": "IANA time zone name, e.g. America/New_York. Empty means Eastern Time."
+    }
+  },
+  "required": [
+    "scope",
+    "time_zone"
+  ]
+}
