@@ -333,9 +333,9 @@ export default function Home() {
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl border-b border-border px-4 py-3 my-1 mx-auto">
         <div className="max-w-lg mx-auto">
           {/* The header never widens the page: the title gives way (truncating) and the
-                        controls keep their own space, so every control stays reachable on a phone. */}
+                           controls keep their own space, so every control stays reachable on a phone. */}
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h1 className="min-w-0 truncate text-xl font-bold text-foreground my-10">DigiSideLife</h1>
+            <h1 className="min-w-0 truncate text-xl font-bold text-foreground">DigiSideLife</h1>
             <div className="flex items-center gap-1.5 flex-shrink-0">
               <Link to="/groups">
                 <Button variant="ghost" size="icon" className="rounded-full text-muted-foreground hover:text-foreground">
@@ -520,9 +520,9 @@ export default function Home() {
           ownerEmail={currentUser?.email} />
       
       {/* Carry on without me: the character continues their own plan alone. They move to the
-                    invited place only if they are not already there, through the established
-                    updateCharacterLocation writer (which owns every movement restriction). The User's
-                    location, page and scene state are never touched. */}
+                       invited place only if they are not already there, through the established
+                       updateCharacterLocation writer (which owns every movement restriction). The User's
+                       location, page and scene state are never touched. */}
       {invitations &&
         <InviteOutModal
           invitations={invitations}
