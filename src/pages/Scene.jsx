@@ -129,7 +129,7 @@ import { TRAIT_GATED_CRIME_ACTIONS } from "@/lib/actionGenerator";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
-import { buildObserveCandidates, buildObserveDefaultIds } from "@/lib/sceneParticipantLists";
+import { buildObserveCandidates, buildObserveDefaultIds, buildObserveSentIds, buildNextSceneParticipants } from "@/lib/sceneParticipantLists";
 import { readSceneUrlState } from "@/lib/sceneUrlState";
 
 export default function Scene() {
@@ -511,10 +511,26 @@ export default function Scene() {
   // selected, and part of the opening image. The child is never shown as alone while
   // supervised, and the caregiver is never a name the user has to add by hand. The same
   // single individual is the Who's Here entry and the active participant — never a copy.
-  const onDutyCaregiverIds = useMemo(
-    () => characters.filter((c) => isCaregiverOnDuty(c, location?.id)).map((c) => c.id),
-    [characters, location?.id]
-  );
+  const onDutyCaregiverIds = useMemo(() => characters.filter((c) => isCaregiverOnDuty(c, location?.id)).map((c) => c.id), [characters, location?.id]);
+
+  // ONE TEMPORARY STAFF MEMBER IS ALREADY IN THE MOMENT. The established temporary staff
+  // mechanism already says which roles this venue needs; one member of that staff is
+  // selected through the same Who's Here selection the user uses, so a bar opens with its
+  // bartender there and an airport with its agent. Not every member — one. A person the
+  // user deliberately removes is never put back, for the rest of this scene at this place.
+  const staffAutoSelectRef = useRef(null);
+  const staffManualDeselectRef = useRef(new Set());
+  useEffect(() => {
+    if (!location?.id || staffAutoSelectRef.current === location.id) return;
+    staffAutoSelectRef.current = location.id;
+    const pick = (allPossibleNpcs || []).find((n) => n?.isNpc === true && n.npcType === "staff"
+      && !staffManualDeselectRef.current.has(n.id));
+    if (!pick?.id) return;
+    setSelectedNpcIds((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      return list.includes(pick.id) ? list : [...list, pick.id];
+    });
+  }, [location?.id, allPossibleNpcs.length]);
   const selectedNpcIdList = useMemo(
     () => [...new Set([...(selectedNpcIds || []), ...onDutyCaregiverIds])],
     [selectedNpcIds, onDutyCaregiverIds.join(',')]
@@ -725,6 +741,7 @@ export default function Scene() {
     // An explicit choice overrides the apartment's automatic pick — the unit switch
     // never re-selects someone the user deliberately removed.
     if (removing) unitManualDeselectRef.current.add(npcId); else unitManualDeselectRef.current.delete(npcId);
+    if (removing) staffManualDeselectRef.current.add(npcId); else staffManualDeselectRef.current.delete(npcId);
     const next = removing ? current.filter((id) => id !== npcId) : [...current, npcId];
     setSelectedNpcIds(next);
     if (!observeMode) return;
@@ -851,10 +868,7 @@ export default function Scene() {
   // The characters who were sent are the ones in the moment by default. When nothing
   // was sent, the people already at this place are the moment. Everyone else here is
   // offered, not assumed — the user picks who they came to see.
-  const observeSentIds = useMemo(
-    () => broughtCharacters.filter((c) => !c.isNpc && c.id).map((c) => c.id),
-    [broughtCharacters.map((c) => c.id).join(',')]
-  );
+  const observeSentIds = useMemo(() => buildObserveSentIds(broughtCharacters), [broughtCharacters.map((c) => c.id).join(',')]);
   // The cast is exactly the people in the chosen space — an apartment's own occupants, or
   // the business's own people on shift. Everyone else stays offered in Who's Here.
   const observeDefaultIds = useMemo(() => buildObserveDefaultIds({
@@ -2068,9 +2082,7 @@ export default function Scene() {
   const [missingBelonging, setMissingBelonging] = useState(null);
   const { arrestTargets: arrestTargetsFor, handleArrest } = useSceneArrest({ base44, queryClient, currentUser, locationsData, setMessages, setArrestPicker, setArrestTransition });
   const arrestTargets = arrestTargetsFor(crimeCast);
-  const nextSceneParticipants = (observeMode ? observeCast : [...traveledWithChars, ...selectedNpcs, ...extraNpcs])
-    .filter((c, i, arr) => c?.id && arr.findIndex((x) => x.id === c.id) === i && !c.isNpc && !String(c.id).startsWith("npc_") && c.id !== currentUser?.id)
-    .map((c) => ({ id: c.id, name: c.name || c.display_name, avatar_url: c.avatar_url }));
+  const nextSceneParticipants = buildNextSceneParticipants({ observeMode, observeCast, traveledWithChars, selectedNpcs, extraNpcs, currentUserId: currentUser?.id });
 
   // The transition lives in sceneNextScene.js; confirming the modal is what moves people.
   const handleNextSceneConfirm = (payload) => { setShowNextScene(false); return runNextSceneTransition(payload, { base44, queryClient, currentUser, observeMode, nextSceneParticipants, setMessages, navigate, completeScene: _completeSceneBeforeTransition }); };

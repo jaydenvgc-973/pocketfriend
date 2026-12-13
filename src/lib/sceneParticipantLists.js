@@ -39,6 +39,21 @@ export function buildObserveCandidates({
   return list;
 }
 
+/** The characters who were sent into this scene — the ones actually brought. */
+export function buildObserveSentIds(broughtCharacters = []) {
+  return broughtCharacters.filter((c) => !c.isNpc && c.id).map((c) => c.id);
+}
+
+/**
+ * The people carried into the next scene or ride: real characters only, each once, never
+ * a background person and never the account holder.
+ */
+export function buildNextSceneParticipants({ observeMode, observeCast = [], traveledWithChars = [], selectedNpcs = [], extraNpcs = [], currentUserId = null }) {
+  return (observeMode ? observeCast : [...traveledWithChars, ...selectedNpcs, ...extraNpcs])
+    .filter((c, i, arr) => c?.id && arr.findIndex((x) => x.id === c.id) === i && !c.isNpc && !String(c.id).startsWith("npc_") && c.id !== currentUserId)
+    .map((c) => ({ id: c.id, name: c.name || c.display_name, avatar_url: c.avatar_url }));
+}
+
 /**
  * The people who are in the moment by default. The characters who were sent, or — when
  * nobody was sent — the people already at this place. The household's assigned caregiver
