@@ -129,7 +129,12 @@ Deno.serve(async (req) => {
         // the exact end instant stays known — never extended.
         const retained = keep.filter((s) => new Date(s.check_out_at).getTime() + DAY_MS > now);
         if (retained.length > 0) context[stayKey(unit.unit_id)] = JSON.stringify(retained);
-        else delete context[stayKey(unit.unit_id)];
+        else {
+          // The reservation is over: its privacy choice ends with it and never carries into
+          // a later, unrelated booking of the same room.
+          delete context[stayKey(unit.unit_id)];
+          delete context[`hotel_private:${unit.unit_id}`];
+        }
       }
       const residentialUnits = units.map((u) => releasedUnits.has(u.unit_id)
         ? { ...u, occupant_character_ids: (u.occupant_character_ids || []).filter((id) => !ids.has(id)) }
@@ -142,6 +147,30 @@ Deno.serve(async (req) => {
         resident_housing_context: context,
       });
       return Response.json({ success: true, released });
+    }
+
+    // ── PRIVATE REMAINDER ───────────────────────────────────────────────────
+    // The account that booked a room may reserve its unoccupied space so no other account
+    // can take it. This is a privacy choice, not an occupant: nothing is written into the
+    // room's people, and the room's maximum occupancy is untouched. The choice belongs to
+    // the booking account and expires with the reservation it was made for.
+    if (action === 'setPrivacy') {
+      const { unitId: privacyUnitId, enabled } = body;
+      const unit = units.find((u) => u.unit_id === privacyUnitId) || null;
+      if (!unit) return Response.json({ success: false, reason: 'room_not_found', message: 'That room no longer exists at this hotel.' }, { status: 404 });
+      const bookingAccount = (() => {
+        const stays = activeByUnit[privacyUnitId] || [];
+        const owned = stays.filter((s: any) => s.booked_by).sort((a: any, b: any) => new Date(a.check_in_at || 0).getTime() - new Date(b.check_in_at || 0).getTime());
+        return owned[0]?.booked_by ? String(owned[0].booked_by).toLowerCase() : null;
+      })();
+      if (bookingAccount && bookingAccount !== accountEmail) {
+        return Response.json({ success: false, reason: 'not_booking_account', message: 'Only the account that booked this room can change its privacy.' }, { status: 403 });
+      }
+      const key = `hotel_private:${privacyUnitId}`;
+      if (enabled === true) context[key] = JSON.stringify({ enabled: true, booked_by: accountEmail, set_at: new Date().toISOString() });
+      else delete context[key];
+      await sr.entities.LocationReference.update(locationId, { resident_housing_context: context });
+      return Response.json({ success: true, unitId: privacyUnitId, privateRemainder: enabled === true, bookedBy: accountEmail });
     }
 
     // ── CHECK IN ────────────────────────────────────────────────────────────
@@ -174,6 +203,18 @@ Deno.serve(async (req) => {
     // A residence carrying an activated assignment lock accepts no new guests.
     if (String(context[`unit_lock:${unitId}`] || '') === 'true') {
       return Response.json({ success: false, reason: 'room_locked', message: `${unit.unit_name} is locked against new assignments.` });
+    }
+    // The booking account may reserve the room's remaining space for itself. Enforced here,
+    // at the moment of booking — not only hidden in the interface.
+    const privacyRaw = context[`hotel_private:${unitId}`];
+    let privacy: any = null;
+    try { privacy = privacyRaw ? JSON.parse(privacyRaw) : null; } catch { privacy = null; }
+    if (privacy?.enabled && String(privacy.booked_by || '').toLowerCase() !== accountEmail) {
+      return Response.json({
+        success: false,
+        reason: 'room_private',
+        message: `${unit.unit_name} has been reserved privately by the account that booked it.`,
+      }, { status: 403 });
     }
 
     const existing = activeByUnit[unitId] || [];
@@ -211,6 +252,9 @@ Deno.serve(async (req) => {
       id: g.id,
       kind: g.kind === 'user' ? 'user' : 'character',
       name: g.name || '',
+      // The account this stay belongs to. It is what makes the room's privacy choice the
+      // booking account's to make, and it never changes the room's occupancy.
+      booked_by: accountEmail,
       check_in_at: checkInAt,
       check_out_at: checkOutAt,
     }));

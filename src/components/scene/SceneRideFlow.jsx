@@ -4,6 +4,7 @@ import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import NextSceneModal from "@/components/scene/NextSceneModal";
 import { loadAccountBelongings, hasCar } from "@/lib/ownerBelongings";
 import { findTransportHub } from "@/lib/sceneTransport";
+import { base44 } from "@/api/base44Client";
 
 /**
  * SceneRideFlow — Take a Ride, from the button to the ride.
@@ -18,12 +19,18 @@ import { findTransportHub } from "@/lib/sceneTransport";
  * Public and hired transportation is the same journey with a different vehicle: choosing
  * Bus, Train, Taxi or Airplane opens that same destination modal, and the existing
  * transportation hub's own zones supply the environment. No extra modal is introduced.
+ *
+ * OWNERSHIP AND PRESENCE ARE RESOLVED FROM THE RECORDS. The scene's passenger list is a
+ * projection (id, name, avatar) and proves nothing about who owns a character or where they
+ * are. Both are read here from the authoritative character records, so a legitimately owned
+ * character is never mistaken for another account's.
  */
 export default function SceneRideFlow({ open, onClose, currentUser, displayName, userPresent, participants = [], locations = [], location = null, activeUnitId = null, onConfirm }) {
   const [belongings, setBelongings] = useState([]);
   const [missing, setMissing] = useState(null);
   const [ride, setRide] = useState(null);
   const [transport, setTransport] = useState(null);
+  const [authority, setAuthority] = useState({ owned: null, records: {} });
 
   // The account's own belongings records, so the picker can show what each owner has.
   useEffect(() => {
@@ -34,6 +41,39 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
       .catch(() => { if (!cancelled) setBelongings([]); });
     return () => { cancelled = true; };
   }, [open, currentUser?.email]);
+
+  // The authoritative ownership and presence of everyone in this scene, read from the
+  // character records themselves. A read that returns nothing is not evidence of anything:
+  // the projection is left as it was rather than a person being refused on a guess.
+  const participantKey = participants.map((p) => p.id).join(",");
+  useEffect(() => {
+    if (!open || !currentUser?.email) return;
+    let cancelled = false;
+    const ids = (participants || []).map((p) => p.id).filter(Boolean);
+    const ownPromise = base44.entities.Character
+      .filter({ owner_email: currentUser.email }, "-created_date", 300)
+      .catch(() => []);
+    const rowPromise = ids.length > 0
+      ? base44.entities.Character.filter({ id: { $in: ids } }).catch(() => [])
+      : Promise.resolve([]);
+    Promise.all([ownPromise, rowPromise]).then(([own, rows]) => {
+      if (cancelled) return;
+      const records = {};
+      for (const r of rows || []) {
+        records[r.id] = {
+          owner_email: r.owner_email || null,
+          owner_user_id: r.owner_user_id || null,
+          created_by: r.created_by || null,
+          resolved_current_location_id: r.resolved_current_location_id || null,
+          resolved_presence_status: r.resolved_presence_status || null,
+        };
+      }
+      setAuthority({ owned: new Set((own || []).map((c) => c.id)), records });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, currentUser?.email, participantKey]);
+
+  const enrichedParticipants = participants.map((p) => (authority.records[p.id] ? { ...p, ...authority.records[p.id] } : p));
 
   const close = () => { setRide(null); setTransport(null); setMissing(null); onClose(); };
 
@@ -75,12 +115,14 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
         <NextSceneModal
           open
           locations={locations}
-          participants={participants}
+          participants={enrichedParticipants}
           userPresent={userPresent}
           rideMode
           requiredTravelerIds={ride.type === "character" ? [ride.id] : []}
           originLocation={location}
           transportMethod="personal_vehicle"
+          currentUser={currentUser}
+          ownedCharacterIds={authority.owned}
           onClose={close}
           onConfirm={(payload) => {
             const owner = ride;
@@ -94,12 +136,13 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
         <NextSceneModal
           open
           locations={locations}
-          participants={participants}
+          participants={enrichedParticipants}
           userPresent={userPresent}
           rideMode
           originLocation={location}
           transportMethod={transport.id}
           currentUser={currentUser}
+          ownedCharacterIds={authority.owned}
           onClose={close}
           onConfirm={(payload) => {
             const chosen = transport;

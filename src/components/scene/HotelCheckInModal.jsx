@@ -25,9 +25,16 @@ export default function HotelCheckInModal({
   onClose,
   saving = false,
   error = null,
+  currentUser = null,
 }) {
-  const rooms = useMemo(() => hotelRoomsWithAvailability(location, workplace), [location, workplace]);
+  const rooms = useMemo(
+    () => hotelRoomsWithAvailability(location, workplace, Date.now(), currentUser?.email || null),
+    [location, workplace, currentUser?.email],
+  );
   const available = rooms.filter((r) => r.available);
+  // Reserving the room's remaining space is the booking account's own choice. It is never
+  // inferred from marriage, romance, friendship or ownership.
+  const [privateRemainder, setPrivateRemainder] = useState(false);
 
   // Who is already staying in this hotel, and in which room.
   const staysByPerson = useMemo(() => {
@@ -42,6 +49,9 @@ export default function HotelCheckInModal({
 
   const room = rooms.find((r) => r.unit.unit_id === unitId) || null;
   const capacity = room ? room.free : 0;
+  const viewerEmail = String(currentUser?.email || "").toLowerCase();
+  const roomBookedByViewer = !!room && (!room.bookingAccount || room.bookingAccount === viewerEmail);
+  const showPrivacyControl = !!room && room.free > 0 && roomBookedByViewer;
   const selectedPeople = candidates.filter((p) => selectedIds.has(p.id));
   const checkableCandidates = candidates.filter((p) => !staysByPerson.has(p.id));
 
@@ -130,14 +140,14 @@ export default function HotelCheckInModal({
             </p>
           )}
           <div className="max-h-56 overflow-y-auto space-y-1">
-            {rooms.map(({ unit, guests, locked, free }) => {
+            {rooms.map(({ unit, guests, locked, free, privateToOthers }) => {
               const isSelected = unit.unit_id === unitId;
               const image = (unit.zone_images || [])[0]?.url || null;
               return (
                 <button
                   key={unit.unit_id}
-                  onClick={() => !locked && free > 0 && selectRoom(unit.unit_id)}
-                  disabled={locked || free === 0}
+                  onClick={() => !locked && free > 0 && !privateToOthers && selectRoom(unit.unit_id)}
+                  disabled={locked || free === 0 || privateToOthers}
                   className={`w-full flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${isSelected ? "border-primary bg-primary/10" : "border-border bg-secondary/50"} ${(locked || free === 0) ? "opacity-60" : ""}`}
                 >
                   {image ? (
@@ -153,6 +163,8 @@ export default function HotelCheckInModal({
                       {unit.residence_type || "Room"} ·{" "}
                       {locked ? (
                         <span className="inline-flex items-center gap-0.5"><Lock className="w-2.5 h-2.5" /> locked</span>
+                      ) : privateToOthers ? (
+                        <span className="inline-flex items-center gap-0.5"><Lock className="w-2.5 h-2.5" /> reserved privately</span>
                       ) : free === 0 ? (
                         <span className="text-rose-400">Occupied</span>
                       ) : guests.length === 0 ? (
@@ -184,6 +196,25 @@ export default function HotelCheckInModal({
           </select>
         </div>
 
+        {/* Optional privacy. The room's capacity and its occupants are untouched: this only
+            decides whether its unoccupied space may be taken by another account. */}
+        {showPrivacyControl && (
+          <button
+            onClick={() => setPrivateRemainder((v) => !v)}
+            className={`w-full flex items-start gap-2 p-2 rounded-xl border text-left transition-colors ${privateRemainder ? "border-primary bg-primary/10" : "border-border bg-secondary/50"}`}
+          >
+            <span className={`w-4 h-4 mt-0.5 rounded border flex items-center justify-center text-[10px] flex-shrink-0 ${privateRemainder ? "bg-primary border-primary text-primary-foreground" : "border-border"}`}>
+              {privateRemainder ? "✓" : ""}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-xs text-foreground">Keep the remaining space private</span>
+              <span className="block text-[10px] text-muted-foreground">
+                No other account can book the rest of this room. Capacity stays the same, and unoccupied space is never recorded as a guest.
+              </span>
+            </span>
+          </button>
+        )}
+
         {error && <p className="text-[11px] text-destructive">{error}</p>}
 
         <div className="flex gap-2">
@@ -191,7 +222,7 @@ export default function HotelCheckInModal({
           <Button
             className="flex-1"
             disabled={!canConfirm}
-            onClick={() => onConfirm?.({ unit: room.unit, nights, participants: selectedPeople })}
+            onClick={() => onConfirm?.({ unit: room.unit, nights, participants: selectedPeople, privateRemainder })}
           >
             {saving ? "Checking in…" : "Confirm check-in"}
           </Button>

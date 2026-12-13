@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buildRideNarrative, rideSeating, rideViewForAction, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
 import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest, resolveArrivalFacility, transportOption } from "@/lib/sceneTransport";
 import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
@@ -262,6 +262,26 @@ export function useSceneRide({
     const shot = transportStageImageRequest(withHub(nextRide));
     if (shot) drawImage(shot);
   };
+
+  /**
+   * THE FIRST PICTURE OF THE JOURNEY.
+   *
+   * A journey carried into this scene (the terminal it opened in) has not drawn its own
+   * first stage yet: the scene it was confirmed in is gone, and the scene that opened in
+   * its place starts with nothing on screen. This draws that first stage once, through the
+   * same request every later stage uses. Board and Continue are untouched, and Refresh stays
+   * manual — no polling, no repeat cycles, one draw per journey.
+   */
+  const initialStageDrawnRef = useRef(false);
+  useEffect(() => {
+    if (initialStageDrawnRef.current) return;
+    if (!ride?.transport) return;
+    if ((ride.stageIndex || 0) !== 0) return;
+    initialStageDrawnRef.current = true;
+    const shot = transportStageImageRequest(withHub(ride));
+    if (shot) drawImage(shot);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ride?.transport?.id, ride?.hub?.id, ride?.stageIndex]);
 
   return { ride, handleRideConfirm, handleArriveAtDestination, buildRideShot, advanceTransportStage };
 }

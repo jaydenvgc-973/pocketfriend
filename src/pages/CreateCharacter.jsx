@@ -238,8 +238,29 @@ export default function CreateCharacter() {
 
   const hasApiKey = userSettings[0]?.openai_api_key ? true : false;
 
+  // Saving the draft must never break character creation. Two things are kept apart:
+  // the information the user entered, and the storage limit of the browser. A draft that
+  // is too large is reduced (inline image data is not persisted; remote URLs are), and if
+  // it still cannot be stored it simply stays in memory for this session. The user keeps
+  // working, and a storage problem is never reported as an AI-generation failure.
+  const isPersistableUrl = (u) => typeof u === "string" && /^https?:\/\//i.test(u);
   const saveDraft = (newData, newStep, newAvatarUrl, newReferenceUrls) => {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ data: newData, step: newStep, avatarUrl: newAvatarUrl, referenceUrls: newReferenceUrls }));
+    const attempt = (avatar, refs) => localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ data: newData, step: newStep, avatarUrl: avatar, referenceUrls: refs }),
+    );
+    const remoteAvatar = isPersistableUrl(newAvatarUrl) ? newAvatarUrl : null;
+    const remoteRefs = (Array.isArray(newReferenceUrls) ? newReferenceUrls : []).filter(isPersistableUrl);
+    try {
+      attempt(remoteAvatar, remoteRefs);
+    } catch {
+      // Still too large: the draft is stored without its images rather than not at all.
+      try {
+        attempt(null, []);
+      } catch {
+        // The browser has no room at all. The draft stays in memory and creation continues.
+      }
+    }
   };
 
   const update = (field, value) => setData(prev => {

@@ -235,7 +235,7 @@ export default function useSceneHotelCheckIn({
     return null;
   };
 
-  const confirm = async ({ unit, nights, participants }) => {
+  const confirm = async ({ unit, nights, participants, privateRemainder = false }) => {
     if (!hotelWorkplace || !unit) return;
     setSaving(true);
     setError(null);
@@ -339,6 +339,16 @@ export default function useSceneHotelCheckIn({
         timestamp: new Date().toISOString(),
       }]);
 
+      // The booking account may reserve the room's remaining space in the same act. The
+      // server is the authority: it accepts this only from the account that booked the room.
+      if (privateRemainder === true) {
+        await base44.functions.invoke("hotelStayRegistry", {
+          action: "setPrivacy",
+          locationId: location.id,
+          unitId: unit.unit_id,
+          enabled: true,
+        }).catch(() => null);
+      }
       refresh();
       setShow(false);
     } catch (e) {

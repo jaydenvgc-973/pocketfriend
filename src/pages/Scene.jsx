@@ -2352,7 +2352,7 @@ export default function Scene() {
         onStayOvernight={isOvernightEligibleLocation(location, activeUnit) ? () => setShowStayOvernight(true) : null}
       />
       {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
-      {hotelCheckIn.show && hotelCheckIn.hotelWorkplace && (<HotelCheckInModal location={location} workplace={hotelCheckIn.hotelWorkplace} candidates={hotelCheckIn.candidates} onConfirm={hotelCheckIn.confirm} onClose={hotelCheckIn.close} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
+      {hotelCheckIn.show && hotelCheckIn.hotelWorkplace && (<HotelCheckInModal location={location} workplace={hotelCheckIn.hotelWorkplace} candidates={hotelCheckIn.candidates} onConfirm={hotelCheckIn.confirm} onClose={hotelCheckIn.close} saving={hotelCheckIn.saving} error={hotelCheckIn.error} currentUser={currentUser} />)}
       {hotelCheckIn.showCheckout && hotelCheckIn.hotelWorkplace && (<HotelCheckoutModal hotelName={hotelCheckIn.hotelWorkplace?.name?.trim() || location?.name || "this hotel"} guests={hotelCheckIn.checkoutCandidates} onConfirm={hotelCheckIn.checkOut} onClose={hotelCheckIn.closeCheckout} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
 
       {/* Go to Sleep / Wake Up / Go Home / Go to Work — asks who, then runs the existing

@@ -21,9 +21,35 @@ function placeOf(label) {
   return String(label || '').replace(/^Visiting\s+/i, '').trim() || null;
 }
 
+/**
+ * Venue staff are people of the PLACE, not characters living a life. They have no sleep,
+ * no hunger and no energy to restore; their availability is the place's operating
+ * conditions and their role. They are never described as Sleeping.
+ *
+ * The Spawn NPC activity is a different thing: those are temporary CHARACTERS with their
+ * own record, so they keep ordinary character status.
+ */
+const isVenueStaff = (subject) => {
+  if (!subject) return false;
+  if (subject.hasRecord === true) return false;
+  const id = String(subject.id || "");
+  if (subject.isNpc === true && (subject.npcType === "staff" || subject.role)) return true;
+  if (id.startsWith("npc_") && subject.npcType !== "customer") return true;
+  return false;
+};
+
 export function whoIsHereStatus({ person, record = null, locationMap = {}, inThisSpace = false, userPresent = true }) {
   const subject = record || person;
   if (!subject?.id) return null;
+
+  if (isVenueStaff(subject)) {
+    return {
+      state: inThisSpace ? 'here' : 'out',
+      label: inThisSpace ? (userPresent ? 'With you' : 'Here now') : 'On duty',
+      detail: subject.role || subject.name || null,
+    };
+  }
+
   const live = getCharacterLivePresence(subject, locationMap);
 
   // Physically here, in the space this scene occupies.

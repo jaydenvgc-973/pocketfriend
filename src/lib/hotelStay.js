@@ -26,6 +26,62 @@ export const MAX_HOTEL_OCCUPANTS = 3;
 
 export const hotelStayKey = (unitId) => `hotel_stay:${unitId}`;
 
+/**
+ * PRIVATE REMAINDER — the booking account's own choice about a room's unoccupied space.
+ *
+ * Capacity, occupancy and availability are three different things. A room for three holding
+ * two people has one space free; the account that booked it may reserve that space so no
+ * other account can take it. Nothing is written as an occupant: this is a privacy choice,
+ * not a guest, and the room's maximum occupancy never changes.
+ *
+ *   hotel_private:<unitId>   JSON { enabled, booked_by, set_at }
+ *
+ * It lasts exactly as long as the reservation that set it. When that room's stays are gone
+ * the choice is cleared, so it never carries into a later, unrelated reservation.
+ */
+export const hotelPrivacyKey = (unitId) => `hotel_private:${unitId}`;
+
+export function readUnitPrivacy(context, unitId) {
+  if (!unitId) return null;
+  const raw = (context || {})[hotelPrivacyKey(unitId)];
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return { enabled: parsed.enabled === true, booked_by: String(parsed.booked_by || "").toLowerCase() || null };
+  } catch {
+    return null;
+  }
+}
+
+export function writeUnitPrivacy(context, unitId, value) {
+  const next = { ...(context || {}) };
+  if (!unitId) return next;
+  if (value && value.enabled) next[hotelPrivacyKey(unitId)] = JSON.stringify({ enabled: true, booked_by: value.booked_by || null, set_at: new Date().toISOString() });
+  else delete next[hotelPrivacyKey(unitId)];
+  return next;
+}
+
+/** The account that booked this room — the earliest active stay's booking account. */
+export function bookingAccountOf(context, unitId, now = Date.now()) {
+  const stays = activeGuestsOf(context, unitId, now);
+  const withOwner = stays.filter((s) => s.booked_by);
+  if (withOwner.length === 0) return null;
+  return withOwner
+    .slice()
+    .sort((a, b) => new Date(a.check_in_at || 0) - new Date(b.check_in_at || 0))[0]
+    .booked_by.toLowerCase();
+}
+
+/** Whether this viewer may use the room's remaining space. */
+export function mayUseRemainingSpace(context, unitId, viewerEmail) {
+  const privacy = readUnitPrivacy(context, unitId);
+  if (!privacy?.enabled) return true;
+  const email = String(viewerEmail || "").toLowerCase();
+  if (!email) return false;
+  return email === privacy.booked_by;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** True when this business is a hotel. */
@@ -102,13 +158,25 @@ export function activeGuestsOf(context, unitId, now = Date.now()) {
  * is not full, is not locked against additional assignments, and is not occupied by someone
  * else's stay that leaves no space.
  */
-export function hotelRoomsWithAvailability(location, workplace, now = Date.now()) {
+export function hotelRoomsWithAvailability(location, workplace, now = Date.now(), viewerEmail = null) {
   const context = location?.resident_housing_context || {};
   return hotelRoomsOf(location, workplace).map((unit) => {
     const guests = activeGuestsOf(context, unit.unit_id, now);
     const locked = isResidenceLocked(context, unit.unit_id);
     const free = Math.max(0, MAX_HOTEL_OCCUPANTS - guests.length);
-    return { unit, guests, locked, free, available: !locked && free > 0 };
+    const privacy = readUnitPrivacy(context, unit.unit_id);
+    const privateToOthers = !!privacy?.enabled && !!viewerEmail
+      && String(viewerEmail).toLowerCase() !== privacy.booked_by;
+    return {
+      unit,
+      guests,
+      locked,
+      free,
+      privacy,
+      bookingAccount: bookingAccountOf(context, unit.unit_id, now),
+      privateToOthers,
+      available: !locked && free > 0 && !privateToOthers,
+    };
   });
 }
 

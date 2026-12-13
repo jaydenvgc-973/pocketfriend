@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildNextSceneDestinations, filterNextSceneDestinations, parentOwnZoneNames, parentEntryPointZones } from "@/lib/nextSceneDestinations";
 import { DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
-import { journeyBlockReason, passengerRejection, WORLD_BOUNDARY_REASON } from "@/lib/transportEligibility";
+import { journeyBlockReason, passengerRejection } from "@/lib/transportEligibility";
+import { resolveArrivalFacility, transportOption } from "@/lib/sceneTransport";
 
 /**
  * NextSceneModal — a scene-transition control, not an in-world action.
@@ -38,6 +39,9 @@ export default function NextSceneModal({
   originLocation = null,
   transportMethod = null,
   currentUser = null,
+  // The account's own character records, resolved from the authoritative ownership fields.
+  // A scene participant list is a projection and cannot prove who owns whom.
+  ownedCharacterIds = null,
 }) {
   const [query, setQuery] = useState("");
   const [destinationId, setDestinationId] = useState("");
@@ -59,7 +63,7 @@ export default function NextSceneModal({
       const person = participants.find((p) => p.id === id);
       if (!person) return false;
       const dest = locations.find((l) => l.id === destinationId) || null;
-      return !passengerRejection(person, { methodId: transportMethod, origin: originLocation, destination: dest, locations, currentUser });
+      return !passengerRejection(person, { methodId: transportMethod, origin: originLocation, destination: dest, locations, currentUser, ownedCharacterIds });
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destinationId, spaceKey]);
@@ -73,6 +77,12 @@ export default function NextSceneModal({
   const sections = buildNextSceneDestinations(locations);
   const filtered = filterNextSceneDestinations(sections, query);
   const destination = locations.find((l) => l.id === destinationId) || null;
+  // A flight lands at an airport. When the chosen place sits inside a Destination World,
+  // the flight resolves to that World's own existing aviation facility — a hotel, residence
+  // or restaurant is never presented as where the plane arrives.
+  const planeArrival = transportMethod === "plane" && destination
+    ? resolveArrivalFacility({ option: transportOption("plane"), destination, locations })
+    : null;
   const destinationChildren = sections.find((s) => s.location.id === destinationId)?.children || [];
   const selectedSpace = destinationChildren.find((c) => c.key === spaceKey) || null;
   // A chosen space narrows the room choices to its own rooms. The property itself offers
@@ -97,6 +107,7 @@ export default function NextSceneModal({
     destination,
     locations,
     currentUser,
+    ownedCharacterIds,
   });
   const anySelectedRejected = travelerIds.some((id) => !!rejectionFor(participants.find((p) => p.id === id)));
 
@@ -201,7 +212,15 @@ export default function NextSceneModal({
             })}
           </div>
           {anyBlocked && (
-            <p className="text-[10px] text-amber-500 leading-relaxed">{DESTINATION_BLOCK_REASON} {WORLD_BOUNDARY_REASON} Those destinations stay listed but cannot be chosen for this journey.</p>
+            <p className="text-[10px] text-amber-500 leading-relaxed">{DESTINATION_BLOCK_REASON} Those destinations stay listed but cannot be chosen for this journey.</p>
+          )}
+          {/* An aircraft lands at an airport. When the chosen place is inside a Destination
+              World, the flight resolves to that World's own airport and says so — a hotel,
+              a residence or a restaurant is never presented as the plane's destination. */}
+          {planeArrival && (
+            <p className="text-[10px] text-primary leading-relaxed">
+              The flight arrives at {planeArrival.name}. From there, local transportation or the location selector takes you anywhere else you can reach.
+            </p>
           )}
 
           {zones.length > 1 && (
@@ -265,11 +284,11 @@ export default function NextSceneModal({
           <Button
             disabled={!canConfirm}
             onClick={() => onConfirm({
-              destination,
-              zoneName,
-              unitId,
-              environmentId: selectedSpace?.environmentId || "",
-              spaceLabel: selectedSpace?.name || null,
+              destination: planeArrival ? { id: planeArrival.locationId, name: planeArrival.name } : destination,
+              zoneName: planeArrival ? planeArrival.zoneName : zoneName,
+              unitId: planeArrival ? planeArrival.unitId : unitId,
+              environmentId: planeArrival ? "" : (selectedSpace?.environmentId || ""),
+              spaceLabel: planeArrival ? planeArrival.spaceLabel : (selectedSpace?.name || null),
               // Only people who are actually eligible for THIS journey are handed over.
               travelerIds: travelerIds.filter((id) => !rejectionFor(participants.find((p) => p.id === id))),
               mode,
