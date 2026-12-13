@@ -112,7 +112,7 @@ export default function ChatActionsMenu({ visible = {}, onSelect }) {
             transition={{ duration: 0.2 }}
             className="fixed top-20 inset-x-0 z-50 flex items-center justify-center">
             
-              <div className="bg-card border border-border rounded-3xl shadow-2xl p-5 w-72">
+              <div className="bg-card border border-border rounded-3xl shadow-2xl p-5 w-82">
               
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-base font-semibold text-foreground">Apps</h2>
