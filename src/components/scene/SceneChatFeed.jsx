@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import SceneProductCard from "@/components/scene/SceneProductCard";
 import DateSeparator from "@/components/chat/DateSeparator";
 import { getPresenceAtLocation } from "@/lib/travelPresenceResolver";
-import { formatClockTime, formatFullDate, localDateKey, timeZoneForLocation } from "@/lib/timeZone";
+import { DEFAULT_TIME_ZONE, formatClockTime, formatFullDate, localDateKey, timeZoneForLocation } from "@/lib/timeZone";
 
 /**
  * SceneChatFeed — the scene's transcript and its "who is here" line.
@@ -54,6 +54,16 @@ export default function SceneChatFeed({
   // The clock that governs this place: the World's own time when it belongs to one,
   // otherwise the account's Application Time.
   const timeZone = resolvedTimeZone || timeZoneForLocation(location, settings);
+  // The moment this scene was opened. A line written before it was recorded under the
+  // established Eastern context and keeps it: changing Application Time or World Time
+  // never retroactively moves an experience to another local date.
+  const sceneOpenedAt = React.useRef(null);
+  if (!sceneOpenedAt.current) sceneOpenedAt.current = Date.now();
+  const zoneOf = (msg) => {
+    if (msg?.time_zone) return msg.time_zone;
+    const made = msg?.created_date ? Date.parse(msg.created_date) : null;
+    return made && made >= sceneOpenedAt.current ? timeZone : DEFAULT_TIME_ZONE;
+  };
   let lastDateKey = null;
 
   return (
@@ -77,15 +87,17 @@ export default function SceneChatFeed({
           // A real midnight transition, read from this line's own occurrence time. Nothing
           // is invented and no separator is repeated on a remount: the day key is compared
           // with the previous line in the transcript, so it is derived, never stored.
-          const dateKey = msg.timestamp ? localDateKey(msg.timestamp, timeZone) : null;
+          // Each line is read by the clock that applied when it was written.
+          const msgZone = zoneOf(msg);
+          const dateKey = msg.timestamp ? localDateKey(msg.timestamp, msgZone) : null;
           const showSeparator = !!dateKey && dateKey !== lastDateKey;
           if (dateKey) lastDateKey = dateKey;
           const clock = msg.timestamp && msg.sender !== "narrative" && msg.sender !== "stage"
-            ? formatClockTime(msg.timestamp, timeZone)
+            ? formatClockTime(msg.timestamp, msgZone)
             : null;
           return (
             <React.Fragment key={msg.id}>
-              {showSeparator && <DateSeparator label={formatFullDate(msg.timestamp, timeZone)} />}
+              {showSeparator && <DateSeparator label={formatFullDate(msg.timestamp, msgZone)} />}
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`flex gap-2 ${msg.sender === "user" ? "justify-end" : msg.sender === "narrative" || msg.sender === "stage" || msg.sender === "activity" ? "justify-center" : msg.sender === "product" ? "justify-center" : "justify-start"}`}>
                 {msg.sender === "activity" ? <span className={`text-[11px] italic px-3 py-1.5 rounded-full max-w-xs text-center border ${msg.is_canon_event ? "text-foreground/80 bg-secondary/60 border-border" : "text-primary/80 bg-primary/5 border-primary/20"}`}><span className="not-italic mr-1">{msg.is_canon_event ? "✓" : "→"}</span>{msg.emoji ? `${msg.emoji} ` : ""}{msg.content}</span> : msg.sender === "narrative" ? <span className="text-xs text-muted-foreground italic bg-secondary/50 px-3 py-1.5 rounded-full max-w-xs text-center">{msg.is_canon_event ? `Already happened: ${msg.content}` : msg.content}</span> : msg.sender === "stage" ? <span className="text-[11px] text-primary/70 italic bg-primary/5 border border-primary/20 px-3 py-1.5 rounded-full max-w-xs text-center">Direction: {msg.content}</span> : msg.sender === "product" ? <SceneProductCard msg={msg} settings={settings} location={location} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={onTryOn} onPlayWith={onPlayWith} onTestVehicle={onTestVehicle} /> : msg.sender === "character" ? <React.Fragment><div className="w-7 h-7 rounded-full bg-secondary flex items-center justify-center flex-shrink-0 overflow-hidden mt-0.5">{msg.avatarUrl ? <img src={msg.avatarUrl} alt={msg.senderName} className="w-full h-full object-cover" /> : <span className="text-xs font-bold text-foreground">{msg.senderName?.[0]}</span>}</div><div className="max-w-[75%]"><p className="text-[10px] text-muted-foreground mb-0.5">{msg.senderName}{clock ? ` · ${clock}` : ""}</p><div className="bg-card border border-border rounded-2xl rounded-tl-sm px-3 py-2"><p className="text-sm text-foreground">{msg.content}</p></div></div></React.Fragment> : <div className="max-w-[75%]"><div className="bg-primary rounded-2xl rounded-tr-sm px-3 py-2"><p className="text-sm text-primary-foreground">{msg.content}</p></div>{clock && <p className="text-[10px] text-muted-foreground mt-0.5 text-right">{clock}</p>}</div>}
               </motion.div>

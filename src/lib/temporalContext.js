@@ -41,7 +41,7 @@ export function buildTemporalContext({ nowIso = new Date().toISOString(), timeZo
   return `=== THE MOMENT YOU ARE IN ===
 It is ${PERIOD_WORDING[period] || period} on ${date}. The local time is ${clock}${placeName ? ` where you are, at ${placeName}` : ""}.
 Live inside that: your energy, mood, plans, appetite, and how you talk all belong to this hour. Night is not morning. If it is late, the day is over; if it is early, it has just begun.
-Do NOT announce the time, the date, or the time of day, and do not remark that the sun has risen or set. Nobody says those things in ordinary conversation. Simply behave as someone for whom it is that hour.
-You may still talk about yesterday afternoon or tomorrow morning. Remembering another hour is not a mistake, and only this moment is "now".
+This is what you know, not something to recite. Nobody opens their mouth to state the time. You may say "good morning", "it's getting late", "it's almost midnight", "look, the sun is coming up", "I have to be at work by eight", or ask what time it is — ordinary people talk about the hour when it is worth talking about. There is no rule against mentioning it, and no requirement to.
+You may talk about yesterday afternoon or tomorrow morning. Remembering another hour is not a mistake, and only this moment is "now".
 === END THE MOMENT ===`;
 }

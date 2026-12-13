@@ -1129,6 +1129,10 @@ export default function Scene() {
     const romantic = isRomanticMoment(action) && actor?.id && target?.id
       ? await resolveRomanticMoment({ action, actor, target, location, characters: [...(characters || []), ...(sceneCharacters || []), ...(observeCast || [])], userDisplayName: displayName })
       : null;
+    // No outcome was established (a technical failure). Nothing happened and nothing is
+    // invented: no line, no picture, no relationship change, no memory, no pregnancy check.
+    // The interaction is simply left for the user to initiate again.
+    if (romantic?.unresolved) return;
     // The direction names the person taking the action, so the moment belongs to them
     // and never to the absent observer.
     // An interface-only title never becomes character vocabulary: where the strip's name
@@ -1383,10 +1387,12 @@ export default function Scene() {
 
   // The Life Journal is written while the scene is still going — every few actual messages,
   // for everyone who was there for them. The exit writes only what is still unrecorded.
-  const { cursorRef: journalCursorRef } = useSceneLifeJournalCadence({
+  const { cursorsRef: journalCursorRef } = useSceneLifeJournalCadence({
     participants: observeMode ? observeCast : [...selectedNpcs, ...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id))],
     location, messages, presenceWindows: presenceWindowsRef.current, userDisplayName: displayName,
     ownerEmail: currentUser?.email, userPresent: !observeMode,
+    // Everyone the scene knows about, so a person who has already left is still written for.
+    roster: characters,
   });
 
   // The scene's single completion (Life Journal + exit memory), shared by every exit path.
@@ -1399,6 +1405,7 @@ export default function Scene() {
     sceneCharacters, location, messages, displayName,
     ownerEmail: currentUser?.email, presenceWindows: presenceWindowsRef.current,
     journalFromIndexRef: journalCursorRef,
+    roster: characters,
   });
 
 
@@ -1777,6 +1784,9 @@ export default function Scene() {
     const romantic = isRomanticMoment(action) && actors.length === 2
       ? await resolveRomanticMoment({ action, actor: actors[0], target: actors[1], location, characters: [...(characters || []), ...(observeCast || [])], userDisplayName: displayName })
       : null;
+    // A watched moment whose outcome could not be established is not performed at all —
+    // no invented acceptance, no invented refusal, nothing recorded.
+    if (romantic?.unresolved) return;
     setActionCooldown(true);
     try {
       const actionImageFn = ACTION_IMAGE_PROMPTS[action.id];

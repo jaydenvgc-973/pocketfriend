@@ -30,13 +30,15 @@ export default function useSceneLifeJournalCadence({
   ownerEmail,
   userPresent = true,
   enabled = true,
+  roster = [],
 }) {
-  // The position in the transcript that has already been written.
-  const cursorRef = useRef(0);
+  // What has already been written, for each person separately. One person's entry being
+  // saved never marks another person's experience as recorded.
+  const cursorsRef = useRef({});
   const spokenRef = useRef(0);
   const runningRef = useRef(false);
   const argsRef = useRef(null);
-  argsRef.current = { participants, location, messages, presenceWindows, userDisplayName, ownerEmail, userPresent };
+  argsRef.current = { participants, location, messages, presenceWindows, userDisplayName, ownerEmail, userPresent, roster };
 
   useEffect(() => {
     if (!enabled) return;
@@ -50,11 +52,11 @@ export default function useSceneLifeJournalCadence({
 
     runningRef.current = true;
     spokenRef.current = spoken;
-    writeSceneLifeEvents({ ...current, fromIndex: cursorRef.current })
-      .then((written) => {
-        // Only a completed write moves the cursor: an experience that failed to be written
-        // is still unrecorded, and the next entry (or the exit) picks it up.
-        if (written > 0) cursorRef.current = current.messages.length;
+    writeSceneLifeEvents({ ...current, fromIndex: 0, characterCursors: cursorsRef.current })
+      .then((res) => {
+        // Only the people whose entry actually saved are advanced. A failed write leaves
+        // that person's experience unrecorded for the next entry, or for the exit.
+        (res?.writtenIds || []).forEach((id) => { cursorsRef.current[id] = res.upTo; });
       })
       .catch((err) => {
         console.error("[sceneJournalCadence] ✗ Life Journal entry failed:", err?.message || err);
@@ -62,5 +64,5 @@ export default function useSceneLifeJournalCadence({
       .finally(() => { runningRef.current = false; });
   }, [messages.length, enabled]);
 
-  return { cursorRef };
+  return { cursorsRef };
 }

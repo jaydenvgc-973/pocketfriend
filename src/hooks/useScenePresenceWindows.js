@@ -16,13 +16,24 @@ export default function useScenePresenceWindows(participantKey, messagesLengthRe
     const at = messagesLengthRef.current;
     const windows = windowsRef.current;
     const present = new Set(participantKey ? participantKey.split(",") : []);
+    // Leaving closes the period that was open. It never erases it.
     Object.keys(windows).forEach((id) => {
-      if (!present.has(id) && !Number.isInteger(windows[id].to)) windows[id].to = at;
+      const periods = windows[id]?.periods || [];
+      const open = periods[periods.length - 1];
+      if (!present.has(id) && open && !Number.isInteger(open.to)) open.to = at;
     });
     present.forEach((id) => {
       if (!id) return;
-      if (!windows[id]) windows[id] = { from: at };
-      else if (Number.isInteger(windows[id].to)) delete windows[id].to; // came back
+      if (!windows[id]) {
+        windows[id] = { periods: [{ from: at }] };
+        return;
+      }
+      // Coming back opens a NEW period. The earlier one keeps its own end, so the time
+      // they were away is never treated as time they were present.
+      const periods = windows[id].periods || [];
+      const open = periods[periods.length - 1];
+      if (!open || Number.isInteger(open.to)) periods.push({ from: at });
+      windows[id].periods = periods;
     });
   }, [participantKey]);
 

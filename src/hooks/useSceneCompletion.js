@@ -22,9 +22,10 @@ export function useSceneCompletion({
   displayName,
   ownerEmail,
   presenceWindows = null,
-  // Where the ongoing recording already got to. The exit writes only what is still
-  // unrecorded, so an experience is never journalled twice.
+  // Where the ongoing recording already got to, per person. The exit writes only what is
+  // still unrecorded for each of them, so an experience is never journalled twice.
   journalFromIndexRef = null,
+  roster = [],
 }) {
   // Only the people who were actually taking part keep a memory of the scene: a character
   // the user deselected is not a participant, so the exit is not written for them.
@@ -56,6 +57,9 @@ export function useSceneCompletion({
     ownerEmail,
     // Each person's own part of the scene, so nobody remembers what they did not witness.
     presenceWindows,
+    // Everyone the scene knows about, so someone who has already left can still be written
+    // for from their own record.
+    roster,
     // Watching means the account holder is not in the scene: their journal entry must not
     // place them there or describe anything as their instruction.
     userPresent: !observeMode,
@@ -69,10 +73,13 @@ export function useSceneCompletion({
     return writeSceneLifeEvents({
       ...journalArgsRef.current,
       outcome,
-      fromIndex: journalFromIndexRef?.current ?? 0,
+      // Each person's own recorded position, so the exit writes only what is still
+      // unrecorded for them — including anyone the ongoing recording could not write.
+      characterCursors: journalFromIndexRef?.current || null,
+      fromIndex: 0,
     }).catch((err) => {
       console.error("[sceneCompletion] ✗ Journal write failed:", err?.message || err);
-      return 0;
+      return { written: 0, writtenIds: [], upTo: 0 };
     });
   };
 

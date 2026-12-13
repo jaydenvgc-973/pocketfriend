@@ -54,7 +54,7 @@ function quirks(person) {
  * One person's own record, as it actually stands — the attributes the app already keeps.
  * Nothing is inferred, and nothing is filled in to make an outcome easier.
  */
-export function describePerson(person) {
+export function describePerson(person, feelings = null) {
   if (!person) return "No record.";
   const lines = [
     `Name: ${person.name || person.display_name || "unknown"}`,
@@ -68,19 +68,64 @@ export function describePerson(person) {
     `Emotional state right now: ${person.emotional_state || "not recorded"}`,
     `Communication style: ${person.communication_style || "not recorded"}`,
   ];
-  // The established relationship dimensions, each on its own — never merged into one.
-  const dims = [
-    ["Social Pull", person.attraction_level],
-    ["Romantic", person.romantic_level],
-    ["Friendship", person.friendship_level],
-    ["Trust", person.trust_level],
-    ["Respect", person.user_respect_level],
-    ["Chosen family", person.chosen_family_level],
-    ["Relational jealousy", person.relational_jealousy],
-    ["Envy jealousy", person.envy_jealousy],
-  ].filter(([, v]) => num(v) !== null);
-  if (dims.length > 0) lines.push(`How they stand with the other person: ${dims.map(([k, v]) => `${k} ${num(v)}/100`).join(", ")}`);
+  // How they stand with THIS person, taken from the directional record between the two of
+  // them — never from the numbers on their own character record, which describe how they
+  // stand with the account holder and with nobody else.
+  if (feelings) {
+    const dims = Object.entries(feelings)
+      .filter(([, v]) => num(v) !== null)
+      .map(([k, v]) => `${k} ${num(v)}/100`);
+    if (dims.length > 0) lines.push(`How they stand with THIS person: ${dims.join(", ")}`);
+    if (feelings.established) lines.push(`Established relationship between them: ${feelings.established}`);
+    if (feelings.boundary) lines.push(`Boundary on record: ${feelings.boundary}`);
+  }
   return lines.join("\n");
+}
+
+/**
+ * How one person stands with another, from the established directional records.
+ *
+ * Character → character lives in CharacterRelationship (source_character_id = the person
+ * whose feelings these are). Character → account holder lives in RelationshipState. The
+ * numbers on the character record itself are never used for this: they are the character's
+ * relationship with the user, not with whoever is standing in front of them.
+ *
+ * Social Pull is reported by its own established meaning — how drawn they are to this
+ * person as a person, socially and personally. It is not romantic interest, and physical
+ * attraction is only one possible part of it, never the whole of it.
+ */
+async function loadFeelings({ from, to, toIsUser }) {
+  if (!from?.id || !to?.id) return null;
+  if (toIsUser) {
+    const rows = await base44.entities.RelationshipState.filter({ character_id: from.id }).catch(() => []);
+    const r = rows?.[0];
+    if (!r) return null;
+    return {
+      "Social Pull": r.attraction_score,
+      Romantic: r.romantic_score,
+      Friendship: r.friendship_score,
+      Trust: r.trust_score,
+      Respect: r.respect_score,
+      "Chosen family": r.family_score,
+      Tension: r.tension_score,
+      established: r.relationship_label || null,
+    };
+  }
+  const rows = await base44.entities.CharacterRelationship
+    .filter({ source_character_id: from.id, target_character_id: to.id })
+    .catch(() => []);
+  const r = rows?.[0];
+  if (!r) return null;
+  return {
+    "Social Pull": r.attraction_level,
+    Friendship: r.friendship_level,
+    Trust: r.trust_level,
+    Respect: r.respect_level,
+    Familiarity: r.familiarity_level,
+    Tension: r.tension_level,
+    established: `${r.relationship_type || "acquaintance"}${r.label_from_source_perspective ? ` — "${r.label_from_source_perspective}"` : ""}${r.is_family ? ", family" : ""}${r.is_household_member ? ", live together" : ""}`,
+    boundary: r.is_hidden ? "kept private from others" : null,
+  };
 }
 
 /**
@@ -99,19 +144,28 @@ export async function resolveRomanticMoment({ action, actor, target, location, c
   const targetRecord = (characters || []).find((c) => c.id === target?.id) || target || null;
   const actorRecord = (characters || []).find((c) => c.id === actor?.id) || actor || null;
 
+  // The actual directional relationship between these two specific people, each side read
+  // on its own. One person's feelings never establish the other's.
+  const actorIsUser = actor?.isUser === true || actor?.id === "user";
+  const targetIsUser = target?.isUser === true || target?.id === "user";
+  const [targetFeelings, actorFeelings] = await Promise.all([
+    loadFeelings({ from: targetRecord, to: actorIsUser ? { id: "user" } : actorRecord, toIsUser: actorIsUser }).catch(() => null),
+    loadFeelings({ from: actorRecord, to: targetIsUser ? { id: "user" } : targetRecord, toIsUser: targetIsUser }).catch(() => null),
+  ]);
+
   const prompt = `Two people are in a scene together at ${location?.name || "a place"}. ${actorName} has just offered ${inWoname(actionId)} to ${targetName}.
 
 Decide ONLY what ${targetName} actually does, from who ${targetName} actually is. This is not a score, a roll, or a threshold: read the record below and answer as that person would, in this moment.
 
 === ${targetName.toUpperCase()} — THEIR OWN ESTABLISHED RECORD ===
-${describePerson(targetRecord)}
+${describePerson(targetRecord, targetFeelings)}
 
 === ${actorName.toUpperCase()} — WHO IS OFFERING IT ===
-${describePerson(actorRecord)}
+${describePerson(actorRecord, actorFeelings)}
 
 HOW TO DECIDE (all of these matter, none of them decides alone):
 - Their sexual orientation is real. A gay man is gay; discretion is not a different orientation, and being discreet does not make him less gay. A gay man may still enjoy attention from a woman without wanting her. Never treat an orientation as automatic attraction toward anyone, and never change it.
-- Social Pull is not physical attraction, friendship is not romance, trust is not consent to intimacy, and a compatible orientation is not individual attraction.
+- Social Pull is how drawn they are to this person as a person, socially and personally. It is not romantic interest. Physical attraction can be one part of it, but Social Pull also exists between people who feel none at all, so a high value never means they want to be kissed. Friendship is not romance, trust is not consent to intimacy, and a compatible orientation is not individual attraction.
 - Their actual traits and quirks matter, individually: a flirtatious person may reciprocate playfully with no romantic feeling; a reserved person may be flustered despite real attraction; a rude or bold person may be blunt; someone who loves attention may enjoy it and still feel nothing romantic.
 - Their established feelings toward THIS person matter, in their own dimensions. Two people deeply in love are naturally affectionate, not difficult. One person's love never establishes the other's.
 - A willing moment does not require romance. Consenting adults may flirt or kiss because they enjoy it, are spontaneous, or find themselves in a playful situation, with no love or commitment implied. Do not impose romance, and do not impose refusal.
@@ -128,14 +182,8 @@ RULES FOR WHAT YOU RETURN:
 Return JSON only:
 {"accepted": true or false, "tone": "romantic" | "playful" | "tender" | "awkward" | "hesitant" | "warm" | "declined", "what_happened": "...", "response_direction": "...", "image_direction": "...", "relationship_note": "..."}`;
 
-  const fallback = {
-    accepted: false,
-    tone: "hesitant",
-    what_happened: `${actorName} offered ${inWorld} to ${targetName}, and ${targetName} did not take it up.`,
-    response_direction: `${targetName} does not go along with it, and answers as themselves.`,
-    image_direction: `clear distance between them, ${targetName} turned slightly away with an unreadable expression, ${actorName} left mid-gesture, ordinary clothing and the place unchanged`,
-    relationship_note: "nothing changed",
-  };
+  // There is no default outcome. A moment whose outcome was never established stays
+  // unresolved — it is never written as a refusal, and never as an acceptance.
 
   try {
     const res = await base44.integrations.Core.InvokeLLM({
@@ -154,20 +202,24 @@ Return JSON only:
     });
     const parsed = typeof res === "string" ? JSON.parse(res) : res;
     const text = String(parsed?.what_happened || "").trim();
-    if (!text) return fallback;
+    if (!text) {
+      console.error("[romanticMoment] ✗ No outcome was established for this moment — it stays unresolved.");
+      return { unresolved: true };
+    }
     return {
+      unresolved: false,
       accepted: parsed?.accepted === true,
       tone: String(parsed?.tone || (parsed?.accepted ? "warm" : "declined")),
       what_happened: text,
-      response_direction: String(parsed?.response_direction || "").trim() || fallback.response_direction,
-      image_direction: String(parsed?.image_direction || "").trim() || fallback.image_direction,
+      response_direction: String(parsed?.response_direction || "").trim() || `${targetName} answers as themselves, in their own voice.`,
+      image_direction: String(parsed?.image_direction || "").trim(),
       relationship_note: String(parsed?.relationship_note || "").trim() || "nothing changed",
     };
   } catch (err) {
-    // A failed resolution is a failure, never an assumed acceptance. The moment is not
-    // represented as having happened.
-    console.error("[romanticMoment] ✗ Outcome could not be resolved:", err?.message || err);
-    return fallback;
+    // A technical failure is not a character's decision. Nothing is invented in its place:
+    // no acceptance, no refusal, no narrative, no image, no relationship change, no memory.
+    console.error("[romanticMoment] ✗ Outcome could not be resolved — the moment stays unresolved:", err?.message || err);
+    return { unresolved: true, error: err?.message || String(err) };
   }
 }
 

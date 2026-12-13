@@ -1,19 +1,31 @@
 {
   "name": "TimeZoneSetting",
   "type": "object",
-  "description": "One authoritative time zone configuration per scope. scope=account is an account's Application Time (Settings and Profile read and write the SAME record). scope=world is one World's own World Time (set in the World editor, and readable by anyone who can visit that World). A time zone is never duplicated: a scope has at most one record, and nothing here changes when an event actually happened.",
+  "description": "One authoritative time zone configuration per scope. scope=account is an account's Application Time (Settings and Profile read and write the SAME record). scope=world is one World's own World Time. A time zone is never duplicated: a scope has at most one record. World Time is administrator-only: an ordinary account manages its own Application Time and can never create, change or delete a World's time configuration. Eastern Time is the default and fallback for both scopes.",
   "rls": {
     "create": {
       "$or": [
         {
-          "user_condition": {
-            "role": "user"
-          }
+          "$and": [
+            {
+              "data.scope": "world"
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
         },
         {
-          "user_condition": {
-            "role": "admin"
-          }
+          "$and": [
+            {
+              "data.scope": "account"
+            },
+            {
+              "data.owner_email": "{{user.email}}"
+            }
+          ]
         }
       ]
     },
@@ -35,24 +47,52 @@
     "update": {
       "$or": [
         {
-          "data.owner_email": "{{user.email}}"
+          "$and": [
+            {
+              "data.scope": "world"
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
         },
         {
-          "user_condition": {
-            "role": "admin"
-          }
+          "$and": [
+            {
+              "data.scope": "account"
+            },
+            {
+              "data.owner_email": "{{user.email}}"
+            }
+          ]
         }
       ]
     },
     "delete": {
       "$or": [
         {
-          "data.owner_email": "{{user.email}}"
+          "$and": [
+            {
+              "data.scope": "world"
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
         },
         {
-          "user_condition": {
-            "role": "admin"
-          }
+          "$and": [
+            {
+              "data.scope": "account"
+            },
+            {
+              "data.owner_email": "{{user.email}}"
+            }
+          ]
         }
       ]
     }
@@ -72,7 +112,7 @@
     },
     "owner_email": {
       "type": "string",
-      "description": "Account that owns this configuration. For scope=account it is the account itself; for scope=world it is the account that configured the World."
+      "description": "Account that owns this configuration. For scope=account it is the account itself; for scope=world it is the administrator who configured the World."
     },
     "owner_user_id": {
       "type": "string"

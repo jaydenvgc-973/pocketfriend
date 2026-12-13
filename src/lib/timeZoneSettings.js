@@ -91,17 +91,19 @@ export async function saveWorldTimeZone({ world, timeZone, email, userId }) {
  *   - A standalone place is read by ITS OWNER's Application Time, never by the visitor's.
  *   - Anything with no owner time recorded stays on Eastern Time.
  */
-export function resolveLocationTimeZone(location, { accountZone = DEFAULT_TIME_ZONE, worldZones = {}, accountZones = {} } = {}) {
-  if (!location) return safeTimeZone(accountZone);
-  if (isWorldLocation(location)) return safeTimeZone(worldZones[location.id] || location.time_zone || accountZone);
+export function resolveLocationTimeZone(location, { worldZones = {}, accountZones = {}, ownerZone = null } = {}) {
+  if (!location) return DEFAULT_TIME_ZONE;
+  // A World is read by its own World Time. When none has been configured it is on Eastern
+  // Time — never on whichever account happens to be standing in it.
+  if (isWorldLocation(location)) return safeTimeZone(worldZones[location.id] || location.time_zone);
   if (location.time_zone) return safeTimeZone(location.time_zone);
+  // A standalone place is read by ITS OWNER's Application Time. The owner's configuration
+  // is the one resolved here (readable through the server when it belongs to another
+  // account); a visitor's Application Time never becomes it.
   const owner = String(location.owner_email || "").toLowerCase();
-  const viewer = String(accountZone || "").toLowerCase();
+  if (ownerZone) return safeTimeZone(ownerZone);
   if (owner && accountZones[owner]) return safeTimeZone(accountZones[owner]);
-  // Someone else's place, with no owner time readable here: it keeps the app's established
-  // default rather than silently borrowing the visitor's clock.
-  if (owner && accountZone && owner !== viewer) return DEFAULT_TIME_ZONE;
-  return safeTimeZone(accountZone);
+  return DEFAULT_TIME_ZONE;
 }
 
 /** The common zones offered in the settings control. Any valid zone can still be stored. */

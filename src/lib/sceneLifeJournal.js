@@ -90,9 +90,24 @@ export async function writeSceneLifeEvents({
   outcome = null,
   userPresent = true,
   fromIndex = 0,
+  roster = [],
+  characterCursors = null,
 }) {
-  const cast = realParticipants(participants);
-  if (!location?.name || cast.length === 0) return 0;
+  // Everyone who actually took part in what is being recorded — including people who have
+  // since left the scene or are no longer in the current selection. Their record is resolved
+  // from the scene's roster when they are no longer part of the current cast.
+  const byId = new Map();
+  [...(roster || []), ...(participants || [])].forEach((c) => { if (c?.id && !byId.has(c.id)) byId.set(c.id, c); });
+  const windowIds = presenceWindows ? Object.keys(presenceWindows) : [];
+  const everyone = [
+    ...(participants || []),
+    ...windowIds
+      .filter((id) => !(participants || []).some((p) => p?.id === id))
+      .map((id) => byId.get(id))
+      .filter(Boolean),
+  ];
+  const cast = realParticipants(everyone);
+  if (!location?.name || cast.length === 0) return { written: 0, writtenIds: [], upTo: 0 };
 
   // Established events (narrative lines) are the canon of the scene and are kept in full:
   // a moment that mattered early must still be available after much more happened. Talk
@@ -119,15 +134,35 @@ export async function writeSceneLifeEvents({
       });
     }
   });
-  if (timeline.length === 0) return 0;
+  if (timeline.length === 0) return { written: 0, writtenIds: [], upTo: 0 };
 
   // Each person's own part of the scene, from when they were present to when they left.
+  // A person's participation is every period they were actually there for. Someone who left
+  // and came back has more than one, and the time in between is not theirs.
+  const periodsOf = (char) => {
+    const entry = presenceWindows?.[char.id];
+    if (!entry) return null;
+    if (Array.isArray(entry?.periods)) return entry.periods;
+    if (Number.isInteger(entry?.from) || Number.isInteger(entry?.to)) return [entry];
+    return null;
+  };
+
   const parts = cast.map((char) => {
-    const window = presenceWindows?.[char.id];
-    // Their own part of the scene, never wider than what this recording covers.
-    const from = Math.max(Number.isInteger(window?.from) ? window.from : 0, Number.isInteger(fromIndex) ? fromIndex : 0);
-    const to = Math.min(Number.isInteger(window?.to) ? window.to : (messages || []).length, (messages || []).length);
-    const mine = timeline.filter((t) => t.index >= from && t.index < to);
+    const periods = periodsOf(char);
+    // What has already been written for THIS person. One person's entry succeeding never
+    // marks another person's experience as recorded.
+    const cursor = Number.isInteger(characterCursors?.[char.id]) ? characterCursors[char.id] : null;
+    const floor = Math.max(Number.isInteger(fromIndex) ? fromIndex : 0, cursor ?? 0);
+    const total = (messages || []).length;
+    const ranges = periods
+      ? periods
+        .map((p) => ({
+          from: Math.max(Number.isInteger(p?.from) ? p.from : 0, floor),
+          to: Math.min(Number.isInteger(p?.to) ? p.to : total, total),
+        }))
+        .filter((r) => r.to > r.from)
+      : [{ from: floor, to: total }];
+    const mine = timeline.filter((t) => ranges.some((r) => t.index >= r.from && t.index < r.to));
     // The memory is dated by the last moment this person was actually there for — the
     // scene's own occurrence time, not the time the user left the page.
     const timed = mine.filter((t) => t.ts);
@@ -136,7 +171,7 @@ export async function writeSceneLifeEvents({
   // Only people with something of their own to remember are written for. An empty window
   // is not a memory, and nothing is invented to fill it.
   const writing = parts.filter((p) => p.mine.length > 0);
-  if (writing.length === 0) return 0;
+  if (writing.length === 0) return { written: 0, writtenIds: [], upTo: 0 };
 
   const shared = writing.every((p) => p.sig === writing[0].sig);
   const blockFor = (lines) => {
@@ -180,6 +215,7 @@ ${sceneBlocks}
 
 Write ONE memory for EACH person above.
 - A few sentences, one short paragraph, third person past tense, using that person's own name.
+- Name the other people who were there by the name they are known by, the same way people actually remember. "I laid down on the beach with Tommy" — never "with someone". Never hide a known person's name, whoever's account they belong to. Only someone this person has never met or been introduced to stays unnamed.
 - SELECTIVE. Keep what mattered to that person, not everything that happened. If the defining moment was a kiss, that is the memory; the talk around it is not worth listing. Never list activities or statements.
 - The moment that mattered stays even when much more happened afterwards. Importance is never decided by what came last, or by how much was said.
 - When a specific act is what the person remembers, name it plainly. A kiss is a kiss, a hug is a hug, an argument is an argument. Never blur it into vague wording such as "a moment of connection".
@@ -285,5 +321,8 @@ Return JSON only, nothing before or after it, exactly this shape:
   });
 
   const saved = await Promise.all(writes);
-  return saved.filter(Boolean).length;
+  // Only the people whose entry was actually saved are marked as recorded. A failed write
+  // stays unrecorded for that person alone, so their experience is picked up next time.
+  const savedIds = writing.map((p, i) => (saved[i] ? p.char.id : null)).filter(Boolean);
+  return { written: savedIds.length, writtenIds: savedIds, upTo: (messages || []).length };
 }
