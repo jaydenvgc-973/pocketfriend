@@ -131,7 +131,7 @@ export default function ChatActionsMenu({ visible = {}, onSelect }) {
                     <button
                       key={item.id}
                       onClick={() => handleAppsSelect(item.id)}
-                      className="aspect-square flex flex-col items-center justify-center gap-2 rounded-2xl bg-secondary hover:bg-secondary/80 transition-colors">
+                      className="aspect-square flex flex-col items-center justify-center rounded-2xl bg-secondary hover:bg-secondary/80 transition-colors gap-">
                       
                       <Icon className="w-6 h-6 text-primary" />
                       <span className="text-xs font-medium text-foreground text-center px-1">{item.label}</span>
