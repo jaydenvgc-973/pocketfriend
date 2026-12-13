@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { buildNextSceneDestinations, filterNextSceneDestinations, parentOwnZoneNames, parentEntryPointZones } from "@/lib/nextSceneDestinations";
 import { DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 import { journeyBlockReason, passengerRejection } from "@/lib/transportEligibility";
-import { resolveArrivalFacility, transportOption } from "@/lib/sceneTransport";
+import { resolveArrivalFacility, transportOption, isAviationFacility } from "@/lib/sceneTransport";
 
 /**
  * NextSceneModal — a scene-transition control, not an in-world action.
@@ -83,6 +83,20 @@ export default function NextSceneModal({
   const planeArrival = transportMethod === "plane" && destination
     ? resolveArrivalFacility({ option: transportOption("plane"), destination, locations })
     : null;
+  // A flight lands at an airport, so an aircraft never arrives at a hotel, restaurant,
+  // residence or any other internal establishment. Those stay listed and are grayed out,
+  // exactly as the destination list already grays out a place this journey cannot reach.
+  // The World itself and an actual aviation facility remain selectable.
+  const planeBlocksParent = (loc) => {
+    if (transportMethod !== "plane" || !loc) return false;
+    if (isAviationFacility(loc)) return false;
+    if (loc.location_type === "destination") return false;
+    return (loc.environments || []).length > 0
+      || (loc.workplaces || []).length > 0
+      || (loc.residential_units || []).length > 0;
+  };
+  const planeBlocksSpace = (space) => transportMethod === "plane"
+    && !/airport|airfield|air terminal/i.test(String(space?.name || ""));
   const destinationChildren = sections.find((s) => s.location.id === destinationId)?.children || [];
   const selectedSpace = destinationChildren.find((c) => c.key === spaceKey) || null;
   // A chosen space narrows the room choices to its own rooms. The property itself offers
@@ -177,7 +191,7 @@ export default function NextSceneModal({
               <p className="px-3 py-3 text-[11px] text-muted-foreground">No location matches that.</p>
             ) : filtered.map(({ location: loc, children }) => {
               const parentPicked = destinationId === loc.id && !spaceKey;
-              const locBlocked = blockedDestination(loc);
+              const locBlocked = blockedDestination(loc) || planeBlocksParent(loc);
               return (
                 <div key={loc.id}>
                   <button
@@ -193,12 +207,14 @@ export default function NextSceneModal({
                   {/* The spaces already inside this property, directly beneath it. */}
                   {children.map((space) => {
                     const spacePicked = destinationId === loc.id && spaceKey === space.key;
+                    const spaceBlocked = locBlocked || planeBlocksSpace(space);
                     return (
                       <button
                         key={space.key}
-                        onClick={() => { if (locBlocked) return; selectDestination(loc, space); }}
-                        disabled={locBlocked}
-                        className={`w-full flex items-center gap-2 pl-7 pr-3 py-1.5 text-left transition-colors ${locBlocked ? "opacity-40 cursor-not-allowed" : spacePicked ? "bg-primary/10" : "hover:bg-secondary"}`}
+                        onClick={() => { if (spaceBlocked) return; selectDestination(loc, space); }}
+                        disabled={spaceBlocked}
+                        title={spaceBlocked && !locBlocked ? "An airplane arrives at an airport, not inside this place." : undefined}
+                        className={`w-full flex items-center gap-2 pl-7 pr-3 py-1.5 text-left transition-colors ${spaceBlocked ? "opacity-40 cursor-not-allowed" : spacePicked ? "bg-primary/10" : "hover:bg-secondary"}`}
                       >
                         <CornerDownRight className={`w-3 h-3 flex-shrink-0 ${spacePicked ? "text-primary" : "text-muted-foreground/70"}`} />
                         <span className={`flex-1 min-w-0 text-xs truncate ${spacePicked ? "text-primary font-medium" : "text-foreground/90"}`}>{space.name}</span>

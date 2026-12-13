@@ -35,6 +35,7 @@ export default function HotelCheckInModal({
   // Reserving the room's remaining space is the booking account's own choice. It is never
   // inferred from marriage, romance, friendship or ownership.
   const [privateRemainder, setPrivateRemainder] = useState(false);
+  const [privacyTouched, setPrivacyTouched] = useState(false);
 
   // Who is already staying in this hotel, and in which room.
   const staysByPerson = useMemo(() => {
@@ -51,7 +52,12 @@ export default function HotelCheckInModal({
   const capacity = room ? room.free : 0;
   const viewerEmail = String(currentUser?.email || "").toLowerCase();
   const roomBookedByViewer = !!room && (!room.bookingAccount || room.bookingAccount === viewerEmail);
-  const showPrivacyControl = !!room && room.free > 0 && roomBookedByViewer;
+  // The room's existing privacy choice, as this account left it. It is shown as it is, so
+  // the booking account can turn it on or off — both are the same choice, reversed.
+  const privacyOn = !!room?.privacy?.enabled && roomBookedByViewer;
+  // Until the user changes it, the room shows the privacy choice that is actually in force.
+  const effectivePrivate = privacyTouched ? privateRemainder : privacyOn;
+  const showPrivacyControl = !!room && roomBookedByViewer && (room.free > 0 || privacyOn);
   const selectedPeople = candidates.filter((p) => selectedIds.has(p.id));
   const checkableCandidates = candidates.filter((p) => !staysByPerson.has(p.id));
 
@@ -69,6 +75,11 @@ export default function HotelCheckInModal({
     setUnitId(nextUnitId);
     const nextRoom = rooms.find((r) => r.unit.unit_id === nextUnitId);
     setSelectedIds((prev) => new Set([...prev].slice(0, nextRoom ? nextRoom.free : 0)));
+    // The room's own current privacy state, not a guess: a reservation already made
+    // private shows as private, and can be opened up again from here.
+    const viewer = String(currentUser?.email || "").toLowerCase();
+    const bookedByViewer = !!nextRoom && (!nextRoom.bookingAccount || nextRoom.bookingAccount === viewer);
+    setPrivateRemainder(!!nextRoom?.privacy?.enabled && bookedByViewer);
   };
 
   const canConfirm = !!room && room.available && selectedPeople.length > 0 && !saving;
@@ -200,16 +211,18 @@ export default function HotelCheckInModal({
             decides whether its unoccupied space may be taken by another account. */}
         {showPrivacyControl && (
           <button
-            onClick={() => setPrivateRemainder((v) => !v)}
-            className={`w-full flex items-start gap-2 p-2 rounded-xl border text-left transition-colors ${privateRemainder ? "border-primary bg-primary/10" : "border-border bg-secondary/50"}`}
+            onClick={() => { setPrivacyTouched(true); setPrivateRemainder(!effectivePrivate); }}
+            className={`w-full flex items-start gap-2 p-2 rounded-xl border text-left transition-colors ${effectivePrivate ? "border-primary bg-primary/10" : "border-border bg-secondary/50"}`}
           >
-            <span className={`w-4 h-4 mt-0.5 rounded border flex items-center justify-center text-[10px] flex-shrink-0 ${privateRemainder ? "bg-primary border-primary text-primary-foreground" : "border-border"}`}>
-              {privateRemainder ? "✓" : ""}
+            <span className={`w-4 h-4 mt-0.5 rounded border flex items-center justify-center text-[10px] flex-shrink-0 ${effectivePrivate ? "bg-primary border-primary text-primary-foreground" : "border-border"}`}>
+              {effectivePrivate ? "✓" : ""}
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-xs text-foreground">Keep the remaining space private</span>
+              <span className="block text-xs text-foreground">
+                {effectivePrivate ? "Remaining space is private — untick to open it up" : "Keep the remaining space private"}
+              </span>
               <span className="block text-[10px] text-muted-foreground">
-                No other account can book the rest of this room. Capacity stays the same, and unoccupied space is never recorded as a guest.
+                No other account can book the rest of this room. Capacity stays the same, unoccupied space is never recorded as a guest, and the choice ends with your reservation.
               </span>
             </span>
           </button>
@@ -222,7 +235,7 @@ export default function HotelCheckInModal({
           <Button
             className="flex-1"
             disabled={!canConfirm}
-            onClick={() => onConfirm?.({ unit: room.unit, nights, participants: selectedPeople, privateRemainder })}
+            onClick={() => onConfirm?.({ unit: room.unit, nights, participants: selectedPeople, privateRemainder: effectivePrivate })}
           >
             {saving ? "Checking in…" : "Confirm check-in"}
           </Button>

@@ -135,6 +135,23 @@ Deno.serve(async (req) => {
           delete context[stayKey(unit.unit_id)];
           delete context[`hotel_private:${unit.unit_id}`];
         }
+        // A privacy choice follows the reservation it was made for. When the account that
+        // booked the room ends its own stay there, the choice ends with it — another
+        // legitimate occupant staying on does not inherit it, and the room's remaining
+        // space becomes available again.
+        const privacyKey = `hotel_private:${unit.unit_id}`;
+        const privacyRaw = context[privacyKey];
+        if (privacyRaw) {
+          let privacy: any = null;
+          try { privacy = JSON.parse(privacyRaw); } catch { privacy = null; }
+          const owner = String(privacy?.booked_by || '').toLowerCase();
+          if (owner) {
+            const ownerReleased = released.some((s) => String(s.booked_by || '').toLowerCase() === owner && ids.has(s.id));
+            const ownerStillActive = (retained.length > 0 ? parseStays(context[stayKey(unit.unit_id)]) : [])
+              .some((s) => String(s.booked_by || '').toLowerCase() === owner && isActive(s, now));
+            if (ownerReleased && !ownerStillActive) delete context[privacyKey];
+          }
+        }
       }
       const residentialUnits = units.map((u) => releasedUnits.has(u.unit_id)
         ? { ...u, occupant_character_ids: (u.occupant_character_ids || []).filter((id) => !ids.has(id)) }
@@ -163,7 +180,16 @@ Deno.serve(async (req) => {
         const owned = stays.filter((s: any) => s.booked_by).sort((a: any, b: any) => new Date(a.check_in_at || 0).getTime() - new Date(b.check_in_at || 0).getTime());
         return owned[0]?.booked_by ? String(owned[0].booked_by).toLowerCase() : null;
       })();
-      if (bookingAccount && bookingAccount !== accountEmail) {
+      // Only an established booking account may change this room's privacy. A room whose
+      // booking ownership is not recorded is not handed to whoever is looking at it.
+      if (!bookingAccount) {
+        return Response.json({
+          success: false,
+          reason: 'booking_unknown',
+          message: 'This room has no established booking, so its privacy cannot be changed.',
+        }, { status: 403 });
+      }
+      if (bookingAccount !== accountEmail) {
         return Response.json({ success: false, reason: 'not_booking_account', message: 'Only the account that booked this room can change its privacy.' }, { status: 403 });
       }
       const key = `hotel_private:${privacyUnitId}`;
@@ -261,6 +287,24 @@ Deno.serve(async (req) => {
 
     const merged = [...existing, ...incoming];
     context[stayKey(unitId)] = JSON.stringify(merged);
+
+    // The account checking in is the room's booking account, so its privacy choice is
+    // recorded in the same act and cannot be lost between two separate requests. Turning it
+    // off later is the same choice reversed, through the same reservation.
+    if (body.privateRemainder === true) {
+      context[`hotel_private:${unitId}`] = JSON.stringify({
+        enabled: true,
+        booked_by: accountEmail,
+        set_at: new Date().toISOString(),
+      });
+    } else if (body.privateRemainder === false) {
+      const privacyRaw = context[`hotel_private:${unitId}`];
+      let privacy: any = null;
+      try { privacy = privacyRaw ? JSON.parse(privacyRaw) : null; } catch { privacy = null; }
+      if (!privacy || String(privacy.booked_by || '').toLowerCase() === accountEmail) {
+        delete context[`hotel_private:${unitId}`];
+      }
+    }
 
     const characterIds = new Set(incoming.filter((s) => s.kind === 'character').map((s) => s.id));
     const residentialUnits = units.map((u) => u.unit_id === unitId

@@ -1,15 +1,18 @@
 /**
  * accountOwnership — whether a character belongs to the signed-in account.
  *
- * Reads the existing authoritative ownership fields only: owner_email, then owner_user_id.
- * `created_by` is a legacy fallback and is deliberately treated with care, because many
- * records were created by the app's own service account on a user's behalf — a service
- * account in created_by is evidence of nothing about who owns the character, so it is
- * never a reason to refuse.
+ * Three outcomes, never two:
  *
- * A character whose ownership cannot be established is never declared another account's:
- * only a recorded owner that genuinely differs is a violation. Names, scene participation,
- * relationships and the account that opened a scene establish nothing here.
+ *   "owned"    — the record states this account owns it (owner_email, owner_user_id), or it
+ *                is one of this account's own loaded character records.
+ *   "other"    — the record states a different account owns it. That is the only violation.
+ *   "unknown"  — the record carries no authoritative ownership statement at all.
+ *
+ * "unknown" is NOT ownership. A character created by the app's own service account on a
+ * user's behalf carries no ownership statement in created_by: that says nothing about who
+ * owns the character, and it certainly does not say the current account does. Callers that
+ * need ownership resolve it from the authoritative record; callers that cannot are told the
+ * answer is unknown rather than being given a false yes.
  */
 
 const isServiceAccount = (value) => {
@@ -21,21 +24,46 @@ const isServiceAccount = (value) => {
     || v.includes("service+bc");
 };
 
-export function isOwnedByAccount(character, currentUser, ownedCharacterIds = null) {
-  if (!character) return false;
-  // The account's own loaded character records are authoritative in their own right.
+/**
+ * @returns {"owned"|"other"|"unknown"}
+ */
+export function resolveOwnership(character, currentUser, ownedCharacterIds = null) {
+  if (!character) return "unknown";
   if (ownedCharacterIds && typeof ownedCharacterIds.has === "function" && ownedCharacterIds.has(character.id)) {
-    return true;
+    return "owned";
   }
-  if (!currentUser) return false;
+  if (!currentUser) return "unknown";
   const email = String(currentUser.email || "").toLowerCase();
   const userId = String(currentUser.id || "");
+
   const ownerEmail = String(character.owner_email || "").toLowerCase();
   const ownerUserId = String(character.owner_user_id || "");
-  if (ownerEmail) return !!email && ownerEmail === email;
-  if (ownerUserId) return !!userId && ownerUserId === userId;
+  if (ownerEmail) return email && ownerEmail === email ? "owned" : "other";
+  if (ownerUserId) return userId && ownerUserId === userId ? "owned" : "other";
+
+  // created_by is a legacy hint only. It can confirm ownership when it names this account
+  // directly; a service account, or no value at all, establishes nothing either way.
   const createdBy = String(character.created_by || "").toLowerCase();
-  // Created by the app on someone's behalf — not an ownership statement.
-  if (!createdBy || isServiceAccount(createdBy)) return true;
-  return !!email && createdBy === email;
+  if (createdBy && !isServiceAccount(createdBy)) {
+    return email && createdBy === email ? "owned" : "unknown";
+  }
+  return "unknown";
+}
+
+/**
+ * True only when ownership is established for this account. An unresolved record is never
+ * treated as owned.
+ */
+export function isOwnedByAccount(character, currentUser, ownedCharacterIds = null) {
+  return resolveOwnership(character, currentUser, ownedCharacterIds) === "owned";
+}
+
+/** True only when a different account is recorded as the owner. */
+export function isOwnedByAnotherAccount(character, currentUser, ownedCharacterIds = null) {
+  return resolveOwnership(character, currentUser, ownedCharacterIds) === "other";
+}
+
+/** True when the record states no ownership at all. */
+export function hasUnknownOwnership(character, currentUser, ownedCharacterIds = null) {
+  return resolveOwnership(character, currentUser, ownedCharacterIds) === "unknown";
 }

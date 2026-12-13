@@ -339,15 +339,24 @@ export default function useSceneHotelCheckIn({
         timestamp: new Date().toISOString(),
       }]);
 
-      // The booking account may reserve the room's remaining space in the same act. The
-      // server is the authority: it accepts this only from the account that booked the room.
-      if (privateRemainder === true) {
-        await base44.functions.invoke("hotelStayRegistry", {
+      // The booking account's privacy choice is made with the check-in itself: reserving the
+      // remaining space, or leaving it open, is recorded in the same request. Turning it off
+      // later is the same choice reversed through this account's own reservation.
+      if (typeof privateRemainder === "boolean") {
+        const result = await base44.functions.invoke("hotelStayRegistry", {
           action: "setPrivacy",
           locationId: location.id,
           unitId: unit.unit_id,
-          enabled: true,
-        }).catch(() => null);
+          enabled: privateRemainder,
+        }).catch((err) => ({ data: { success: false, message: err?.message } }));
+        if (result?.data?.success === false) {
+          setMessages?.((prev) => [...prev, {
+            id: `${Date.now()}_privacy_failed`,
+            sender: "narrative",
+            content: `The room's privacy could not be changed: ${result.data.message || "the hotel refused the change."}`,
+            timestamp: new Date().toISOString(),
+          }]);
+        }
       }
       refresh();
       setShow(false);

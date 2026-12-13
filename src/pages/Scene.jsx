@@ -129,6 +129,7 @@ import { TRAIT_GATED_CRIME_ACTIONS } from "@/lib/actionGenerator";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
+import { buildObserveCandidates, buildObserveDefaultIds } from "@/lib/sceneParticipantLists";
 import { readSceneUrlState } from "@/lib/sceneUrlState";
 
 export default function Scene() {
@@ -837,26 +838,15 @@ export default function Scene() {
   // Everybody who is here: those sent ahead, whoever was already here, and any
   // background person of the venue the observer picked from Who's Here. Background
   // people never join on their own — only when chosen.
-  const observeCandidates = useMemo(() => {
-    if (!observeMode) return [];
-    const chosenBackground = new Set(selectedNpcIds || []);
-    const seen = new Set();
-    const list = [];
-    const push = (p) => {
-      if (!p?.id || seen.has(p.id)) return;
-      if (isUserPresenceEntity(p, currentUser?.id) || p.id === currentUser?.id) return;
-      const background = p.isNpc === true || String(p.id).startsWith('npc_');
-      if (background && !chosenBackground.has(p.id)) return;
-      if (background && !p.name) return;
-      seen.add(p.id);
-      list.push(background ? { ...p, isNpc: true } : p);
-    };
-    [...broughtCharacters, ...sceneParticipants].forEach(push);
-    // A court participant taking part by remote link is in the proceeding without being
-    // in the room: they can speak and be spoken to, and never appear in a picture of it.
-    remoteParticipants.forEach((p) => push({ ...p, isNpc: false, isRemoteParticipant: true }));
-    return list;
-  }, [observeMode, broughtCharacters.map((c) => c.id).join(','), sceneParticipants.map((p) => p.id).join(','), currentUser?.id, (selectedNpcIds || []).join(','), remoteParticipants.map((p) => p.id).join(',')]);
+  const observeCandidates = useMemo(() => buildObserveCandidates({
+    observeMode,
+    selectedNpcIds,
+    broughtCharacters,
+    sceneParticipants,
+    remoteParticipants,
+    currentUserId: currentUser?.id,
+    isUserPresenceEntity,
+  }), [observeMode, broughtCharacters.map((c) => c.id).join(','), sceneParticipants.map((p) => p.id).join(','), currentUser?.id, (selectedNpcIds || []).join(','), remoteParticipants.map((p) => p.id).join(',')]);
 
   // The characters who were sent are the ones in the moment by default. When nothing
   // was sent, the people already at this place are the moment. Everyone else here is
@@ -865,23 +855,15 @@ export default function Scene() {
     () => broughtCharacters.filter((c) => !c.isNpc && c.id).map((c) => c.id),
     [broughtCharacters.map((c) => c.id).join(',')]
   );
-  const observeDefaultIds = useMemo(() => {
-    // The cast is exactly the people in the chosen space — an apartment's own occupants, or
-    // the business's own people on shift. Everyone else stays offered in Who's Here.
-    const base = observeSentIds.length > 0 ? observeSentIds : presentHereIds;
-    const chosenBackground = observeCandidates.filter((c) => c.isNpc).map((c) => c.id);
-    // The household's assigned caregiver is part of a watched residence: the children they
-    // actually supervise are never in the moment alone, and the caregiver is never replaced
-    // by an unrelated background person or a neighbour from another unit.
-    const supervision = observeCandidates
-      .filter((c) => {
-        if (c.isNpc === true) return false;
-        if (isAssignedCaregiverHere(c)) return true;
-        return supervisedChildIds.includes(c.id);
-      })
-      .map((c) => c.id);
-    return [...new Set([...base, ...chosenBackground, ...supervision])];
-  }, [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id]);
+  // The cast is exactly the people in the chosen space — an apartment's own occupants, or
+  // the business's own people on shift. Everyone else stays offered in Who's Here.
+  const observeDefaultIds = useMemo(() => buildObserveDefaultIds({
+    observeSentIds,
+    presentHereIds,
+    observeCandidates,
+    isAssignedCaregiverHere,
+    supervisedChildIds,
+  }), [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id]);
   const observeCastIdList = observeCastIds || observeDefaultIds;
   const observeCast = observeCandidates.filter((c) => observeCastIdList.includes(c.id));
   // Change Clothes targets only the people taking part in THIS scene: the selected cast,

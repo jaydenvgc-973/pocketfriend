@@ -44,6 +44,34 @@ const isAirportWorkspace = (workplace) => [
 const looksLikeAirport = (location) => /airport|airfield|air terminal/i.test(String(location?.name || ""));
 
 /**
+ * IS THIS AN AIRPLANE ARRIVAL POINT?
+ *
+ * A flight lands at an aviation facility, never inside a hotel, restaurant, residence or
+ * other establishment. This answers that question from the place's own established records
+ * so the destination list can gray out everything an aircraft cannot arrive at.
+ */
+export function isAviationFacility(location) {
+  if (!location) return false;
+  if (looksLikeAirport(location)) return true;
+  if ((location.workplaces || []).some(isAirportWorkspace)) return true;
+  const types = [
+    location.business_type,
+    ...(Array.isArray(location.business_types) ? location.business_types.map((t) => t?.type) : []),
+    ...(Array.isArray(location.venue_types) ? location.venue_types : []),
+    ...(Array.isArray(location.subtype) ? location.subtype : []),
+  ].filter(Boolean).map(normalizeVenueType);
+  return types.some((t) => AIRPORT_VENUE_TYPES.includes(t));
+}
+
+/** Does this place sit inside a World (a Destination) rather than stand on its own? */
+export function isInsideWorld(location, locations = []) {
+  if (!location?.id) return false;
+  return (locations || []).some((l) => l?.id && l.id !== location.id
+    && String(l.city || "").trim().toLowerCase() === String(location.city || "").trim().toLowerCase()
+    && (l.location_type === "destination" || isAviationFacility(l) || (l.environments || []).length > 0));
+}
+
+/**
  * WHERE AN AIRCRAFT ACTUALLY LANDS.
  *
  * The destination chosen for a journey is what the travellers intend to visit. The aircraft

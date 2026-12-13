@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
+import { loadCharacterDraft, saveCharacterDraft, clearCharacterDraft } from "@/lib/characterDraftStore";
 import { useNavigate, Link } from "react-router-dom";
 import { runAsForegroundTask, registerForegroundTask, FOREGROUND_TASKS } from "@/lib/foregroundPriority";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -94,7 +95,7 @@ const MEMORY_PRESETS = [
   { title: "They are working on becoming better", description: "Active self-improvement. Not perfect. But moving in the right direction.", category: "growth" },
 ];
 
-const DRAFT_KEY = "create_character_draft";
+
 
 const ZODIAC_SIGNS = [
   "Aries","Taurus","Gemini","Cancer","Leo","Virgo",
@@ -152,9 +153,7 @@ trait_hard_to_read: false,
 trait_competitive: false,
 };
 
-function loadDraft() {
-  try { const s = localStorage.getItem(DRAFT_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
-}
+
 
 // The list-shaped fields this form reads directly. A draft saved before one of them
 // existed has no value for it, and every read of it would throw.
@@ -185,14 +184,33 @@ function normalizeDraftData(saved) {
 export default function CreateCharacter() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const draft = loadDraft();
-  const [step, setStep] = useState(draft?.step || 0);
+  const [step, setStep] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
-  const [avatarUrl, setAvatarUrl] = useState(draft?.avatarUrl || null);
-  const [referenceUrls, setReferenceUrls] = useState(draft?.referenceUrls || []);
+  const [avatarUrl, setAvatarUrl] = useState(null);
+  const [referenceUrls, setReferenceUrls] = useState([]);
   const [newMemory, setNewMemory] = useState({ title: "", description: "" });
   const [showMemoryForm, setShowMemoryForm] = useState(false);
-  const [data, setData] = useState(() => normalizeDraftData(draft?.data));
+  const [data, setData] = useState(() => normalizeDraftData(null));
+  // The draft is restored whole — every field, the step, the avatar and every reference
+  // image — from the draft store, which holds far more than the browser's small
+  // localStorage allowance. It is applied only when the user has not already started
+  // typing, so a restore never overwrites their work.
+  const draftTouched = useRef(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    loadCharacterDraft()
+      .then((saved) => {
+        if (cancelled || !saved || draftTouched.current) return;
+        if (Number.isInteger(saved.step)) setStep(saved.step);
+        if (saved.avatarUrl) setAvatarUrl(saved.avatarUrl);
+        if (Array.isArray(saved.referenceUrls)) setReferenceUrls(saved.referenceUrls);
+        if (saved.data) setData(normalizeDraftData(saved.data));
+      })
+      .catch(() => {})
+      .finally(() => { if (cancelled) return; });
+    return () => { cancelled = true; };
+  }, []);
   const [isGeneratingName, setIsGeneratingName] = useState(false);
   const [isGeneratingAvatar, setIsGeneratingAvatar] = useState(false);
   const [isGeneratingBackstory, setIsGeneratingBackstory] = useState(false);
@@ -206,7 +224,7 @@ export default function CreateCharacter() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const handleCancelCharacter = () => {
-    localStorage.removeItem(DRAFT_KEY);
+    clearCharacterDraft();
     setData(defaultData);
     setStep(0);
     setAvatarUrl(null);
@@ -238,29 +256,21 @@ export default function CreateCharacter() {
 
   const hasApiKey = userSettings[0]?.openai_api_key ? true : false;
 
-  // Saving the draft must never break character creation. Two things are kept apart:
-  // the information the user entered, and the storage limit of the browser. A draft that
-  // is too large is reduced (inline image data is not persisted; remote URLs are), and if
-  // it still cannot be stored it simply stays in memory for this session. The user keeps
-  // working, and a storage problem is never reported as an AI-generation failure.
-  const isPersistableUrl = (u) => typeof u === "string" && /^https?:\/\//i.test(u);
+  // The whole unfinished character is saved exactly as it is — nothing is trimmed to fit.
+  // Saving must never break creation, so a storage failure is caught here and reported to
+  // the user rather than thrown into a generation handler (where it would look like an AI
+  // failure) or silently ignored.
   const saveDraft = (newData, newStep, newAvatarUrl, newReferenceUrls) => {
-    const attempt = (avatar, refs) => localStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({ data: newData, step: newStep, avatarUrl: avatar, referenceUrls: refs }),
-    );
-    const remoteAvatar = isPersistableUrl(newAvatarUrl) ? newAvatarUrl : null;
-    const remoteRefs = (Array.isArray(newReferenceUrls) ? newReferenceUrls : []).filter(isPersistableUrl);
-    try {
-      attempt(remoteAvatar, remoteRefs);
-    } catch {
-      // Still too large: the draft is stored without its images rather than not at all.
-      try {
-        attempt(null, []);
-      } catch {
-        // The browser has no room at all. The draft stays in memory and creation continues.
-      }
-    }
+    draftTouched.current = true;
+    saveCharacterDraft({
+      data: newData,
+      step: newStep,
+      avatarUrl: newAvatarUrl || null,
+      referenceUrls: Array.isArray(newReferenceUrls) ? newReferenceUrls : [],
+      savedAt: new Date().toISOString(),
+    })
+      .then(() => setDraftSaveFailed(false))
+      .catch(() => setDraftSaveFailed(true));
   };
 
   const update = (field, value) => setData(prev => {
@@ -585,7 +595,7 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
 
       if (res?.data?.success) {
         const newChar = res.data.character;
-        localStorage.removeItem(DRAFT_KEY);
+        clearCharacterDraft();
 
         // Their two starter outfits, issued and finished from their own avatar as part of
         // creation itself.
@@ -872,7 +882,7 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
 
       if (res?.data?.success) {
         const newChar = res.data.character;
-        localStorage.removeItem(DRAFT_KEY);
+        clearCharacterDraft();
 
         // Their two starter outfits, issued and finished from their own avatar as part of
         // creation itself.
@@ -1729,6 +1739,12 @@ RULES:
         </div>
       </div>
       <div className="max-w-lg mx-auto px-6 py-6">
+        {draftSaveFailed && (
+          <p className="mb-4 text-[11px] text-destructive leading-relaxed">
+            This unfinished character could not be saved to this browser, so it will not be
+            here if you leave. Keep this page open until you finish creating them.
+          </p>
+        )}
         <AnimatePresence mode="wait">
           <motion.div key={step} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
             {steps[Math.min(step, steps.length - 1)]}
