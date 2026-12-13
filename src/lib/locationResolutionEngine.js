@@ -1438,7 +1438,21 @@ function homeResidenceName(character, loc) {
   }
   const unit = units.find((u) => (u.occupant_character_ids || []).includes(character.id));
   if (unit?.unit_name) return `${unit.unit_name}, ${loc.name}`;
+  // A residence configured as a residential environment of the property — an on-site
+  // living space such as North Campus Quarters at the Recovery Yard.
+  const env = occupiedEnvironment(character, loc);
+  if (env?.name) return `${env.name}, ${loc.name}`;
   return null;
+}
+
+/**
+ * THE RESIDENTIAL ENVIRONMENT a property already assigns this character, when the
+ * residence was configured as an environment rather than a unit. Read-only.
+ */
+function occupiedEnvironment(character, loc) {
+  if (!loc || !character) return null;
+  const envs = Array.isArray(loc.environments) ? loc.environments : [];
+  return envs.find((e) => e && e.type === 'residential' && (e.occupant_character_ids || []).includes(character.id)) || null;
 }
 
 /**
@@ -1742,10 +1756,37 @@ export function getCharacterLivePresence(character, locationMap = {}) {
     const homeCategory = liveLoc?.category || null;
     const isWholeArea = !!liveLoc?.parent_location_type && WHOLE_AREA_TYPES.has(liveLoc.parent_location_type);
     const residenceName = homeResidenceName(character, liveLoc);
+    // A recorded residential assignment inside this place IS a residence, whatever the
+    // property's own primary classification is. VGC Recovery Yard is not "only residential",
+    // and a university is not a home — but the person who lives in North Campus Quarters or
+    // in D1 lives there, and is at home when they are occupying it.
+    const assignedUnit = occupiedUnit(character, liveLoc, liveLocId);
+    const assignedEnv = occupiedEnvironment(character, liveLoc);
+    const assignedSpaceIds = new Set([
+      assignedUnit?.unit_id || null,
+      assignedEnv?.id ? `communal:${assignedEnv.id}` : null,
+    ].filter(Boolean));
+    const recordedSpace = storedSpaceFor(character, liveLocId);
+    // The same residence can be recorded as its own unit id, as a residential environment,
+    // or as the zone the living space occupies — all three name the one residence.
+    const assignedSpaceNames = new Set(
+      [assignedUnit?.unit_name, assignedEnv?.name]
+        .filter(Boolean)
+        .map((n) => String(n).trim().toLowerCase()),
+    );
+    const recordedSpaceName = recordedSpace
+      ? String(resolveSpaceName(liveLoc, recordedSpace) || "").trim().toLowerCase()
+      : null;
+    // Standing in a DIFFERENT residence of the same property is a visit to that residence,
+    // not home.
+    const inOwnResidence = assignedSpaceIds.size === 0
+      || !recordedSpace
+      || assignedSpaceIds.has(recordedSpace)
+      || (!!recordedSpaceName && assignedSpaceNames.has(recordedSpaceName));
     const isResidence = isWholeArea
       ? !!residenceName
-      : (!homeCategory || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
-    if (hasHome && isResidence) {
+      : (assignedSpaceIds.size > 0 || !homeCategory || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
+    if (hasHome && isResidence && inOwnResidence) {
       return {
         status: 'home',
         label: 'At home',
@@ -1757,7 +1798,7 @@ export function getCharacterLivePresence(character, locationMap = {}) {
         isSleeping: false,
       };
     }
-    if (!isResidence && liveLocName) {
+    if ((!isResidence || !inOwnResidence) && liveLocName) {
       return { status: 'visiting', label: `Visiting ${liveSpaceName}`, sublabel: null, isTransit: false, isSleeping: false };
     }
   }

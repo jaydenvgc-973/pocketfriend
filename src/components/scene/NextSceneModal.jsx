@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { X, MapPin, Search, Check, CornerDownRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildNextSceneDestinations, filterNextSceneDestinations, parentOwnZoneNames, parentEntryPointZones } from "@/lib/nextSceneDestinations";
-import { isMethodBlockedAtDestination, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
+import { DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
+import { journeyBlockReason, passengerRejection, WORLD_BOUNDARY_REASON } from "@/lib/transportEligibility";
 
 /**
  * NextSceneModal — a scene-transition control, not an in-world action.
@@ -36,6 +37,7 @@ export default function NextSceneModal({
   // never restricted.
   originLocation = null,
   transportMethod = null,
+  currentUser = null,
 }) {
   const [query, setQuery] = useState("");
   const [destinationId, setDestinationId] = useState("");
@@ -46,6 +48,22 @@ export default function NextSceneModal({
     rideMode ? participants.filter((p) => requiredTravelerIds.includes(p.id)).map((p) => p.id) : participants.map((p) => p.id)
   );
   const [mode, setMode] = useState(userPresent ? "go" : "send");
+  // Why a selection was refused — stated plainly, in this modal's own styling.
+  const [notice, setNotice] = useState("");
+
+  // A new destination re-evaluates everyone already selected: an earlier selection never
+  // survives a destination that person cannot reach.
+  useEffect(() => {
+    setNotice("");
+    setTravelerIds((prev) => prev.filter((id) => {
+      const person = participants.find((p) => p.id === id);
+      if (!person) return false;
+      const dest = locations.find((l) => l.id === destinationId) || null;
+      return !passengerRejection(person, { methodId: transportMethod, origin: originLocation, destination: dest, locations, currentUser });
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destinationId, spaceKey]);
+
   if (!open) return null;
   // Four seats. The account holder takes one of them when they are going along.
   const seatLimit = rideMode ? (userPresent && mode === "go" ? 3 : 4) : Infinity;
@@ -71,6 +89,17 @@ export default function NextSceneModal({
     setUnitId(space?.unitId || "");
   };
 
+  // Why this person cannot come along on this journey — ownership on a flight, the
+  // destination for anything that cannot reach it.
+  const rejectionFor = (person) => passengerRejection(person, {
+    methodId: transportMethod,
+    origin: originLocation,
+    destination,
+    locations,
+    currentUser,
+  });
+  const anySelectedRejected = travelerIds.some((id) => !!rejectionFor(participants.find((p) => p.id === id)));
+
   const modes = userPresent
     ? [
       { id: "go", label: rideMode ? "Ride along" : "Go with them", hint: rideMode ? "You ride with them, in the car." : "You and the people you chose move there." },
@@ -85,6 +114,13 @@ export default function NextSceneModal({
   const isRequired = (id) => requiredTravelerIds.includes(id);
   const toggle = (id) => {
     if (isRequired(id)) return;
+    const person = participants.find((p) => p.id === id);
+    if (!travelerIds.includes(id)) {
+      const rejected = rejectionFor(person);
+      // An ineligible passenger is refused here, before anything moves or is charged.
+      if (rejected) { setNotice(rejected); return; }
+    }
+    setNotice("");
     setTravelerIds((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id);
       if (prev.length >= seatLimit) return prev;
@@ -96,10 +132,10 @@ export default function NextSceneModal({
   // A Destination is entered or left by plane or Next Scene. Ground transport cannot cross
   // that boundary, so those destinations stay visible and cannot be chosen — and Confirm
   // refuses them as well, so the restriction is not only a visual state.
-  const blockedDestination = (loc) => isMethodBlockedAtDestination(transportMethod, originLocation, loc, locations);
+  const blockedDestination = (loc) => !!journeyBlockReason(transportMethod, originLocation, loc, locations);
   const anyBlocked = filtered.some(({ location: loc }) => blockedDestination(loc));
   const destinationBlocked = !!destination && blockedDestination(destination);
-  const canConfirm = !!destinationId && !destinationBlocked && (!needsTravelers || travelerIds.length > 0);
+  const canConfirm = !!destinationId && !destinationBlocked && (!needsTravelers || travelerIds.length > 0) && !anySelectedRejected;
 
   return createPortal(
     <div className="fixed inset-0 z-[195] flex items-end sm:items-center justify-center bg-black/70 p-4" onClick={onClose}>
@@ -165,7 +201,7 @@ export default function NextSceneModal({
             })}
           </div>
           {anyBlocked && (
-            <p className="text-[10px] text-amber-500 leading-relaxed">{DESTINATION_BLOCK_REASON} Those destinations stay listed but cannot be chosen for this journey.</p>
+            <p className="text-[10px] text-amber-500 leading-relaxed">{DESTINATION_BLOCK_REASON} {WORLD_BOUNDARY_REASON} Those destinations stay listed but cannot be chosen for this journey.</p>
           )}
 
           {zones.length > 1 && (
@@ -211,6 +247,7 @@ export default function NextSceneModal({
           {rideMode && (
             <p className="text-[10px] text-muted-foreground">{travelerIds.length + (userPresent && mode === "go" ? 1 : 0)} of 4 seats taken</p>
           )}
+          {notice && <p className="text-[11px] text-amber-500 leading-relaxed">{notice}</p>}
         </div>
 
         <div className="space-y-1">
@@ -233,7 +270,8 @@ export default function NextSceneModal({
               unitId,
               environmentId: selectedSpace?.environmentId || "",
               spaceLabel: selectedSpace?.name || null,
-              travelerIds,
+              // Only people who are actually eligible for THIS journey are handed over.
+              travelerIds: travelerIds.filter((id) => !rejectionFor(participants.find((p) => p.id === id))),
               mode,
             })}
             className="flex-1 rounded-xl"

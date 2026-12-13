@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import {
   hotelWorkplaceFor,
+  hotelRoomsWithAvailability,
   buildCheckInPlan,
   checkInLine,
   findActiveStay,
 } from "@/lib/hotelStay";
+import { isOwnedByAccount } from "@/lib/accountOwnership";
 
 /**
  * useSceneHotelCheckIn — the existing Check In and Check Out activities, connected to the
@@ -53,6 +55,7 @@ export default function useSceneHotelCheckIn({
   setMessages,
 }) {
   const [show, setShow] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -66,11 +69,22 @@ export default function useSceneHotelCheckIn({
    * not they were picked in Who's Here; the people selected into the scene are selectable;
    * and the user is selectable only while their own presence is at this place.
    */
+  // The account's own character records, by id — the existing ownership authority. A
+  // character belonging to another account is never a check-in candidate, however present
+  // they are in this scene.
+  const ownedById = useMemo(() => {
+    const map = new Map();
+    (characters || []).forEach((c) => { if (c?.id) map.set(c.id, c); });
+    return map;
+  }, [(characters || []).map((c) => `${c.id}:${c.owner_email || ""}`).join(",")]);
+
   const candidates = useMemo(() => {
     const seen = new Set();
     const list = [];
     const push = (id, name, isUser) => {
       if (!id || seen.has(id)) return;
+      // Only the account holder and their own characters may check in here.
+      if (!isUser && !isOwnedByAccount(ownedById.get(id), currentUser)) return;
       seen.add(id);
       list.push({ id, name: name || "Guest", isUser: !!isUser });
     };
@@ -136,7 +150,34 @@ export default function useSceneHotelCheckIn({
     userDisplayName,
     currentUser?.id,
     currentUser?.full_name,
+    ownedById,
   ]);
+
+  /**
+   * Everyone who may actually check out here: the account holder when they hold an active
+   * accommodation at this property, and characters belonging to their own account who hold
+   * one. Another account's guest is never listed, and nobody is pre-selected.
+   */
+  const checkoutCandidates = useMemo(() => {
+    if (!location || !hotelWorkplace) return [];
+    const rooms = hotelRoomsWithAvailability(location, hotelWorkplace);
+    const list = [];
+    rooms.forEach(({ unit, guests: staying }) => {
+      (staying || []).forEach((stay) => {
+        if (!stay?.id) return;
+        const isUser = stay.kind === "user" && stay.id === currentUser?.id;
+        const isOwnCharacter = stay.kind === "character" && isOwnedByAccount(ownedById.get(stay.id), currentUser);
+        if (!isUser && !isOwnCharacter) return;
+        list.push({
+          id: stay.id,
+          name: isUser ? "You" : (stay.name || ownedById.get(stay.id)?.name || "Guest"),
+          isUser,
+          unit_name: unit.unit_name,
+        });
+      });
+    });
+    return list;
+  }, [location, hotelWorkplace, currentUser?.id, ownedById]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["locations"] });
@@ -307,11 +348,47 @@ export default function useSceneHotelCheckIn({
     }
   };
 
-  /** Check Out — only the people actually checking out lose their own accommodation. */
-  const checkOut = async () => {
+  /**
+   * Check Out opens the selection first. Only the individuals the user picks lose their own
+   * accommodation — never everyone in the room, the travel party or the hotel.
+   */
+  const openCheckOut = () => {
+    setError(null);
+    if (!hotelWorkplace) {
+      setMessages?.((prev) => [...prev, {
+        id: `${Date.now()}_checkout_nohotel`,
+        sender: "narrative",
+        content: `${location?.name || "This place"} has no hotel with guest rooms.`,
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
+    if (checkoutCandidates.length === 0) {
+      setMessages?.((prev) => [...prev, {
+        id: `${Date.now()}_checkout_none`,
+        sender: "narrative",
+        content: "No one here is checked in to this hotel.",
+        timestamp: new Date().toISOString(),
+      }]);
+      return;
+    }
+    refresh();
+    setShowCheckout(true);
+  };
+
+  const closeCheckout = () => {
+    if (saving) return;
+    setShowCheckout(false);
+    setError(null);
+  };
+
+  /** Check Out — only the explicitly selected people lose their own accommodation. */
+  const checkOut = async (selected = []) => {
     if (!location) return;
-    const ids = candidates.map((p) => p.id);
+    const ids = (Array.isArray(selected) ? selected : []).filter((p) => p?.id).map((p) => p.id);
     if (ids.length === 0) return;
+    setSaving(true);
+    setError(null);
     // Released on the server against the property's fresh record: only these people's own
     // stays end, and a stay written after this page loaded is never lost.
     const res = await base44.functions.invoke("hotelStayRegistry", {
@@ -319,14 +396,17 @@ export default function useSceneHotelCheckIn({
       locationId: location.id,
       guestIds: ids,
     });
-    const released = (res?.data || res)?.released || [];
+    const result = res?.data || res;
+    // A refused check-out is shown as a refusal — never reported as success.
+    if (result?.success === false) {
+      setError(result.message || "Could not check out. Nothing was changed.");
+      setSaving(false);
+      return;
+    }
+    const released = result?.released || [];
     if (released.length === 0) {
-      setMessages?.((prev) => [...prev, {
-        id: `${Date.now()}_checkout_none`,
-        sender: "narrative",
-        content: "No one here is checked in to this hotel.",
-        timestamp: new Date().toISOString(),
-      }]);
+      setError("Those selected are not checked in to this hotel.");
+      setSaving(false);
       return;
     }
     const userReleased = released.some((s) => s.kind === "user");
@@ -342,7 +422,24 @@ export default function useSceneHotelCheckIn({
       timestamp: new Date().toISOString(),
     }]);
     refresh();
+    setShowCheckout(false);
+    setSaving(false);
   };
 
-  return { show, openCheckIn, close, confirm, checkOut, goToRoom, saving, error, hotelWorkplace, candidates };
+  return {
+    show,
+    openCheckIn,
+    close,
+    confirm,
+    checkOut,
+    openCheckOut,
+    closeCheckout,
+    showCheckout,
+    checkoutCandidates,
+    goToRoom,
+    saving,
+    error,
+    hotelWorkplace,
+    candidates,
+  };
 }

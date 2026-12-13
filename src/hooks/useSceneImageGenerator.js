@@ -28,6 +28,7 @@ import { buildJailAttireBlock } from "@/lib/jailSceneRules";
 import { buildShowerStateRule } from "@/lib/sceneActionConfig";
 import { isPrivateResidentialZone } from "@/lib/sceneBackgroundPopulation";
 import { resolveSceneZone } from "@/lib/sceneSpaceZone";
+import { hasPet } from "@/lib/ownerBelongings";
 import { publishSceneImageFailure, publishSceneImageSuccess } from "@/lib/sceneImageFailure";
 
 /**
@@ -518,9 +519,22 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // subject: an ordinary part of the room, in some pictures and not others.
     let petCue = "";
     if (isHomeLocation && finalParticipants.length > 0) {
-      const owner = finalParticipants.find((p) => p && p.owner_email && p.id && !p.isUser);
+      // Only an animal that actually lives in THIS home. Its owner must be a recorded
+      // resident of this place AND present in the scene, and the animal must be an
+      // established belonging — never inferred from appearance, personality, lifestyle,
+      // money, the residence itself or an earlier picture. A guest's pet is never placed
+      // in someone else's home.
+      const residentIds = new Set([
+        ...(location.resident_character_ids || []),
+        ...(location.residents || []).map((r) => r?.character_id),
+        ...(location.residential_units || []).flatMap((u) => u.occupant_character_ids || []),
+        ...(location.environments || [])
+          .filter((e) => e?.type === "residential")
+          .flatMap((e) => e.occupant_character_ids || []),
+      ].filter(Boolean));
+      const owner = finalParticipants.find((p) => p && !p.isUser && p.owner_email && p.id && residentIds.has(p.id));
       const pet = owner ? await petOnRecord(owner.owner_email, owner.id) : null;
-      if (pet) {
+      if (hasPet(pet)) {
         const label = pet.name ? `${pet.name}, their ${pet.pet_type_custom || pet.pet_type || "pet"}` : `their ${pet.pet_type_custom || pet.pet_type || "pet"}`;
         petCue = ` ${label}, lives here too and may be somewhere in the room in a natural, unposed way — lying on the floor or furniture, following them, half asleep. Never held up, never posed for the camera, never the subject of the picture, and not present in every frame.`;
       }

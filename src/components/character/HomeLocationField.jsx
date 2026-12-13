@@ -5,12 +5,14 @@ import { MapPin, Check, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStableLocationReferences } from '@/hooks/useStableLocationReferences';
 import { institutionalHomeSyncFields } from '@/lib/institutionalHome';
+import { eligibleHomeLocations, canAssignAsHome } from '@/lib/residentialEligibility';
 
 export default function HomeLocationField({ character, currentUser }) {
   const queryClient = useQueryClient();
   const [selectedLocationId, setSelectedLocationId] = useState(character?.current_home_location_id || '');
   const [showRepair, setShowRepair] = useState(false);
   const [isRepairingLink, setIsRepairingLink] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // Shared stable hook — same LKG rules and cache key as Home/Travel/Locations.
   // Reads from cache instantly when Home has already loaded the location list.
@@ -36,9 +38,26 @@ export default function HomeLocationField({ character, currentUser }) {
   // Update character's home. An institutional HOME (jail, prison, hospital, residential
   // school) establishes that character's status at the same moment, through the same
   // existing fields every other system already reads.
+  // Only this account's own locations, and locations carrying the established shared
+  // residence designation. Shared access for visits, work, services or transport is not
+  // residential eligibility.
+  const homeOptions = (() => {
+    const eligible = eligibleHomeLocations(userLocations, currentUser);
+    // An existing assignment is never removed from the record or hidden from the field: it
+    // is shown so nothing changes behind the user's back, and it is not re-selectable.
+    const current = userLocations.find((loc) => loc.id === selectedLocationId) || null;
+    if (current && !eligible.some((loc) => loc.id === current.id)) return [current, ...eligible];
+    return eligible;
+  })();
+
   const updateHomeMutation = useMutation({
     mutationFn: (homeLocId) => {
       const homeLocation = userLocations.find((loc) => loc.id === homeLocId) || null;
+      // Enforced on save as well as in the list: a request that did not come from this
+      // dropdown is still refused.
+      if (homeLocId && !canAssignAsHome(homeLocation, currentUser)) {
+        throw new Error(`${homeLocation?.name || 'That location'} is not available as a home for this account.`);
+      }
       return base44.entities.Character.update(character.id, {
         current_home_location_id: homeLocId,
         ...institutionalHomeSyncFields(character, homeLocation),
@@ -47,7 +66,9 @@ export default function HomeLocationField({ character, currentUser }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['character', character.id] });
       setShowRepair(false);
-    }
+      setSaveError('');
+    },
+    onError: (err) => setSaveError(err?.message || 'That home could not be saved.'),
   });
 
   const handleRepairLink = async () => {
@@ -99,12 +120,13 @@ export default function HomeLocationField({ character, currentUser }) {
             className="w-full h-10 px-3 rounded-lg bg-secondary border border-border text-foreground text-sm focus:ring-1 focus:ring-primary/50 outline-none"
           >
             <option value="">— Not set —</option>
-            {userLocations.map(loc => (
+            {homeOptions.map(loc => (
               <option key={loc.id} value={loc.id}>
                 {loc.name}
               </option>
             ))}
           </select>
+          {saveError && <p className="text-xs text-destructive mt-2">{saveError}</p>}
         </div>
 
         {/* Conflict display and repair button */}

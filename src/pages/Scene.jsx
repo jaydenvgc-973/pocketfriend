@@ -108,6 +108,7 @@ import useSceneNeeds from "@/hooks/useSceneNeeds";
 
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import HotelCheckInModal from "@/components/scene/HotelCheckInModal";
+import HotelCheckoutModal from "@/components/scene/HotelCheckoutModal";
 import useSceneHotelCheckIn from "@/hooks/useSceneHotelCheckIn";
 import SceneRideFlow from "@/components/scene/SceneRideFlow";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
@@ -2115,7 +2116,7 @@ export default function Scene() {
     if (sportGate !== "continue") return;
     // Check In and Check Out are real accommodation events, not narrative flavour.
     if (action?.id === 'hotel_checkin') { hotelCheckIn.openCheckIn(); return; }
-    if (action?.id === 'hotel_checkout') { await hotelCheckIn.checkOut(); return; }
+    if (action?.id === 'hotel_checkout') { hotelCheckIn.openCheckOut(); return; }
     if (action?.id === 'hotel_room') {
       // The room belongs to the people in this scene — the user and the characters they
       // selected. Another guest staying in this same hotel is never walked into.
@@ -2352,6 +2353,7 @@ export default function Scene() {
       />
       {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
       {hotelCheckIn.show && hotelCheckIn.hotelWorkplace && (<HotelCheckInModal location={location} workplace={hotelCheckIn.hotelWorkplace} candidates={hotelCheckIn.candidates} onConfirm={hotelCheckIn.confirm} onClose={hotelCheckIn.close} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
+      {hotelCheckIn.showCheckout && hotelCheckIn.hotelWorkplace && (<HotelCheckoutModal hotelName={hotelCheckIn.hotelWorkplace?.name?.trim() || location?.name || "this hotel"} guests={hotelCheckIn.checkoutCandidates} onConfirm={hotelCheckIn.checkOut} onClose={hotelCheckIn.closeCheckout} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
 
       {/* Go to Sleep / Wake Up / Go Home / Go to Work — asks who, then runs the existing
           sleep, presence and workplace authority for exactly those people. */}

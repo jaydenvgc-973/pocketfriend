@@ -78,9 +78,44 @@ Deno.serve(async (req) => {
       return null;
     };
 
+    // ── OWNERSHIP ────────────────────────────────────────────────────────────
+    // Only the account holder and characters belonging to their OWN account may be checked
+    // in or out. Presence in the same scene, a shared room, a shared World or a relationship
+    // never authorizes changing another account's accommodation. The ownership fields are
+    // the authority (owner_email, then owner_user_id, then the legacy created_by).
+    const accountEmail = String(user.email || '').toLowerCase();
+    const accountUserId = String(user.id || '');
+    const verifyCharacterOwnership = async (characterIds: string[]) => {
+      const wanted = [...new Set((characterIds || []).filter(Boolean))];
+      if (wanted.length === 0) return { ok: true, refused: [] as string[] };
+      const refused: string[] = [];
+      for (const id of wanted) {
+        const rows = await sr.entities.Character.filter({ id }).catch(() => []);
+        const rec: any = (rows || [])[0] || null;
+        const ownerEmail = String(rec?.owner_email || '').toLowerCase();
+        const ownerId = String(rec?.owner_user_id || '');
+        const createdBy = String(rec?.created_by || '').toLowerCase();
+        const isOwned = rec
+          ? (ownerEmail ? ownerEmail === accountEmail : ownerId ? ownerId === accountUserId : createdBy === accountEmail)
+          : false;
+        if (!isOwned) refused.push(rec?.name || id);
+      }
+      return { ok: refused.length === 0, refused };
+    };
+
     if (action === 'checkout') {
       const ids = new Set((Array.isArray(body.guestIds) ? body.guestIds : []).filter(Boolean));
       if (ids.size === 0) return Response.json({ error: 'guestIds is required' }, { status: 400 });
+      // Every selected character must belong to this account; the account holder may only
+      // check themselves out.
+      const ownership = await verifyCharacterOwnership([...ids].filter((id) => id !== accountUserId));
+      if (!ownership.ok) {
+        return Response.json({
+          success: false,
+          reason: 'not_owned',
+          message: `${ownership.refused.join(', ')} ${ownership.refused.length === 1 ? 'belongs' : 'belong'} to another account. Only your own characters can be checked out.`,
+        }, { status: 403 });
+      }
       const released = [];
       const releasedUnits = new Set();
       for (const unit of units) {
@@ -114,6 +149,21 @@ Deno.serve(async (req) => {
     const guests = (Array.isArray(body.guests) ? body.guests : []).filter((g) => g && g.id);
     if (!unitId || !workplaceId) return Response.json({ error: 'unitId and workplaceId are required' }, { status: 400 });
     if (guests.length === 0) return Response.json({ error: 'Select who is checking in' }, { status: 400 });
+
+    // A user may check themselves in, and may check in their own characters only.
+    if (guests.some((g) => g.kind === 'user' && String(g.id) !== accountUserId)) {
+      return Response.json({ success: false, reason: 'not_owned', message: 'You can only check yourself in.' }, { status: 403 });
+    }
+    const checkInOwnership = await verifyCharacterOwnership(
+      guests.filter((g) => g.kind !== 'user').map((g) => g.id),
+    );
+    if (!checkInOwnership.ok) {
+      return Response.json({
+        success: false,
+        reason: 'not_owned',
+        message: `${checkInOwnership.refused.join(', ')} ${checkInOwnership.refused.length === 1 ? 'belongs' : 'belong'} to another account and cannot be checked in here.`,
+      }, { status: 403 });
+    }
 
     const unit = units.find((u) => u.unit_id === unitId) || null;
     if (!unit) return Response.json({ success: false, reason: 'room_not_found', message: 'That room no longer exists at this hotel.' });

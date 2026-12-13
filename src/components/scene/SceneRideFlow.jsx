@@ -99,6 +99,7 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
           rideMode
           originLocation={location}
           transportMethod={transport.id}
+          currentUser={currentUser}
           onClose={close}
           onConfirm={(payload) => {
             const chosen = transport;

@@ -156,6 +156,32 @@ function loadDraft() {
   try { const s = localStorage.getItem(DRAFT_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
 }
 
+// The list-shaped fields this form reads directly. A draft saved before one of them
+// existed has no value for it, and every read of it would throw.
+const DRAFT_ARRAY_FIELDS = [
+  "ethnicities",
+  "vibes",
+  "memories",
+  "frequented_places",
+  "known_character_relationships",
+  "family_members",
+];
+
+/**
+ * A restored draft is the user's own work, kept exactly — and completed with the fields
+ * this version of the form requires. Without this, a draft saved by an earlier version
+ * leaves newer fields undefined, and the first render or generate that reads one of them
+ * throws and takes the screen down with it.
+ */
+function normalizeDraftData(saved) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return defaultData;
+  const merged = { ...defaultData, ...saved };
+  for (const key of DRAFT_ARRAY_FIELDS) {
+    if (!Array.isArray(merged[key])) merged[key] = [];
+  }
+  return merged;
+}
+
 export default function CreateCharacter() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -166,7 +192,7 @@ export default function CreateCharacter() {
   const [referenceUrls, setReferenceUrls] = useState(draft?.referenceUrls || []);
   const [newMemory, setNewMemory] = useState({ title: "", description: "" });
   const [showMemoryForm, setShowMemoryForm] = useState(false);
-  const [data, setData] = useState(draft?.data || defaultData);
+  const [data, setData] = useState(() => normalizeDraftData(draft?.data));
   const [isGeneratingName, setIsGeneratingName] = useState(false);
   const [isGeneratingAvatar, setIsGeneratingAvatar] = useState(false);
   const [isGeneratingBackstory, setIsGeneratingBackstory] = useState(false);
@@ -1684,7 +1710,7 @@ RULES:
       <div className="max-w-lg mx-auto px-6 py-6">
         <AnimatePresence mode="wait">
           <motion.div key={step} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
-            {steps[step]}
+            {steps[Math.min(step, steps.length - 1)]}
           </motion.div>
         </AnimatePresence>
         <div className="flex gap-3 mt-8">
