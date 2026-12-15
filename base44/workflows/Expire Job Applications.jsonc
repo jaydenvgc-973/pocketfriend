@@ -1,0 +1,45 @@
+{
+  "name": "Expire Job Applications",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "expire_job_applications",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "expire_applications": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "expireJobApplications",
+            "args": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Expire unanswered applications",
+            "description": "Pending for one week or longer becomes rejected"
+          }
+        }
+      }
+    ]
+  },
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "5 * * * *",
+      "one_time_date": null,
+      "timezone": "America/New_York",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "An employment application left unanswered for one week becomes rejected, whether or not the owner ever opens the Location page or Scenes."
+}

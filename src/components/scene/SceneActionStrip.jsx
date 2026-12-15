@@ -142,6 +142,12 @@ export default function SceneActionStrip({
   onStayOvernight = null,
   // The characters currently selected for participation. Only they influence the glow.
   selectedCharacters = [],
+  // Employment and education — the two established pipelines this strip connects to.
+  // Each handler is offered only where the place actually supports it: applying at a
+  // business, reviewing its applications as its owner, enrolling at an institution.
+  onApplyForJob = null,
+  onReviewJobApplications = null,
+  onEnrollInSchool = null,
 }) {
   const baseList = stripActions(courtCase
     ? actions.filter((a) => !getCourtActionAuthority(a.id) || courtActors(courtCase, a.id).length > 0)
@@ -380,6 +386,27 @@ export default function SceneActionStrip({
           {/* Changing clothes and taking a second ride are not things done in a moving car. */}
           {!inRide && (
             <button onClick={() => setShowChangeClothesModal(true)} disabled={actionCooldown} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`} title={observeMode ? "Change their clothes" : "Change your outfit"}><span className="text-base leading-none">👕</span><span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Change Clothes</span></button>
+          )}
+          {/* Applying for work at this business, reviewing its applications as its owner,
+              and enrolling at this institution. Each opens its own pop-up and hands the
+              information to the existing employment or education pathway. */}
+          {!inRide && onApplyForJob && (
+            <button onClick={onApplyForJob} disabled={actionCooldown} title="Apply for a Job" className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
+              <span className="text-base leading-none">💼</span>
+              <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Apply for a Job</span>
+            </button>
+          )}
+          {!inRide && onReviewJobApplications && (
+            <button onClick={onReviewJobApplications} disabled={actionCooldown} title="Job Applications" className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-primary/10 border-primary/40 hover:border-primary/60"}`}>
+              <span className="text-base leading-none">📋</span>
+              <span className="w-full text-[9px] text-primary font-medium leading-tight whitespace-normal break-words text-center">Job Applications</span>
+            </button>
+          )}
+          {!inRide && onEnrollInSchool && (
+            <button onClick={onEnrollInSchool} disabled={actionCooldown} title="Enroll in School" className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
+              <span className="text-base leading-none">🎓</span>
+              <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Enroll in School</span>
+            </button>
           )}
           {/* Watch Party — the same established playback the top of Scenes opens, offered
               here as its own option beside Watch TV. It plays actual media; Watch TV does

@@ -103,7 +103,10 @@ import { isGovernmentActionId } from "@/lib/governmentVenues";
 import useGovernmentVenueScene from "@/hooks/useGovernmentVenueScene";
 import SceneChatFeed from "@/components/scene/SceneChatFeed";
 import SceneActionStrip from "@/components/scene/SceneActionStrip";
-import LifeNeedsPopover from "@/components/chat/LifeNeedsPopover";
+import SceneLegalAndPersonModals from "@/components/scene/SceneLegalAndPersonModals";
+import SceneEmploymentModals from "@/components/scene/SceneEmploymentModals";
+import { resolveEmploymentTarget } from "@/lib/jobApplications";
+import { resolveSchoolTarget } from "@/lib/sceneEnrollment";
 import useSceneNeeds from "@/hooks/useSceneNeeds";
 
 import StayOvernightModal from "@/components/scene/StayOvernightModal";
@@ -121,7 +124,6 @@ import { useRideRefresh } from "@/hooks/useRideRefresh";
 import { useSceneRide } from "@/hooks/useSceneRide";
 import SceneRideBar from "@/components/scene/SceneRideBar";
 import { useSceneArrest } from "@/hooks/useSceneArrest";
-import SceneTransitionModals from "@/components/scene/SceneTransitionModals";
 import SceneMoneyModal from "@/components/scene/SceneMoneyModal";
 import OpenPhoneModal from "@/components/scene/OpenPhoneModal";
 import useSpawnNpc from "@/hooks/useSpawnNpc";
@@ -164,6 +166,11 @@ export default function Scene() {
   const [showPhone, setShowPhone] = useState(false);
   const [actionCooldown, setActionCooldown] = useState(false);
   const [showStayOvernight, setShowStayOvernight] = useState(false);
+  // Employment and education at this place: applying for work, reviewing this business's
+  // applications as its owner, and enrolling at this institution.
+  const [showJobApplication, setShowJobApplication] = useState(false);
+  const [showJobApplications, setShowJobApplications] = useState(false);
+  const [showEnrollment, setShowEnrollment] = useState(false);
   // Go to Sleep / Wake Up / Go Home / Go to Work — which one is asking WHO right now.
   const [commandAction, setCommandAction] = useState(null);
   const [selectedNpcIds, setSelectedNpcIds] = useState(null);
@@ -570,6 +577,30 @@ export default function Scene() {
     return list;
   }, [broughtCharacters.map((c) => c.id).join(','), selectedNpcIdList.join(','), selectedNpcs.map((n) => n.id).join(','), location?.id, unifiedPresenceEntities]);
   const traveledWithChars = broughtCharacters;
+
+  // ── EMPLOYMENT AND EDUCATION AT THIS PLACE ──────────────────────────────────
+  // Read-only resolution of the business or workspace on screen (with its real employee
+  // count) and of the institution, if this is one. Applying creates a pending application
+  // only; the owner decides, and acceptance runs the existing employment assignment.
+  const employmentTarget = useMemo(
+    () => resolveEmploymentTarget(location, activeUnitId, currentUser),
+    [location, activeUnitId, currentUser?.email]
+  );
+  const schoolTarget = useMemo(
+    () => resolveSchoolTarget(location, activeUnitId, currentUser),
+    [location, activeUnitId, currentUser?.email]
+  );
+  // Who may apply: this account's own characters. Another account's character is never
+  // offered, and a character cannot apply on someone else's behalf.
+  const applicantCharacters = useMemo(
+    () => (characters || []).filter((c) => c?.id && (c.owner_email === currentUser?.email || c.created_by === currentUser?.email)
+      && c.status !== "deleted" && c.life_status !== "deceased"),
+    [characters, currentUser?.email]
+  );
+  const applicantDefaultId = useMemo(() => {
+    const own = new Set(applicantCharacters.map((c) => c.id));
+    return selectedPeopleHere.find((p) => own.has(p.id))?.id || null;
+  }, [applicantCharacters, selectedPeopleHere]);
 
   const baseSceneParticipants = (() => {
     if (!location) return [];
@@ -2353,7 +2384,11 @@ export default function Scene() {
         rideDestinationName={ride?.spaceLabel || ride?.destination?.name || null}
         onCharacterCommand={setCommandAction}
         onStayOvernight={isOvernightEligibleLocation(location, activeUnit) ? () => setShowStayOvernight(true) : null}
+        onApplyForJob={employmentTarget?.canApply ? () => setShowJobApplication(true) : null}
+        onReviewJobApplications={employmentTarget?.isOwner ? () => setShowJobApplications(true) : null}
+        onEnrollInSchool={schoolTarget?.canEnroll ? () => setShowEnrollment(true) : null}
       />
+      <SceneEmploymentModals v={{ employmentTarget, schoolTarget, showJobApplication, setShowJobApplication, showJobApplications, setShowJobApplications, showEnrollment, setShowEnrollment, applicantCharacters, applicantDefaultId, setMessages, queryClient }} />
       {showStayOvernight && (<StayOvernightModal location={location} activeUnit={activeUnit} candidates={(observeMode ? observeActors : activityActors)?.filter((p) => p?.id) || []} onClose={() => setShowStayOvernight(false)} />)}
       {hotelCheckIn.show && hotelCheckIn.hotelWorkplace && (<HotelCheckInModal location={location} workplace={hotelCheckIn.hotelWorkplace} candidates={hotelCheckIn.candidates} onConfirm={hotelCheckIn.confirm} onClose={hotelCheckIn.close} saving={hotelCheckIn.saving} error={hotelCheckIn.error} currentUser={currentUser} />)}
       {hotelCheckIn.showCheckout && hotelCheckIn.hotelWorkplace && (<HotelCheckoutModal hotelName={hotelCheckIn.hotelWorkplace?.name?.trim() || location?.name || "this hotel"} guests={hotelCheckIn.checkoutCandidates} onConfirm={hotelCheckIn.checkOut} onClose={hotelCheckIn.closeCheckout} saving={hotelCheckIn.saving} error={hotelCheckIn.error} />)}
@@ -2431,69 +2466,7 @@ export default function Scene() {
       {governmentVenueType && (
         <GovernmentVenueSetupModal open={showVenueSetup} venueType={governmentVenueType} location={location} characters={governmentVenueType === "courthouse" ? courtCharacters : characters} currentUser={currentUser} onClose={() => setShowVenueSetup(false)} onBegin={handleBeginGovernmentVisit} />
       )}
-      <MarriageConfirmationModal
-        open={!!marriageModal}
-        characters={characters}
-        currentUser={currentUser}
-        initialSpouseIds={marriageModal?.spouseIds || []}
-        initialWitnessIds={marriageModal?.witnessIds || []}
-        locationName={marriageModal?.locationName || location?.name}
-        ceremonyType="civil"
-        onClose={() => setMarriageModal(null)}
-        onConfirmed={(data) => {
-          const names = (data?.spouses || []).map((s) => s.name).filter(Boolean);
-          if (names.length === 2) {
-            addGovernmentNarrative(`A marriage ceremony is held at ${location?.name}. ${names[0]} and ${names[1]} are married.`);
-            addGovernmentNarrative(`${names[0]} and ${names[1]} are now married.`);
-          }
-          // The couple, their witnesses and everyone who attended keep their own memory
-          // of the marriage that was just recorded.
-          recordMarriageMemories?.(data).catch(() => {});
-          queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
-          // The ceremony is over — the event attendance ends with it.
-          releaseGovernmentAttendance?.();
-          setMarriageModal(null);
-        }}
-      />
-      <JudicialOutcomeModal
-        open={!!judicialModal}
-        mode={judicialModal?.mode || "sentencing"}
-        characters={characters}
-        facilities={(locationsData || []).filter((l) => l.category === "jail_prison" || l.is_confinement_facility === true)}
-        ownerEmail={currentUser?.email}
-        initialDefendantId={judicialModal?.defendantId || ""}
-        initialOffense={judicialModal?.offense || ""}
-        courtName={location?.name}
-        caseType={courtCase?.case_type || "criminal"}
-        onClose={() => setJudicialModal(null)}
-        onResolved={handleJudicialResolved}
-        onNarrativeOnly={handleJudicialNarrative}
-      />
-      <SceneTransitionModals
-        arrestTransition={arrestTransition}
-        onFollowArrest={followArrest}
-        onWatchCustody={watchCustody}
-        onStayArrest={() => { setArrestTransition(null); setArrestVisitors(null); }}
-        arrestVisitors={arrestVisitors}
-        onVisitorsConfirm={(people) => goToCustody((people || []).map((p) => p.id))}
-        onVisitorsSelect={(person) => goToCustody([person.id])}
-        onCloseVisitors={() => setArrestVisitors(null)}
-        arrestPicker={arrestPicker}
-        arrestTargets={arrestTargets}
-        onArrestSelect={handleArrest}
-        onCloseArrestPicker={() => setArrestPicker(null)}
-        showNextScene={showNextScene}
-        onCloseNextScene={() => setShowNextScene(false)}
-        locationsData={locationsData}
-        nextSceneParticipants={nextSceneParticipants}
-        userPresent={!observeMode}
-        onNextSceneConfirm={handleNextSceneConfirm}
-      />
-      <PregnancyNotificationModal open={!!pregnancyNotice} motherId={pregnancyNotice?.motherId} fatherId={pregnancyNotice?.fatherId} onConfirm={() => { setRecordPregnancyFor({ id: pregnancyNotice?.motherId }); setPregnancyNotice(null); }} onLater={() => setPregnancyNotice(null)} />
-      <RecordPregnancyModal open={!!recordPregnancyFor} characterId={recordPregnancyFor?.id} onClose={() => setRecordPregnancyFor(null)} onSaved={() => queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] })} />
-      {pendingInvitations && <InviteOutModal invitations={pendingInvitations} onAccept={handleAcceptInvite} onDecline={(selectedInv) => { base44.functions.invoke('recordCharacterInviteDeclined', { characterId: selectedInv.characterId, locationId: selectedInv.locationId }).catch(() => {}); const remaining = pendingInvitations.filter((i) => i.characterId !== selectedInv.characterId); setPendingInvitations(remaining.length > 0 ? remaining : null); }} onClose={() => { if (settings.id) base44.entities.UserSettings.update(settings.id, { pending_character_invites: [] }).catch(() => {}); setPendingInvitations(null); }} />}
-      <LifeNeedsPopover isOpen={!!needsCharacter} character={needsCharacter} onClose={closeCharacterNeeds} showAvatar vacationLocation={locationsData.find((l) => l.id === needsCharacter?.vacation_home_location_id) || null} />
-      <SportSpacePickerModal open={!!sportSpacePicker} action={sportSpacePicker?.action} spaces={sportSpacePicker?.spaces || []} onClose={() => setSportSpacePicker(null)} onReady={(a) => { setSportSpacePicker(null); handleAction(a); }} base44={base44} location={location} participants={selectedPeopleHere} setActiveZone={setActiveZone} changeSpace={handleUnitChange} />
+      <SceneLegalAndPersonModals v={{ marriageModal, setMarriageModal, characters, currentUser, location, addGovernmentNarrative, recordMarriageMemories, queryClient, releaseGovernmentAttendance, judicialModal, setJudicialModal, locationsData, handleJudicialResolved, handleJudicialNarrative, courtCase, arrestTransition, followArrest, watchCustody, setArrestTransition, arrestVisitors, setArrestVisitors, goToCustody, arrestPicker, arrestTargets, handleArrest, setArrestPicker, showNextScene, setShowNextScene, nextSceneParticipants, observeMode, handleNextSceneConfirm, pregnancyNotice, setPregnancyNotice, setRecordPregnancyFor, recordPregnancyFor, pendingInvitations, handleAcceptInvite, setPendingInvitations, settings, needsCharacter, closeCharacterNeeds, sportSpacePicker, setSportSpacePicker, handleAction, selectedPeopleHere, setActiveZone, handleUnitChange }} />
     </div>
   );
 }

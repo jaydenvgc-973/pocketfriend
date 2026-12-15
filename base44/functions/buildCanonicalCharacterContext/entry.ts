@@ -2325,7 +2325,7 @@ NEVER SAY:
         // Presence + schedule truth at build time. A cached prompt whose presence or
         // schedule state no longer matches live records must be rebuilt — this is what
         // stopped "at work" prompts from surviving their own shift end.
-        presenceKey: `${character.resolved_presence_status || ''}|${character.resolved_current_location_id || ''}|${character.resolved_last_updated_at || ''}`,
+        presenceKey: `${character.resolved_presence_status || ''}|${character.resolved_current_location_id || ''}|${character.resolved_last_updated_at || ''}|apps:${jobApplicationKey}`,
         scheduleKey: (() => { const s = getWorkScheduleState(character); return s ? `${s.dateKey}|${s.status}` : 'none'; })(),
         builtAt: new Date().toISOString(),
       },

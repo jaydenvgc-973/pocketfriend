@@ -77,6 +77,7 @@ import { renameZoneInForm, moveZoneInForm } from "@/lib/zoneOrder";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import { getWorkerAvailabilityV2 } from "@/lib/workerAvailability";
 import { syncResidentialCity } from "@/lib/residentialCity";
+import JobApplicationsPanel from "@/components/location/JobApplicationsPanel";
 
 // Zone presets, categories, subtypes and assignable types live in src/lib/locationFormConfig.js
 
@@ -1315,6 +1316,13 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
           onChangeResidentialUnits={(units) => update('residential_units', units)}
           residentCharacterIds={form.resident_character_ids || []}
         />
+      )}
+
+      {/* Employment applications submitted through Scenes. Each row names the business or
+          workspace it belongs to, and responding here is the same decision as responding in
+          Scenes — one application, one status, both pages. */}
+      {editingLocation?.id && ((form.workplaces || []).length > 0 || ['workplace', 'business', 'food_drink', 'gym', 'social', 'grocery', 'medical', 'hotel', 'education', 'school'].includes(form.category)) && (
+        <JobApplicationsPanel locationId={editingLocation.id} />
       )}
 
       {/* ── WORKERS ──
