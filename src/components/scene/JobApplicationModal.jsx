@@ -17,6 +17,7 @@ import { DAY_LABELS, staffingLabel } from "@/lib/jobApplications";
  */
 export default function JobApplicationModal({ open, target, candidates = [], defaultCharacterId = null, onClose, onSubmitted }) {
   const [characterId, setCharacterId] = useState(defaultCharacterId || "");
+  const [chosenWorkplaceId, setChosenWorkplaceId] = useState("");
   const [positionTitle, setPositionTitle] = useState("");
   const [days, setDays] = useState([1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState("09:00");
@@ -38,9 +39,16 @@ export default function JobApplicationModal({ open, target, candidates = [], def
     setError("");
     setFullyStaffed(false);
     setSubmitted(null);
+    setChosenWorkplaceId("");
   }, [open, defaultCharacterId, target?.workplaceId, target?.locationId]);
 
   if (!open || !target) return null;
+
+  // At a property that contains businesses, the applicant says which business they mean.
+  const businesses = target.businesses || [];
+  const workplaceId = target.workplaceId || chosenWorkplaceId || businesses[0]?.workplace_id || "";
+  const chosenBusiness = businesses.find((b) => b.workplace_id === workplaceId) || null;
+  const businessFull = chosenBusiness?.fullyStaffed || false;
 
   const toggleDay = (index) => {
     setDays((prev) => (prev.includes(index) ? prev.filter((d) => d !== index) : [...prev, index].sort()));
@@ -54,7 +62,7 @@ export default function JobApplicationModal({ open, target, candidates = [], def
       const res = await base44.functions.invoke("submitJobApplication", {
         characterId,
         locationId: target.locationId,
-        workplaceId: target.workplaceId,
+        workplaceId: workplaceId || undefined,
         positionTitle,
         days,
         startTime,
@@ -87,16 +95,16 @@ export default function JobApplicationModal({ open, target, candidates = [], def
           </div>
           <div className="min-w-0">
             <p className="text-sm font-bold text-foreground truncate">Apply for a Job</p>
-            <p className="text-[11px] text-muted-foreground truncate">{target.businessName}{target.workplaceId ? ` · ${target.locationName}` : ""}</p>
+            <p className="text-[11px] text-muted-foreground truncate">{businesses.length > 0 ? `${chosenBusiness?.name || target.locationName} · ${target.locationName}` : `${target.businessName}${target.workplaceId ? ` · ${target.locationName}` : ""}`}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
           <Users className="w-3 h-3" />
-          <span>{staffingLabel(target.employeeCount)}</span>
+          <span>{staffingLabel(businesses.length > 0 ? (chosenBusiness?.employeeCount || 0) : target.employeeCount)}</span>
         </div>
 
-        {fullyStaffed ? (
+        {fullyStaffed || businessFull ? (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
             <p className="text-xs text-foreground leading-relaxed">
@@ -112,6 +120,21 @@ export default function JobApplicationModal({ open, target, candidates = [], def
           </div>
         ) : (
           <>
+            {businesses.length > 0 && (
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Which business</label>
+                <select
+                  value={workplaceId}
+                  onChange={(e) => setChosenWorkplaceId(e.target.value)}
+                  className="w-full text-xs px-2 py-1.5 bg-input border border-border rounded-lg text-foreground"
+                >
+                  {businesses.map((b) => (
+                    <option key={b.workplace_id} value={b.workplace_id}>{b.name} — {staffingLabel(b.employeeCount)}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Who is applying</label>
               <select

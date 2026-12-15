@@ -8,7 +8,7 @@
  * Nothing here hires, fires or reassigns anyone. Acceptance goes through the existing
  * employment assignment in reviewJobApplication.
  */
-import { getWorkplaceById } from '@/lib/locationWorkspaces';
+import { getWorkplaceById, getLocationWorkplaces } from '@/lib/locationWorkspaces';
 
 /** A business is fully staffed at six assigned employees. */
 export const MAX_EMPLOYEES = 6;
@@ -75,14 +75,49 @@ export function resolveEmploymentTarget(location, spaceId, user = null) {
 
   const workplace = getWorkplaceById(location, spaceId) || null;
   const category = String(workplace?.business_category || location.category || '').toLowerCase();
-  if (!workplace && !BUSINESS_CATEGORIES.has(category)) return null;
+  const isBusinessPlace = !!workplace || BUSINESS_CATEGORIES.has(category);
+  const workplaces = getLocationWorkplaces(location);
+  // A place is hiring either because it IS a business, or because it CONTAINS businesses.
+  // A home, a park or an airport terminal is not itself the business inside it.
+  if (!isBusinessPlace && workplaces.length === 0) return null;
 
-  const employeeIds = employeeIdsFor(location, workplace);
-  const employeeCount = employeeIds.length;
   const isOwner = ownsBusiness(location, user);
   // A shared business accepts applications from any account. A private business of
   // another account is never one of this character's eligible workplaces.
   const reachable = isOwner || location.scope === 'shared' || location.is_generic_shared === true;
+
+  // A property that only contains businesses: the applicant chooses which business inside
+  // it they are applying to, and each one carries its own roster and staffing.
+  if (!isBusinessPlace) {
+    const businesses = workplaces.map((w) => {
+      const ids = employeeIdsFor(location, w);
+      return {
+        workplaceId: w.workplace_id,
+        name: w.name,
+        employeeIds: ids,
+        employeeCount: ids.length,
+        staffing: staffingState(ids.length),
+        fullyStaffed: ids.length >= MAX_EMPLOYEES,
+      };
+    });
+    return {
+      locationId: location.id,
+      workplaceId: null,
+      businessName: location.name,
+      locationName: location.name,
+      ownerEmail: location.owner_email || location.created_by || '',
+      employeeIds: [],
+      employeeCount: 0,
+      staffing: 'understaffed',
+      fullyStaffed: false,
+      canApply: reachable,
+      isOwner,
+      businesses,
+    };
+  }
+
+  const employeeIds = employeeIdsFor(location, workplace);
+  const employeeCount = employeeIds.length;
 
   return {
     locationId: location.id,
@@ -96,6 +131,7 @@ export function resolveEmploymentTarget(location, spaceId, user = null) {
     fullyStaffed: employeeCount >= MAX_EMPLOYEES,
     canApply: reachable,
     isOwner,
+    businesses: [],
   };
 }
 
