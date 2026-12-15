@@ -6,6 +6,10 @@
       "type": "string",
       "description": "Normalized place name from OSM"
     },
+    "place_key": {
+      "type": "string",
+      "description": "Stable identity of the exact physical place: 'osm:<type>:<id>' when the source supplies one, otherwise 'addr:<normalized address>@<lat>,<lon>'. Two branches of the same business carry different keys and are therefore different destinations."
+    },
     "search_key": {
       "type": "string",
       "description": "Normalized key used for cache lookup: name+city+state lowercased"
@@ -18,6 +22,13 @@
       "type": "string"
     },
     "state": {
+      "type": "string",
+      "description": "Region / state / province when the source supplies one. Never required."
+    },
+    "country": {
+      "type": "string"
+    },
+    "postal_code": {
       "type": "string"
     },
     "latitude": {
@@ -34,9 +45,15 @@
       "type": "string",
       "description": "OSM subtype (bar, restaurant, gym, etc.)"
     },
+    "source_tags": {
+      "type": "object",
+      "description": "The tags the place source supplied for this exact place (website, phone, opening_hours, outdoor_seating, ...). Retained so the gathered facts stay traceable.",
+      "additionalProperties": true
+    },
     "app_location_category": {
       "type": "string",
       "enum": [
+        "home",
         "food_drink",
         "gym",
         "social",
@@ -48,10 +65,199 @@
         "religion",
         "public",
         "generic",
+        "hotel",
         "transportation"
       ],
       "default": "generic",
       "description": "Mapped app location category"
+    },
+    "category_source": {
+      "type": "string",
+      "description": "Where the category came from (osm / overture / official_site). Never presented as verified when it is only mapped."
+    },
+    "overture_category": {
+      "type": "string",
+      "description": "Overture Maps category when that source returned a result for this place. Empty when it did not."
+    },
+    "business_type": {
+      "type": "string",
+      "description": "Normalized venue type used to select the existing activity options (bowling_alley, pool_hall, bar, restaurant, gym, ...)."
+    },
+    "place_description": {
+      "type": "string",
+      "description": "What this exact place is, gathered from its official website, the relevant official municipal page, or its matching Wikipedia/Wikidata entry. Empty when no named source provided one."
+    },
+    "description_source": {
+      "type": "string",
+      "enum": [
+        "official_website",
+        "municipal_page",
+        "wikipedia",
+        "wikidata",
+        "none"
+      ],
+      "default": "none"
+    },
+    "description_source_url": {
+      "type": "string"
+    },
+    "official_website": {
+      "type": "string"
+    },
+    "wikidata_id": {
+      "type": "string"
+    },
+    "wikipedia_url": {
+      "type": "string"
+    },
+    "facilities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Amenities / facilities established by a named source for this exact place."
+    },
+    "layout_details": {
+      "type": "object",
+      "description": "Room and layout facts for a property, when a named source provides them (bedroom/bathroom counts, named rooms, architectural style). Empty when no source establishes them.",
+      "additionalProperties": true
+    },
+    "architectural_style": {
+      "type": "string"
+    },
+    "photos": {
+      "type": "array",
+      "default": [],
+      "description": "Openly licensed photos of this exact place, each keeping its source, creator and license.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "zone_name": {
+            "type": "string",
+            "description": "The zone this photo depicts. Several photos of the same area all point at the same zone."
+          },
+          "source": {
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "page_url": {
+            "type": "string"
+          },
+          "is_generated": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    "street_views": {
+      "type": "array",
+      "default": [],
+      "description": "Street-level exterior views from Mapillary / KartaView, with their attribution.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "zone_name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "page_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    "zones": {
+      "type": "array",
+      "default": [],
+      "description": "The destination's zones, built from the place's own details. Each zone keeps every image that depicts it.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "zone_name": {
+            "type": "string"
+          },
+          "zone_description": {
+            "type": "string"
+          },
+          "image_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "creator": {
+                  "type": "string"
+                },
+                "license": {
+                  "type": "string"
+                },
+                "license_url": {
+                  "type": "string"
+                },
+                "page_url": {
+                  "type": "string"
+                },
+                "is_generated": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "required": [
+                "url"
+              ]
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "zone_name"
+        ]
+      }
     },
     "operating_hours_raw": {
       "type": "string",
@@ -63,7 +269,25 @@
     },
     "image_url": {
       "type": "string",
-      "description": "User-uploaded or app-generated image URL"
+      "description": "Primary exterior image: a real photo when one was found, otherwise a generated one."
+    },
+    "enrichment_status": {
+      "type": "string",
+      "enum": [
+        "not_started",
+        "complete",
+        "partial"
+      ],
+      "default": "not_started",
+      "description": "partial = some named sources returned nothing; the gathered facts are still used."
+    },
+    "enrichment_notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Which named sources returned nothing, kept so a missing fact is never mistaken for a verified one."
     },
     "source_provider": {
       "type": "string",

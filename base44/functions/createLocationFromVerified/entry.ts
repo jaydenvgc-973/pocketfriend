@@ -1,9 +1,27 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 
 /**
- * Creates a LocationReference from a VerifiedRealLocation record
- * and links them together. Idempotent — if already linked, returns existing.
+ * Creates the LocationReference destination from an enriched VerifiedRealLocation.
+ *
+ * The destination carries everything the current Scenes data path already reads: its zones
+ * (with every collected image of that zone), its category, and — for a business — the
+ * workplace record whose existing venue type selects the activity options that fit the place.
+ * Scenes itself is untouched.
+ *
+ * Identity is the exact physical place: 'real:<place_key>'. Two branches of the same business
+ * therefore become two destinations, and selecting the same place again reopens the saved one.
  */
+
+function normalizeLocName(value: any) {
+  return String(value || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const OUTDOOR_CATEGORIES = new Set(['outdoor']);
+
+const ACTIVITY_CATEGORIES = new Set(['food_drink', 'gym', 'social', 'grocery', 'medical', 'business', 'education', 'hotel']);
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -13,143 +31,116 @@ Deno.serve(async (req) => {
     const { verifiedLocationId } = await req.json();
     if (!verifiedLocationId) return Response.json({ error: 'verifiedLocationId required' }, { status: 400 });
 
-    const verified = await base44.entities.VerifiedRealLocation.filter({ id: verifiedLocationId });
-    if (!verified.length) return Response.json({ error: 'Verified location not found' }, { status: 404 });
+    const found = await base44.entities.VerifiedRealLocation.filter({ id: verifiedLocationId });
+    if (!found.length) return Response.json({ error: 'Verified location not found' }, { status: 404 });
+    const vl = found[0];
 
-    const vl = verified[0];
-
-    // Idempotent: return existing LocationReference if already linked
     if (vl.linked_location_reference_id) {
       return Response.json({ location_reference_id: vl.linked_location_reference_id, created: false });
     }
 
-    // ── NAME-NORMALIZATION DUPLICATE GUARD ────────────────────────────────────
-    // Before creating a new LocationReference, check whether a matching location
-    // already exists by normalized name. This prevents blank shell duplicates
-    // (e.g. a second "The Velvet Bean - Café" with 0 zones and 0 images).
-    //
-    // Normalization: trimmed, lowercase, unicode-normalized, punctuation-collapsed.
-    const normalizeLocName = (n) =>
-      (n || '').trim().toLowerCase()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // strip diacritics
-        .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    const identityKey = vl.place_key ? `real:${vl.place_key}` : `real:osm:${vl.osm_place_id || normalizeLocName(vl.place_name)}`;
+    const category = vl.app_location_category || 'generic';
+    const businessType = vl.business_type || '';
 
-    const candidateName = normalizeLocName(vl.place_name);
-    if (candidateName) {
-      const allLocs = await base44.asServiceRole.entities.LocationReference.list('-created_date', 500);
-      const existing = allLocs.find(l => normalizeLocName(l.name) === candidateName);
-      if (existing) {
-        console.log(`[createLocationFromVerified] Reusing existing location "${existing.name}" (id=${existing.id}) — skipping duplicate create`);
-        // Link the VerifiedRealLocation to the canonical existing record
-        await base44.entities.VerifiedRealLocation.update(vl.id, {
-          linked_location_reference_id: existing.id,
-        });
-        return Response.json({ location_reference_id: existing.id, created: false, reused: true });
-      }
+    // ── The same physical place reopens its saved destination ────────────────
+    const allLocations = await base44.asServiceRole.entities.LocationReference.list('-created_date', 800);
+    const byIdentity = allLocations.find((l: any) => l.canonical_location_key === identityKey);
+    if (byIdentity) {
+      await base44.entities.VerifiedRealLocation.update(vl.id, { linked_location_reference_id: byIdentity.id });
+      return Response.json({ location_reference_id: byIdentity.id, created: false, reused: true });
     }
 
-    // Map category
-    const categoryMap = {
-      food_drink: 'food_drink', gym: 'gym', social: 'social', outdoor: 'outdoor',
-      medical: 'medical', grocery: 'grocery', education: 'education',
-      business: 'business', religion: 'religion', public: 'public', generic: 'generic',
-    };
-    const category = categoryMap[vl.app_location_category] || 'generic';
+    // A destination saved before identities existed is reused only when it is the same place:
+    // the same name AND the same city. A same-name branch in another city stays separate.
+    const legacyMatch = allLocations.find((l: any) =>
+      l.is_real_world
+      && normalizeLocName(l.name) === normalizeLocName(vl.place_name)
+      && normalizeLocName(l.city) === normalizeLocName(vl.city));
+    if (legacyMatch) {
+      await base44.asServiceRole.entities.LocationReference.update(legacyMatch.id, { canonical_location_key: identityKey });
+      await base44.entities.VerifiedRealLocation.update(vl.id, { linked_location_reference_id: legacyMatch.id });
+      return Response.json({ location_reference_id: legacyMatch.id, created: false, reused: true });
+    }
 
-    // ── AUTO-POPULATE ZONES based on category ──────────────────────────────
-    // Every real-world location gets 1–3 default zones so the Scene page can
-    // render without a black screen. The auto-generated exterior image is
-    // assigned to the first zone (Front Entrance).
-    const CATEGORY_ZONES: Record<string, Array<{ zone_name: string; zone_description: string }>> = {
-      food_drink: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Dining Area', zone_description: 'Where people sit to eat' },
-        { zone_name: 'Counter / Cashier', zone_description: 'Order and pickup area' },
-      ],
-      gym: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Workout Floor', zone_description: 'Main exercise area' },
-        { zone_name: 'Locker Room', zone_description: 'Changing rooms and restrooms' },
-      ],
-      social: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Floor', zone_description: 'Main social area' },
-        { zone_name: 'Bar Area', zone_description: 'Bar and seating' },
-      ],
-      outdoor: [
-        { zone_name: 'Entrance', zone_description: 'Main entrance and approach' },
-        { zone_name: 'Main Area', zone_description: 'Primary outdoor space' },
-      ],
-      medical: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Waiting Area', zone_description: 'Reception and waiting' },
-        { zone_name: 'Patient Room', zone_description: 'Examination area' },
-      ],
-      grocery: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Floor', zone_description: 'Shopping area' },
-        { zone_name: 'Checkout', zone_description: 'Cashier area' },
-      ],
-      education: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Hallway', zone_description: 'Central corridor' },
-        { zone_name: 'Classroom', zone_description: 'Main classroom' },
-      ],
-      business: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Office', zone_description: 'Primary workspace' },
-        { zone_name: 'Reception', zone_description: 'Front desk area' },
-      ],
-      religion: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Sanctuary', zone_description: 'Worship area' },
-      ],
-      public: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Area', zone_description: 'Primary public space' },
-        { zone_name: 'Bathroom', zone_description: 'Restroom facilities' },
-      ],
-      generic: [
-        { zone_name: 'Front Entrance', zone_description: 'Exterior and entrance' },
-        { zone_name: 'Main Area', zone_description: 'Primary space' },
-        { zone_name: 'Bathroom', zone_description: 'Restroom facilities' },
-      ],
-    };
+    // ── Zones: every zone keeps all of its own images ────────────────────────
+    const sourceZones = Array.isArray(vl.zones) && vl.zones.length > 0 ? vl.zones : [];
+    const zones = sourceZones.length > 0
+      ? sourceZones.map((zone: any, index: number) => ({
+        zone_name: zone.zone_name,
+        zone_description: zone.zone_description || '',
+        image_urls: Array.isArray(zone.image_urls) ? zone.image_urls.filter(Boolean) : [],
+        is_primary_category: index === 0,
+      }))
+      : [
+        { zone_name: 'Exterior', zone_description: 'The outside of the place.', image_urls: vl.image_url ? [vl.image_url] : [], is_primary_category: true },
+        { zone_name: 'Main Area', zone_description: 'The primary space.', image_urls: [], is_primary_category: false },
+      ];
 
-    const zoneTemplates = CATEGORY_ZONES[category] || CATEGORY_ZONES.generic;
-    const zones = zoneTemplates.map((z, i) => ({
-      zone_name: z.zone_name,
-      zone_description: z.zone_description,
-      // Assign the auto-generated exterior image to the first zone only
-      image_urls: (i === 0 && vl.image_url) ? [vl.image_url] : [],
-    }));
+    const allImageUrls = [...new Set([
+      ...zones.flatMap((z: any) => z.image_urls),
+      ...(vl.image_url ? [vl.image_url] : []),
+    ])].filter(Boolean);
 
-    // Create LocationReference with zones + is_real_world flag
-    // CRITICAL: owner_email must be set or fetchAllLocationsForUser (Query 1)
-    // will filter this location out and the Scene page will show "Location not found".
+    const interiorZones = zones.filter((z: any) => z.zone_name !== 'Exterior').map((z: any) => z.zone_name);
+    const physicalSetting = OUTDOOR_CATEGORIES.has(category) ? 'outdoor' : 'indoor';
+
+    // ── The workplace that makes the place's own activities available ────────
+    // Its business type is an existing venue type the activity options already understand,
+    // so a pool hall offers pool, a bowling alley offers bowling, a restaurant offers food.
+    const workplaces = businessType && ACTIVITY_CATEGORIES.has(category)
+      ? [{
+        workplace_id: `real-${vl.id}`,
+        name: vl.place_name,
+        description: vl.place_description || '',
+        city: vl.city || '',
+        business_types: [{ category, type: businessType }],
+        business_category: category,
+        business_type: businessType,
+        physical_setting: physicalSetting,
+        zone_names: interiorZones.length > 0 ? interiorZones : zones.map((z: any) => z.zone_name),
+        zone_images: zones
+          .filter((z: any) => z.zone_name !== 'Exterior')
+          .flatMap((z: any) => (z.image_urls || []).map((url: string) => ({ zone_name: z.zone_name, url }))),
+        worker_character_ids: [],
+        operating_hours: [],
+      }]
+      : [];
+
     const locRef = await base44.entities.LocationReference.create({
       name: vl.place_name,
       location_type: 'global',
       category,
-      description: vl.formatted_address || '',
+      description: vl.place_description || vl.formatted_address || '',
+      physical_setting: physicalSetting,
       is_user_created: true,
       is_real_world: true,
-      keywords: [vl.place_name.toLowerCase(), vl.city?.toLowerCase()].filter(Boolean),
-      image_urls: vl.image_url ? [vl.image_url] : [],
+      'geo-mode': 'real_world',
+      latitude: vl.latitude,
+      longitude: vl.longitude,
+      city: vl.city || '',
+      anchor_city: vl.city || '',
+      anchor_state: vl.state || '',
+      keywords: [vl.place_name, vl.city, vl.country, businessType].filter(Boolean).map((k: any) => String(k).toLowerCase()),
+      image_urls: allImageUrls,
       zones,
+      workplaces,
+      canonical_location_key: identityKey,
       owner_email: user.email,
       owner_user_id: user.id,
       created_by_role: user.role || 'user',
     });
 
-    // Link back
-    await base44.entities.VerifiedRealLocation.update(vl.id, {
-      linked_location_reference_id: locRef.id,
-    });
+    await base44.entities.VerifiedRealLocation.update(vl.id, { linked_location_reference_id: locRef.id });
 
-    return Response.json({ location_reference_id: locRef.id, created: true });
+    return Response.json({
+      location_reference_id: locRef.id,
+      created: true,
+      zone_count: zones.length,
+      image_count: allImageUrls.length,
+    });
   } catch (error) {
-    console.error('createLocationFromVerified error:', error);
-    return Response.json({ error: error.message }, { status: 500 });
+    console.error('[createLocationFromVerified]', error?.message);
+    return Response.json({ error: error?.message || 'Could not create this destination.' }, { status: 500 });
   }
 });
