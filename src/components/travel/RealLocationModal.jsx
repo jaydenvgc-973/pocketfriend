@@ -162,7 +162,7 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
           initial={{ y: 80, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 80, opacity: 0 }}
-          className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto my-20"
+          className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto my-48"
           onClick={(e) => e.stopPropagation()}>
           
           <div className="flex items-start justify-between gap-2">
