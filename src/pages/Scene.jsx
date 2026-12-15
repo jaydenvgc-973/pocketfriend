@@ -22,8 +22,7 @@ import { useSceneCompletion } from "@/hooks/useSceneCompletion";
 import { useSceneExitActions } from "@/hooks/useSceneExitActions";
 import { useScenePresenceAcknowledgment } from "@/hooks/useScenePresenceAcknowledgment";
 import ResidenceOptionsDropdown from "@/components/scene/ResidenceOptionsDropdown";
-import RealtorTourModal from "@/components/scene/RealtorTourModal";
-import MoveInPopup from "@/components/travel/MoveInPopup";
+import SceneRealtyModals from "@/components/scene/SceneRealtyModals";
 import InviteOutModal from "@/components/home/InviteOutModal";
 import LeaveLocationModal from "@/components/scene/LeaveLocationModal";
 import ProductPurchaseModal from "@/components/scene/ProductPurchaseModal";
@@ -126,7 +125,7 @@ import SceneTransitionModals from "@/components/scene/SceneTransitionModals";
 import SceneMoneyModal from "@/components/scene/SceneMoneyModal";
 import OpenPhoneModal from "@/components/scene/OpenPhoneModal";
 import useSpawnNpc from "@/hooks/useSpawnNpc";
-import { TRAIT_GATED_CRIME_ACTIONS } from "@/lib/actionGenerator";
+import { TRAIT_GATED_CRIME_ACTIONS, REAL_ESTATE_ACTIVITY_IDS } from "@/lib/actionGenerator";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
@@ -178,6 +177,7 @@ export default function Scene() {
   const [conversationModal, setConversationModal] = useState(null);
   const [narratorMode, setNarratorMode] = useState(false);
   const [showTourModal, setShowTourModal] = useState(false);
+  const [realtor, setRealtor] = useState(null); const [realtyMode, setRealtyMode] = useState(null);
   const [showMoveInPopup, setShowMoveInPopup] = useState(false);
   const [isMoveInLoading, setIsMoveInLoading] = useState(false);
   const [extraNpcs, setExtraNpcs] = useState([]);
@@ -2112,7 +2112,7 @@ export default function Scene() {
 
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
-  const handleAction = async (action, actors = null) => {
+  const handleAction = async (action, actors = null) => { if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(action.id === "move_in_property" ? "move" : "browse"); return; }
     // A sporting activity happens where it is actually possible: where the characters already
     // are, or — through the existing movement — in the one approved space the property holds.
     const sportGate = await prepareSportActivity(action, { base44, location, participants: selectedPeopleHere, setActiveZone, changeSpace: handleUnitChange, setPicker: setSportSpacePicker, setMessages });
@@ -2412,8 +2412,7 @@ export default function Scene() {
         onClose={() => setShowPhone(false)}
       />}</AnimatePresence>
       <AnimatePresence>{showPhotoModal && <ScenePhotoModal location={location} characters={observeMode ? observeCast : allSceneChars} allPossibleNpcs={allPossibleNpcs} currentUser={currentUser} displayName={displayName} excludeUser={observeMode} activeZone={activeZone} transcript={messages} initialParticipantIds={photoModalSeed?.participantIds || null} initialPrompt={photoModalSeed?.prompt || ""} onClose={() => { setShowPhotoModal(false); setPhotoModalSeed(null); }} allCharacters={characters} onGenerateSceneImage={(actionOverridePrompt) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, actionOverridePrompt, ambientPopulation: sceneAmbientPopulation })} isGeneratingImage={isGeneratingImage} />}</AnimatePresence>
-      <AnimatePresence>{showTourModal && <RealtorTourModal isOpen={showTourModal} location={location} onClose={() => setShowTourModal(false)} onAddRealtor={(realtorNpc) => { setExtraNpcs((prev) => prev.find((n) => n.id === realtorNpc.id) ? prev : [...prev, realtorNpc]); if (selectedNpcIds === null || !selectedNpcIds.includes(realtorNpc.id)) setSelectedNpcIds((prev) => [...(prev || []), realtorNpc.id]); }} />}</AnimatePresence>
-      <AnimatePresence>{showMoveInPopup && (!isSharedLocation || isGatewayHouse) && <MoveInPopup isOpen={showMoveInPopup} character={broughtCharacters[0]} sourceHome={locationsData.find((l) => l.id === broughtCharacters[0]?.current_home_location_id)} destinationHome={location} allCharacters={characters} broughtCharacters={broughtCharacters} onApprove={handleMoveIn} onReject={() => setShowMoveInPopup(false)} onClose={() => setShowMoveInPopup(false)} isLoading={isMoveInLoading} />}</AnimatePresence>
+      <SceneRealtyModals v={{ showTourModal, setShowTourModal, location, realtor, addRealtor: (person) => { if (!person?.id) return; setRealtor(person); setExtraNpcs((prev) => prev.find((n) => n.id === person.id) ? prev : [...prev, person]); setSelectedNpcIds((prev) => (prev || []).includes(person.id) ? prev : [...(prev || []), person.id]); }, realtyMode, setRealtyMode, locationsData, currentUser, characters, broughtCharacters, handleMoveIn, isMoveInLoading, showMoveInPopup, setShowMoveInPopup, isSharedLocation, isGatewayHouse, nextSceneParticipants, handleNextSceneConfirm, queryClient, base44, setMessages }} />
 
       {/* Every "who" picker in this scene — who does it, who it is aimed at, whose pocket,
           who is involved, who tries the item on, and who holds each courtroom role. */}

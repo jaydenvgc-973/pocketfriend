@@ -579,6 +579,21 @@ const CAR_DEALERSHIP_ACTIONS = classifyAll([
   { id: "ask_help", label: "Ask for help", emoji: "🙋", cost: 0, type: "social", requires_staff: true },
 ]);
 
+// ── REAL ESTATE OFFICE ───────────────────────────────────────────────────────
+// A real estate office is where homes are shown. Its activities open the existing
+// residential listing, tour and move-in functions — they never replace them.
+const REAL_ESTATE_ACTIONS = classifyAll([
+  { id: "view_properties", label: "View apartments & homes", emoji: "🏢", cost: 0, type: "functional", suggested_zone: "Reception", requires_staff: true },
+  { id: "tour_property", label: "Tour a property", emoji: "🚪", cost: 0, type: "functional", suggested_zone: "Reception", requires_staff: true },
+  { id: "move_in_property", label: "Move into a property", emoji: "📦", cost: 0, type: "functional", suggested_zone: "Reception", requires_staff: true },
+  { id: "talk_to_realtor", label: "Talk to the realtor", emoji: "💬", cost: 0, type: "social", requires_staff: true },
+]);
+
+// The real estate activities that open the listing / tour / move-in functions.
+export const REAL_ESTATE_ACTIVITY_IDS = [
+  "view_properties", "tour_property", "move_in_property", "talk_to_realtor",
+];
+
 // ── GENERAL RETAIL (bookstore, electronics, home goods, etc.) ─────────────────
 const RETAIL_STORE_ACTIONS = classifyAll([
   { id: "retail_browse", label: "Browse", emoji: "🛍️", cost: 0, type: "functional", suggested_zone: "Store Floor" },
@@ -705,6 +720,12 @@ const ACTION_LIBRARY_BY_SUBTYPE = {
   // merchandise families these types carry.
   pet_store:             PET_STORE_ACTIONS,
   car_dealership:        CAR_DEALERSHIP_ACTIONS,
+  // A real estate office shows homes — its own venue type, never a generic storefront.
+  real_estate:           REAL_ESTATE_ACTIONS,
+  real_estate_office:    REAL_ESTATE_ACTIONS,
+  real_estate_agency:    REAL_ESTATE_ACTIONS,
+  realty:                REAL_ESTATE_ACTIONS,
+  property_management:   REAL_ESTATE_ACTIONS,
   // Clothing
   clothing:              CLOTHING_STORE_ACTIONS,
   boutique:              CLOTHING_STORE_ACTIONS,
@@ -801,6 +822,8 @@ const NAME_HINTS = [
   ['spa', SALON_ACTIONS],
   ['boutique', CLOTHING_STORE_ACTIONS],
   ['thrift', CLOTHING_STORE_ACTIONS],
+  ['realty', REAL_ESTATE_ACTIONS],
+  ['real estate', REAL_ESTATE_ACTIONS],
   // Government venues whose subtype was never set
   ['courthouse', COURTHOUSE_ACTIONS],
   ['court house', COURTHOUSE_ACTIONS],
