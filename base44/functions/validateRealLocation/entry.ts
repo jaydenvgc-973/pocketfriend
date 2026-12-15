@@ -38,8 +38,12 @@ const OSM_CATEGORY_MAP: Record<string, string> = {
   // education
   school: 'education', college: 'education', university: 'education', library: 'education',
   kindergarten: 'education',
-  // business
+  // business — a shop is retail, never assumed to be a grocery store
   bank: 'business', office: 'business', coworking_space: 'business', company: 'business',
+  clothes: 'business', clothing: 'business', fashion: 'business', shoes: 'business',
+  bags: 'business', jewelry: 'business', gift: 'business', books: 'business',
+  electronics: 'business', furniture: 'business', toys: 'business', sports: 'business',
+  music: 'business', department_store: 'business', mall: 'business', variety_store: 'business',
   // religion
   place_of_worship: 'religion', church: 'religion', mosque: 'religion', synagogue: 'religion',
   temple: 'religion', shrine: 'religion',
@@ -71,6 +75,10 @@ const BUSINESS_TYPE_MAP: Record<string, string> = {
   cinema: 'cinema', theatre: 'theatre', casino: 'casino', amusement_arcade: 'arcade',
   place_of_worship: 'place_of_worship', bank: 'bank', office: 'office',
   hotel: 'hotel', hostel: 'hostel', museum: 'museum',
+  clothes: 'clothing_store', clothing: 'clothing_store', fashion: 'clothing_store',
+  shoes: 'shoe_store', bags: 'accessories_store', jewelry: 'accessories_store',
+  books: 'bookstore', electronics: 'electronics_store', furniture: 'home_goods_store',
+  department_store: 'mall', mall: 'mall',
 };
 
 function normalizeText(value: string | undefined | null): string {
@@ -86,7 +94,8 @@ function categoryOf(props: any): string {
   const value = String(props?.osm_value || props?.type || '').toLowerCase();
   const key = String(props?.osm_key || '').toLowerCase();
   if (OSM_CATEGORY_MAP[value]) return OSM_CATEGORY_MAP[value];
-  if (key === 'shop') return 'grocery';
+  // Any other kind of shop is retail, not food.
+  if (key === 'shop') return 'business';
   if (key === 'tourism' && value === 'hotel') return 'hotel';
   return 'generic';
 }

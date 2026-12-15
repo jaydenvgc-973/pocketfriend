@@ -259,6 +259,21 @@ function zonesFor(category: string, businessType: string, layout: any, facilitie
     ];
   }
 
+  // A shop is a shop: a sales floor, somewhere to try things on and a checkout — never a grocery
+  // aisle, and never an office reception.
+  const APPAREL_TYPES = new Set(['clothing_store', 'shoe_store', 'sneaker_store', 'accessories_store', 'thrift_store']);
+  const RETAIL_TYPES = new Set(['clothing_store', 'shoe_store', 'sneaker_store', 'accessories_store', 'thrift_store',
+    'bookstore', 'record_store', 'electronics_store', 'home_goods_store', 'pet_store', 'mall']);
+  if (RETAIL_TYPES.has(businessType)) {
+    return [...list,
+      { zone_name: 'Sales Floor', zone_description: 'The shop floor where the goods are displayed.' },
+      APPAREL_TYPES.has(businessType)
+        ? { zone_name: 'Fitting Rooms', zone_description: 'Where customers try things on.' }
+        : { zone_name: 'Stockroom', zone_description: 'Where stock is kept.' },
+      { zone_name: 'Checkout', zone_description: 'The register and counter.' },
+    ];
+  }
+
   const templates: Record<string, Array<{ zone_name: string; zone_description: string }>> = {
     food_drink: [
       { zone_name: 'Main Dining Area', zone_description: 'Where people sit to eat.' },
@@ -355,17 +370,21 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { placeKey } = await req.json();
+    const { placeKey, categoryOverride, businessTypeOverride } = await req.json();
     if (!placeKey) return Response.json({ error: 'placeKey required' }, { status: 400 });
 
     const found = await base44.entities.VerifiedRealLocation.filter({ place_key: placeKey });
     if (!found.length) return Response.json({ error: 'That place is not saved yet.' }, { status: 404 });
     const place = found[0];
 
+    // The type the user corrected wins over the mapped one: what the person says the place is
+    // is the place's type, and the areas it contains are built from that corrected type.
+    const typeCorrected = !!categoryOverride;
     const notes: string[] = [];
     const tags = place.source_tags || {};
-    const category = place.app_location_category || 'generic';
-    const businessType = place.business_type || '';
+    const category = typeCorrected ? String(categoryOverride) : (place.app_location_category || 'generic');
+    const businessType = typeCorrected ? String(businessTypeOverride || '') : (place.business_type || '');
+    const previousZones: any[] = Array.isArray(place.zones) ? place.zones : [];
 
     // 1. The place's own official page, then Wikipedia matched by coordinates.
     let description = '';
@@ -432,11 +451,19 @@ Deno.serve(async (req) => {
     });
 
     // 5. Zones from the place's own details, then every photo attached to the zone it depicts.
-    const zones = zonesFor(category, businessType, layout, facilities).map((zone) => ({
-      ...zone,
-      image_urls: [] as string[],
-      images: [] as any[],
-    }));
+    const zones = zonesFor(category, businessType, layout, facilities).map((zone) => {
+      // Every image already collected or created for this same area stays with it.
+      const prior = previousZones.find((z) => z.zone_name === zone.zone_name);
+      const priorUrls: string[] = Array.isArray(prior?.image_urls) ? prior.image_urls.filter(Boolean) : [];
+      const priorImages: any[] = Array.isArray(prior?.images) && prior.images.length > 0
+        ? prior.images
+        : priorUrls.map((url: string) => ({ url, zone_name: zone.zone_name, is_generated: true }));
+      return {
+        ...zone,
+        image_urls: [...new Set(priorUrls)] as string[],
+        images: priorImages as any[],
+      };
+    });
     const zoneNames = zones.map((z) => z.zone_name);
     const mainZone = zoneNames[1] || zoneNames[0];
     const pushToZone = (zoneName: string, image: any) => {
@@ -461,6 +488,9 @@ Deno.serve(async (req) => {
     const primaryImage = exteriorPhotos[0] || uniquePhotos[0]?.url || null;
 
     const updated = await base44.entities.VerifiedRealLocation.update(place.id, {
+      app_location_category: category,
+      business_type: businessType,
+      category_source: typeCorrected ? 'user_confirmed' : (place.category_source || 'osm'),
       place_description: description || '',
       description_source: descriptionSource,
       description_source_url: descriptionUrl,
@@ -489,6 +519,8 @@ Deno.serve(async (req) => {
         country: updated.country || '',
         category: updated.app_location_category,
         business_type: updated.business_type || '',
+        category_source: updated.category_source || 'osm',
+        linked_location_reference_id: updated.linked_location_reference_id || null,
         description: updated.place_description || '',
         description_source: updated.description_source || 'none',
         description_source_url: updated.description_source_url || '',

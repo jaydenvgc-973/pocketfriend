@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, MapPin, Check, AlertCircle, Loader, ChevronRight, Clock, Sparkles, ArrowLeft, ExternalLink } from 'lucide-react';
+import { Search, MapPin, Check, AlertCircle, Loader, ChevronRight, Clock, Sparkles, ArrowLeft, ExternalLink, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SUBTYPE_OPTIONS, SUBTYPE_LABELS } from '@/lib/locationFormConfig';
 
 const CATEGORY_EMOJI = {
   home: '🏠', hotel: '🏨', food_drink: '🍽️', gym: '🏋️', social: '🎳', outdoor: '🌳',
@@ -15,8 +16,19 @@ const CATEGORY_LABEL = {
   home: 'Residence', hotel: 'Hotel', food_drink: 'Food & drink', gym: 'Gym',
   social: 'Entertainment', outdoor: 'Outdoors', medical: 'Medical', grocery: 'Grocery',
   education: 'Education', business: 'Business', religion: 'Worship', public: 'Public place',
-  transportation: 'Transit', generic: 'Place'
+  transportation: 'Transit', generic: 'Place', workplace: 'Workplace', community: 'Community',
+  government: 'Government'
 };
+
+// The kinds of place a destination can be corrected to — the same categories the app already
+// uses, so a corrected destination behaves exactly like one created with that category.
+const TYPE_CATEGORIES = [
+  'home', 'hotel', 'food_drink', 'social', 'gym', 'outdoor', 'grocery', 'business',
+  'workplace', 'medical', 'education', 'religion', 'public', 'community', 'government',
+  'transportation', 'generic'
+];
+
+const typeLabel = (value) => SUBTYPE_LABELS[value] || String(value || '').replace(/_/g, ' ');
 
 const ZONE_IMAGES_TO_GENERATE = 6;
 
@@ -29,6 +41,10 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
   const [selected, setSelected] = useState(null);
   const [progress, setProgress] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+  // Correcting the place's type — the user says what the place actually is.
+  const [typeEditor, setTypeEditor] = useState(false);
+  const [typeCategory, setTypeCategory] = useState('generic');
+  const [typeBusinessType, setTypeBusinessType] = useState('');
 
   const reset = () => {
     setQuery('');
@@ -38,6 +54,7 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
     setSelected(null);
     setProgress(null);
     setErrorMsg(null);
+    setTypeEditor(false);
   };
 
   const handleClose = () => {reset();onClose();};
@@ -66,6 +83,68 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
     }
   };
 
+  /** Any area with no real photo gets one created; an area that already has a photo keeps it. */
+  const fillMissingZoneImages = async (enriched) => {
+    const missing = (enriched.zones || []).filter((z) => (z.image_count || 0) === 0);
+    const toGenerate = missing.slice(0, ZONE_IMAGES_TO_GENERATE);
+    if (toGenerate.length === 0) return enriched;
+    setStatus('generating');
+    const zoneResults = { ...Object.fromEntries((enriched.zones || []).map((z) => [z.zone_name, z])) };
+    for (let i = 0; i < toGenerate.length; i += 1) {
+      const zone = toGenerate[i];
+      setProgress({ zone: zone.zone_name, index: i + 1, total: toGenerate.length });
+      const genRes = await base44.functions.invoke('generateRealLocationZoneImage', {
+        placeKey: enriched.place_key,
+        zoneName: zone.zone_name
+      });
+      const urls = genRes.data?.zone?.image_urls;
+      if (Array.isArray(urls) && urls.length > 0) {
+        zoneResults[zone.zone_name] = { ...zone, image_urls: urls, image_count: urls.length, generated: true };
+      }
+    }
+    return {
+      ...enriched,
+      zones: (enriched.zones || []).map((z) => zoneResults[z.zone_name] || z)
+    };
+  };
+
+  /**
+   * The user corrects the place's type. The place's own record takes the corrected category and
+   * venue type, its areas are rebuilt for that type, and a destination already created from it
+   * is corrected too — so the place is never left labelled as something it is not.
+   */
+  const applyTypeCorrection = async () => {
+    if (!place) return;
+    setTypeEditor(false);
+    setStatus('correcting');
+    setErrorMsg(null);
+    try {
+      const res = await base44.functions.invoke('enrichRealLocation', {
+        placeKey: place.place_key,
+        categoryOverride: typeCategory,
+        businessTypeOverride: typeBusinessType
+      });
+      const enriched = res.data?.place;
+      if (!enriched) throw new Error(res.data?.error || 'Could not apply that type.');
+
+      if (enriched.linked_location_reference_id) {
+        await base44.functions.invoke('createLocationFromVerified', {
+          verifiedLocationId: enriched.id,
+          refreshType: true
+        });
+      }
+
+      const current = await fillMissingZoneImages(enriched);
+      setProgress(null);
+      setPlace((prev) => ({ ...current, id: prev.id, saved_location_id: prev.saved_location_id }));
+      setStatus('ready');
+    } catch (err) {
+      setProgress(null);
+      setStatus('ready');
+      setErrorMsg(err?.message || 'Could not apply that type.');
+    }
+  };
+
   /** Selecting a result gathers the place's details, then fills any zone that has no photo. */
   const handleSelect = async (candidate) => {
     setSelected(candidate);
@@ -85,30 +164,7 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
       const enriched = enrichRes.data?.place;
       if (!enriched) throw new Error(enrichRes.data?.error || 'Could not gather this place.');
 
-      let current = enriched;
-
-      const missing = (enriched.zones || []).filter((z) => (z.image_count || 0) === 0);
-      const toGenerate = missing.slice(0, ZONE_IMAGES_TO_GENERATE);
-      if (toGenerate.length > 0) {
-        setStatus('generating');
-        const zoneResults = { ...Object.fromEntries((enriched.zones || []).map((z) => [z.zone_name, z])) };
-        for (let i = 0; i < toGenerate.length; i += 1) {
-          const zone = toGenerate[i];
-          setProgress({ zone: zone.zone_name, index: i + 1, total: toGenerate.length });
-          const genRes = await base44.functions.invoke('generateRealLocationZoneImage', {
-            placeKey: enriched.place_key,
-            zoneName: zone.zone_name
-          });
-          const urls = genRes.data?.zone?.image_urls;
-          if (Array.isArray(urls) && urls.length > 0) {
-            zoneResults[zone.zone_name] = { ...zone, image_urls: urls, image_count: urls.length, generated: true };
-          }
-        }
-        current = {
-          ...enriched,
-          zones: (enriched.zones || []).map((z) => zoneResults[z.zone_name] || z)
-        };
-      }
+      const current = await fillMissingZoneImages(enriched);
 
       setProgress(null);
       setPlace({ ...current, id: saved.id, saved_location_id: saved.id });
@@ -145,7 +201,7 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
 
   if (!isOpen) return null;
 
-  const busy = status === 'searching' || status === 'enriching' || status === 'generating';
+  const busy = status === 'searching' || status === 'enriching' || status === 'generating' || status === 'correcting';
   const totalPhotos = (place?.photos || []).length;
   const totalViews = (place?.street_views || []).length;
 
@@ -240,16 +296,19 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
           }
 
           {/* Gathering */}
-          {(status === 'enriching' || status === 'generating') &&
+          {(status === 'enriching' || status === 'generating' || status === 'correcting') &&
           <div className="p-4 rounded-xl bg-secondary border border-border space-y-2">
               <div className="flex items-center gap-2">
                 <Loader className="w-4 h-4 text-primary animate-spin" />
                 <p className="text-sm text-foreground">
-                  {status === 'enriching' ? 'Gathering this place’s details…' : `Creating an image for ${progress?.zone}…`}
+                  {status === 'correcting' ? 'Applying the corrected type…' :
+                status === 'enriching' ? 'Gathering this place’s details…' : `Creating an image for ${progress?.zone}…`}
                 </p>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                {status === 'enriching' ?
+                {status === 'correcting' ?
+              `Rebuilding the areas inside ${place?.name || selected?.name} as ${CATEGORY_LABEL[typeCategory] || 'that kind of place'}.` :
+              status === 'enriching' ?
               `Checking the official pages, photos and street views of ${selected?.name}.` :
               `Room ${progress?.index} of ${progress?.total}. Only spaces without a real photo are created.`}
               </p>
@@ -300,12 +359,61 @@ export default function RealLocationModal({ isOpen, onClose, onConfirm }) {
                 }
 
                   <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                    <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary">{CATEGORY_LABEL[place.category] || 'Place'}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                      {CATEGORY_LABEL[place.category] || 'Place'}{place.business_type ? ` · ${typeLabel(place.business_type)}` : ''}
+                    </span>
                     {selected?.hours && <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {selected.hours}</span>}
                     {totalPhotos > 0 && <span>{totalPhotos} photos</span>}
                     {totalViews > 0 && <span>{totalViews} street views</span>}
                   </div>
                 </div>
+              </div>
+
+              {/* The type this place was identified as, correctable by the person who knows it */}
+              <div className="rounded-xl bg-secondary/60 border border-border px-2.5 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">Type</span>
+                  <button
+                    onClick={() => {
+                      setTypeCategory(place.category || 'generic');
+                      setTypeBusinessType(place.business_type || '');
+                      setTypeEditor((v) => !v);
+                    }}
+                    className="text-[11px] text-primary flex items-center gap-1">
+                    {CATEGORY_LABEL[place.category] || 'Place'}{place.business_type ? ` · ${typeLabel(place.business_type)}` : ''}
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                </div>
+                {typeEditor &&
+                <div className="space-y-2">
+                    <p className="text-[10px] text-muted-foreground leading-snug">
+                      Wrong kind of place? Set what it actually is — the areas inside are rebuilt for the corrected type.
+                    </p>
+                    <select
+                    value={typeCategory}
+                    onChange={(e) => {setTypeCategory(e.target.value);setTypeBusinessType('');}}
+                    className="w-full h-8 rounded-lg bg-card border border-border text-xs text-foreground px-2">
+                      {TYPE_CATEGORIES.map((c) =>
+                    <option key={c} value={c}>{CATEGORY_LABEL[c] || c}</option>
+                    )}
+                    </select>
+                    {(SUBTYPE_OPTIONS[typeCategory] || []).length > 0 &&
+                  <select
+                    value={typeBusinessType}
+                    onChange={(e) => setTypeBusinessType(e.target.value)}
+                    className="w-full h-8 rounded-lg bg-card border border-border text-xs text-foreground px-2">
+                      <option value="">Type not specified</option>
+                      {(SUBTYPE_OPTIONS[typeCategory] || []).map((t) =>
+                    <option key={t} value={t}>{typeLabel(t)}</option>
+                    )}
+                    </select>
+                  }
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" className="flex-1" onClick={() => setTypeEditor(false)}>Cancel</Button>
+                      <Button size="sm" className="flex-1" onClick={applyTypeCorrection}>Apply</Button>
+                    </div>
+                  </div>
+                }
               </div>
 
               {/* Zones — every image of a zone stays with that zone */}

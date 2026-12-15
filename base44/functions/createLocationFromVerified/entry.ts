@@ -28,16 +28,16 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { verifiedLocationId } = await req.json();
+    const { verifiedLocationId, refreshType } = await req.json();
     if (!verifiedLocationId) return Response.json({ error: 'verifiedLocationId required' }, { status: 400 });
 
     const found = await base44.entities.VerifiedRealLocation.filter({ id: verifiedLocationId });
     if (!found.length) return Response.json({ error: 'Verified location not found' }, { status: 404 });
     const vl = found[0];
 
-    if (vl.linked_location_reference_id) {
-      return Response.json({ location_reference_id: vl.linked_location_reference_id, created: false });
-    }
+    // A destination this place already created is reopened as it is — unless the user corrected
+    // the place's type, in which case the saved destination takes the corrected type too.
+    const alreadyLinked = !!vl.linked_location_reference_id;
 
     const identityKey = vl.place_key ? `real:${vl.place_key}` : `real:osm:${vl.osm_place_id || normalizeLocName(vl.place_name)}`;
     const category = vl.app_location_category || 'generic';
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
 
     // ── The same physical place reopens its saved destination ────────────────
     const allLocations = await base44.asServiceRole.entities.LocationReference.list('-created_date', 800);
-    const byIdentity = allLocations.find((l: any) => l.canonical_location_key === identityKey);
+    const byIdentity = alreadyLinked ? null : allLocations.find((l: any) => l.canonical_location_key === identityKey);
     if (byIdentity) {
       await base44.entities.VerifiedRealLocation.update(vl.id, { linked_location_reference_id: byIdentity.id });
       return Response.json({ location_reference_id: byIdentity.id, created: false, reused: true });
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
 
     // A destination saved before identities existed is reused only when it is the same place:
     // the same name AND the same city. A same-name branch in another city stays separate.
-    const legacyMatch = allLocations.find((l: any) =>
+    const legacyMatch = alreadyLinked ? null : allLocations.find((l: any) =>
       l.is_real_world
       && normalizeLocName(l.name) === normalizeLocName(vl.place_name)
       && normalizeLocName(l.city) === normalizeLocName(vl.city));
@@ -106,6 +106,27 @@ Deno.serve(async (req) => {
         operating_hours: [],
       }]
       : [];
+
+    // ── Already created: reopen it, or apply the corrected type to it ────────
+    if (alreadyLinked) {
+      if (!refreshType) {
+        return Response.json({ location_reference_id: vl.linked_location_reference_id, created: false });
+      }
+      await base44.entities.LocationReference.update(vl.linked_location_reference_id, {
+        category,
+        physical_setting: physicalSetting,
+        zones,
+        workplaces,
+        image_urls: allImageUrls,
+        keywords: [vl.place_name, vl.city, vl.country, businessType].filter(Boolean).map((k: any) => String(k).toLowerCase()),
+      });
+      return Response.json({
+        location_reference_id: vl.linked_location_reference_id,
+        created: false,
+        updated: true,
+        zone_count: zones.length,
+      });
+    }
 
     const locRef = await base44.entities.LocationReference.create({
       name: vl.place_name,
