@@ -68,23 +68,23 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
   // actual presence status (e.g. at_work) is PRESERVED, not overwritten with
   // 'rabbit_hole'.
   const isRabbitHoleDB = ch.resolved_current_location_id === 'rabbit_hole' ||
-    ch.resolved_presence_status === 'rabbit_hole' ||
-    ch.resolved_location_type === 'rabbit_hole' ||
-    ch.is_rabbit_hole === true;
+  ch.resolved_presence_status === 'rabbit_hole' ||
+  ch.resolved_location_type === 'rabbit_hole' ||
+  ch.is_rabbit_hole === true;
   const hasRabbitHoleEmployment = ch.work_details?.is_rabbit_hole === true ||
-    (Array.isArray(ch.additional_occupation_locations) &&
-      ch.additional_occupation_locations.some(e => e.is_rabbit_hole === true));
+  Array.isArray(ch.additional_occupation_locations) &&
+  ch.additional_occupation_locations.some((e) => e.is_rabbit_hole === true);
   if (isRabbitHoleDB || hasRabbitHoleEmployment) {
     // Use the frontend resolver to get the canonical state.
     // The resolver now preserves the actual presence status for rabbit holes.
     const resolved = resolveCharacterLocation(ch, {});
     if (resolved.resolved_current_location_id === 'rabbit_hole' ||
-        resolved.resolved_location_type === 'rabbit_hole' ||
-        resolved.resolved_presence_status === 'rabbit_hole') {
+    resolved.resolved_location_type === 'rabbit_hole' ||
+    resolved.resolved_presence_status === 'rabbit_hole') {
       return {
         locationId: 'rabbit_hole',
         locationName: resolved.resolved_current_location_name || deriveRabbitHoleName(ch),
-        presenceStatus: resolved.resolved_presence_status || ch.resolved_presence_status || null,
+        presenceStatus: resolved.resolved_presence_status || ch.resolved_presence_status || null
       };
     }
     // Even if the resolver didn't return rabbit_hole, if the DB positively
@@ -93,7 +93,7 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
       return {
         locationId: 'rabbit_hole',
         locationName: deriveRabbitHoleName(ch),
-        presenceStatus: ch.resolved_presence_status || null,
+        presenceStatus: ch.resolved_presence_status || null
       };
     }
   }
@@ -108,15 +108,15 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
   let locationMap = {};
   try {
     const res = await base44.functions.invoke('fetchAllLocationsForUser', {});
-    const locations = res?.data?.success ? (res.data.locations || []) : [];
+    const locations = res?.data?.success ? res.data.locations || [] : [];
     for (const loc of locations) locationMap[loc.id] = loc;
-  } catch (_) { /* fall through to the account-scoped query */ }
+  } catch (_) {/* fall through to the account-scoped query */}
   if (Object.keys(locationMap).length === 0) {
     try {
       const filter = ownerEmail ? { owner_email: ownerEmail } : {};
       const locations = await base44.entities.LocationReference.filter(filter, null, 500);
       for (const loc of locations) locationMap[loc.id] = loc;
-    } catch (_) { /* resolver handles empty map */ }
+    } catch (_) {/* resolver handles empty map */}
   }
 
   const resolved = resolveCharacterLocation(ch, locationMap);
@@ -124,12 +124,12 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
   // Double-check: if the resolver detected a rabbit hole, return it.
   // Preserves the actual presence status (e.g. at_work).
   if (resolved.resolved_current_location_id === 'rabbit_hole' ||
-      resolved.resolved_location_type === 'rabbit_hole' ||
-      resolved.resolved_presence_status === 'rabbit_hole') {
+  resolved.resolved_location_type === 'rabbit_hole' ||
+  resolved.resolved_presence_status === 'rabbit_hole') {
     return {
       locationId: 'rabbit_hole',
       locationName: resolved.resolved_current_location_name || deriveRabbitHoleName(ch),
-      presenceStatus: resolved.resolved_presence_status || ch.resolved_presence_status || null,
+      presenceStatus: resolved.resolved_presence_status || ch.resolved_presence_status || null
     };
   }
 
@@ -145,7 +145,7 @@ async function resolveAuthoritativeCharLocation(characterId, ownerEmail) {
     // the character's actual room/zone rather than the property's first one.
     zone: resolved.resolved_zone || null,
     // The business inside the property, as the existing space identifier a visit carries.
-    unitId: resolved.resolved_space_unit_id || null,
+    unitId: resolved.resolved_space_unit_id || null
   };
 }
 
@@ -157,7 +157,7 @@ export default function LocationShareTool({
   conversationId,
   userSettings,
   currentUser,
-  onMessageCreated,
+  onMessageCreated
 }) {
   const [isSending, setIsSending] = useState(false);
   const [result, setResult] = useState(null); // { type: 'success'|'error', text: string }
@@ -172,23 +172,23 @@ export default function LocationShareTool({
   // Resolve the character's authoritative current location whenever the tool opens,
   // so the displayed "Currently:" reflects truth (and re-establishes it if drifted).
   useEffect(() => {
-    if (!isOpen || !characterId) { setResolvedCharLoc(null); return; }
+    if (!isOpen || !characterId) {setResolvedCharLoc(null);return;}
     let cancelled = false;
     setResolvingLoc(true);
-    resolveAuthoritativeCharLocation(characterId, character?.owner_email)
-      .then(loc => { if (!cancelled) setResolvedCharLoc(loc); })
-      .catch(err => { console.warn('[LocationShareTool] resolve failed:', err?.message); if (!cancelled) setResolvedCharLoc(null); })
-      .finally(() => { if (!cancelled) setResolvingLoc(false); });
-    return () => { cancelled = true; };
+    resolveAuthoritativeCharLocation(characterId, character?.owner_email).
+    then((loc) => {if (!cancelled) setResolvedCharLoc(loc);}).
+    catch((err) => {console.warn('[LocationShareTool] resolve failed:', err?.message);if (!cancelled) setResolvedCharLoc(null);}).
+    finally(() => {if (!cancelled) setResolvingLoc(false);});
+    return () => {cancelled = true;};
   }, [isOpen, characterId, character?.owner_email]);
 
   if (!isOpen) return null;
 
-  const userLocId   = userSettings?.user_current_location_id   || null;
+  const userLocId = userSettings?.user_current_location_id || null;
   const userLocName = userSettings?.user_current_location_name || null;
-  const worldName   = userSettings?.fictional_world_name || currentUser?.full_name || 'You';
+  const worldName = userSettings?.fictional_world_name || currentUser?.full_name || 'You';
   // Character location is the authoritative resolved result — never a raw prop field.
-  const charLocId   = resolvedCharLoc?.locationId || null;
+  const charLocId = resolvedCharLoc?.locationId || null;
   const charLocName = resolvedCharLoc?.locationName || null;
   const charPresence = resolvedCharLoc?.presenceStatus || character?.resolved_presence_status || null;
 
@@ -216,8 +216,8 @@ export default function LocationShareTool({
           location_name: userLocName,
           presence_status: userSettings?.user_presence_status || 'present',
           note: `${worldName} shared their location`,
-          timestamp: new Date().toISOString(),
-        },
+          timestamp: new Date().toISOString()
+        }
       });
       if (onMessageCreated && msg?.id) onMessageCreated(msg);
 
@@ -230,21 +230,21 @@ export default function LocationShareTool({
         let replyCharLoc = resolvedCharLoc;
         try {
           const fresh = await resolveAuthoritativeCharLocation(characterId, character?.owner_email);
-          if (fresh) { setResolvedCharLoc(fresh); replyCharLoc = fresh; }
-        } catch (_) { /* use on-open resolved value */ }
+          if (fresh) {setResolvedCharLoc(fresh);replyCharLoc = fresh;}
+        } catch (_) {/* use on-open resolved value */}
 
         const charLocContext = replyCharLoc?.locationName ? `Your current location is: ${replyCharLoc.locationName}.` : 'Your current location is unknown.';
         const sameLocation = replyCharLoc?.locationId && replyCharLoc.locationId === userLocId;
-        const distanceCtx = sameLocation
-          ? "You are at the same location as the person sharing — you are already there!"
-          : replyCharLoc?.locationName
-          ? `You are currently at ${replyCharLoc.locationName}, which may be a different place.`
-          : '';
+        const distanceCtx = sameLocation ?
+        "You are at the same location as the person sharing — you are already there!" :
+        replyCharLoc?.locationName ?
+        `You are currently at ${replyCharLoc.locationName}, which may be a different place.` :
+        '';
         const personalityCtx = [
-          character?.personality_summary ? `Your personality: ${character.personality_summary}.` : '',
-          character?.emotional_state ? `Your emotional state: ${character.emotional_state}.` : '',
-          character?.friendship_level > 75 ? 'You are close to this person.' : character?.friendship_level > 40 ? 'Normal relationship.' : '',
-        ].filter(Boolean).join(' ');
+        character?.personality_summary ? `Your personality: ${character.personality_summary}.` : '',
+        character?.emotional_state ? `Your emotional state: ${character.emotional_state}.` : '',
+        character?.friendship_level > 75 ? 'You are close to this person.' : character?.friendship_level > 40 ? 'Normal relationship.' : ''].
+        filter(Boolean).join(' ');
 
         const replyPrompt = `You are ${character?.name}. ${personalityCtx}
 
@@ -273,13 +273,13 @@ Write a short natural text message responding to receiving their location. React
           timestamp: new Date(Date.now() + 1500).toISOString(),
           memory_eligible: true,
           relationship_eligible: true,
-          recovery_signal: false,
+          recovery_signal: false
         });
         if (onMessageCreated && charReply?.id) onMessageCreated(charReply);
         // Update conversation preview
         await base44.entities.Conversation.update(conversationId, {
           last_message_preview: replyText.substring(0, 100),
-          last_message_date: new Date().toISOString(),
+          last_message_date: new Date().toISOString()
         }).catch(() => {});
       } catch (replyErr) {
         // Non-fatal — location card succeeded, reply is best-effort
@@ -338,14 +338,14 @@ Write a short natural text message responding to receiving their location. React
           location_category: null,
           character_avatar_url: character?.avatar_url || null,
           note: null,
-          timestamp: new Date().toISOString(),
-        },
+          timestamp: new Date().toISOString()
+        }
       });
       if (onMessageCreated && msg?.id) onMessageCreated(msg);
       // Update conversation preview
       await base44.entities.Conversation.update(conversationId, {
         last_message_preview: `📍 ${shareLocName}`,
-        last_message_date: new Date().toISOString(),
+        last_message_date: new Date().toISOString()
       }).catch(() => {});
       setResult({ type: 'success', text: `${character?.name}'s location (${shareLocName}) was added to the conversation.` });
     } catch (err) {
@@ -378,11 +378,11 @@ Write a short natural text message responding to receiving their location. React
     navigate(`/scene?${params.toString()}`);
   };
 
-  const charDisplay = resolvingLoc && !resolvedCharLoc
-    ? 'Resolving current location…'
-    : charLocName
-      ? `Currently: ${charLocName}`
-      : 'Location unknown';
+  const charDisplay = resolvingLoc && !resolvedCharLoc ?
+  'Resolving current location…' :
+  charLocName ?
+  `Currently: ${charLocName}` :
+  'Location unknown';
 
   return createPortal(
     <AnimatePresence>
@@ -392,16 +392,16 @@ Write a short natural text message responding to receiving their location. React
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-50 bg-black/70 flex items-end justify-center"
-        onClick={onClose}
-      >
+        onClick={onClose}>
+        
         <motion.div
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
           exit={{ y: "100%" }}
           transition={{ type: "spring", damping: 28, stiffness: 300 }}
-          onClick={e => e.stopPropagation()}
-          className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-5 pb-8 space-y-4"
-        >
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-5 pb-8 space-y-4 my-20">
+          
           {/* Header */}
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -417,31 +417,31 @@ Write a short natural text message responding to receiving their location. React
           </div>
 
           {/* Result feedback */}
-          {result && (
-            <div className={`px-3 py-2.5 rounded-xl text-xs font-medium ${
-              result.type === 'success'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                : 'bg-destructive/10 text-destructive border border-destructive/20'
-            }`}>
+          {result &&
+          <div className={`px-3 py-2.5 rounded-xl text-xs font-medium ${
+          result.type === 'success' ?
+          'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+          'bg-destructive/10 text-destructive border border-destructive/20'}`
+          }>
               {result.text}
             </div>
-          )}
+          }
 
           {/* Option 1: Send My Location */}
           <button
             onClick={handleSendMyLocation}
             disabled={isSending}
-            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors text-left disabled:opacity-50"
-          >
+            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors text-left disabled:opacity-50">
+            
             <div className="w-8 h-8 rounded-lg bg-blue-500/15 flex items-center justify-center flex-shrink-0">
               <Navigation className="w-4 h-4 text-blue-400" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-foreground">Send My Location</p>
               <p className="text-xs text-muted-foreground truncate">
-                {userLocName
-                  ? `Currently: ${userLocName}`
-                  : 'Your location is not set — go to Travel to set it'}
+                {userLocName ?
+                `Currently: ${userLocName}` :
+                'Your location is not set — go to Travel to set it'}
               </p>
             </div>
             <ArrowRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
@@ -451,8 +451,8 @@ Write a short natural text message responding to receiving their location. React
           <button
             onClick={handleRequestCharacterLocation}
             disabled={isSending}
-            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors text-left disabled:opacity-50"
-          >
+            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors text-left disabled:opacity-50">
+            
             <div className="w-8 h-8 rounded-lg bg-primary/15 flex items-center justify-center flex-shrink-0">
               <MapPin className="w-4 h-4 text-primary" />
             </div>
@@ -466,21 +466,21 @@ Write a short natural text message responding to receiving their location. React
           </button>
 
           {/* Direct Scenes navigation. The character and their authoritative current
-              location are already known — View there watches, Go there joins. */}
+               location are already known — View there watches, Go there joins. */}
           <div className="flex gap-2">
             <button
               onClick={() => openSceneAt(true)}
               disabled={isSending || !charLocId}
-              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors disabled:opacity-40"
-            >
+              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-secondary border border-border hover:bg-secondary/80 transition-colors disabled:opacity-40">
+              
               <span className="text-xs font-semibold text-foreground">View there</span>
               <span className="text-[10px] text-muted-foreground">Watch the scene</span>
             </button>
             <button
               onClick={() => openSceneAt(false)}
               disabled={isSending || !charLocId}
-              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/30 hover:bg-primary/20 transition-colors disabled:opacity-40"
-            >
+              className="flex-1 flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/30 hover:bg-primary/20 transition-colors disabled:opacity-40">
+              
               <span className="text-xs font-semibold text-primary">Go there</span>
               <span className="text-[10px] text-muted-foreground">Join them</span>
             </button>
