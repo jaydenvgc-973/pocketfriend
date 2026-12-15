@@ -34,6 +34,7 @@ import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildReligionBlock } from './religionBlock.ts';
 import { relationshipAndResidencyBlock, resolveViewerContext } from './relationshipContext.ts';
+import { buildJobApplicationBlock } from './jobApplications.ts';
 import { resolveCoPresenceBlock } from './coPresence.ts';
 
 // ── INLINE HELPERS ────────────────────────────────────────────────────────────
@@ -2021,8 +2022,20 @@ Deno.serve(async (req) => {
       employmentIdentityBlock = (empRes?.data || empRes)?.employmentBlock || ''; employmentWorkplaces = ((empRes?.data || empRes) || {}).workplaceByLocation || null;
     } catch (empErr) { console.warn('[buildCanonicalCharacterContext] employment_identity failed:', empErr.message); }
 
+    // Step 12f: this character's own employment applications (READ-ONLY). Pending, accepted
+    // and rejected are different lived facts, and the character speaks from the true one.
+    let jobApplicationBlock = ''; let jobApplicationKey = 'none';
+    try {
+      const apps = await base44.asServiceRole.entities.JobApplication.filter({ applicant_character_id: characterId });
+      const recent = (apps || [])
+        .sort((a: any, b: any) => new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime())
+        .slice(0, 6);
+      jobApplicationBlock = buildJobApplicationBlock(recent);
+      jobApplicationKey = recent.map((a: any) => `${a.id}:${a.status}`).join(',') || 'none';
+    } catch (appErr) { console.warn('[buildCanonicalCharacterContext] job_applications failed:', appErr.message); }
+
     // travelContextBlock + communityEventsBlock injected alongside todayLocationBlock
-    const systemPrompt = buildFullCanonicalPrompt(character, memories, worldName, interactionContext, lifeJournalBlock, worldStateContext + travelContextBlock + communityEventsBlock + worldPhoneAwarenessBlock + commitmentAwarenessBlock + weeklyPublicationBlock + novelAwarenessBlock + recentMessageBlock, coPresence, userBirthdayFact, educationBlock, todayLocationBlock, worshipLocation, familyGraphBlock,       wardrobeBlock, selfClothingBlock, clothingAwarenessBlock, settings?.user_gender || null, activeStoryEventBlock, employmentIdentityBlock, employmentWorkplaces);
+    const systemPrompt = buildFullCanonicalPrompt(character, memories, worldName, interactionContext, lifeJournalBlock, worldStateContext + travelContextBlock + communityEventsBlock + worldPhoneAwarenessBlock + commitmentAwarenessBlock + weeklyPublicationBlock + novelAwarenessBlock + recentMessageBlock + jobApplicationBlock, coPresence, userBirthdayFact, educationBlock, todayLocationBlock, worshipLocation, familyGraphBlock,       wardrobeBlock, selfClothingBlock, clothingAwarenessBlock, settings?.user_gender || null, activeStoryEventBlock, employmentIdentityBlock, employmentWorkplaces);
 
     // VICK SERVICIO override must be applied BEFORE buildFullCanonicalPrompt so the correct
     // identity anchors at the top of the prompt. Identification uses any reliable field.

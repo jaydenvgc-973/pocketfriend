@@ -1,0 +1,194 @@
+{
+  "name": "JobApplication",
+  "type": "object",
+  "description": "One character's application to work at one business or workspace. Applying never makes anyone an employee: the location owner accepts or rejects, and acceptance completes the existing employment assignment. An application left unanswered for one week becomes rejected.",
+  "rls": {
+    "create": {
+      "data.applicant_owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.applicant_owner_email": "{{user.email}}"
+        },
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account that owns the hiring business or workspace. This account reviews and responds."
+    },
+    "location_id": {
+      "type": "string",
+      "description": "The LocationReference the application belongs to."
+    },
+    "location_name": {
+      "type": "string"
+    },
+    "workplace_id": {
+      "type": "string",
+      "description": "The specific business inside the property the character applied to. Empty for a standalone business."
+    },
+    "workplace_name": {
+      "type": "string",
+      "description": "The hiring business's own name. Empty for a standalone business, whose name is location_name."
+    },
+    "applicant_character_id": {
+      "type": "string"
+    },
+    "applicant_name": {
+      "type": "string"
+    },
+    "applicant_avatar_url": {
+      "type": "string"
+    },
+    "applicant_owner_email": {
+      "type": "string",
+      "description": "The account that owns the applicant character. The character stays on this account whatever happens."
+    },
+    "position_title": {
+      "type": "string",
+      "description": "The employee title or position the character is applying for."
+    },
+    "requested_days": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "default": [],
+      "description": "Requested workdays, 0 = Sunday through 6 = Saturday."
+    },
+    "requested_start_time": {
+      "type": "string",
+      "description": "Requested shift start, HH:MM."
+    },
+    "requested_end_time": {
+      "type": "string",
+      "description": "Requested shift end, HH:MM."
+    },
+    "note": {
+      "type": "string",
+      "description": "Anything the applicant adds for the owner."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected"
+      ],
+      "default": "pending",
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "description": "pending = waiting for the owner. accepted = hired through the existing employment assignment. rejected = declined by the owner or expired unanswered after one week."
+    },
+    "decision_reason": {
+      "type": "string",
+      "enum": [
+        "owner_accepted",
+        "owner_rejected",
+        "expired_after_one_week"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ]
+    },
+    "submitted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "One week after submission. An application still pending at this moment becomes rejected."
+    },
+    "responded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "responded_by_email": {
+      "type": "string"
+    },
+    "approved_job_title": {
+      "type": "string",
+      "description": "The employee title the owner approved. Empty unless accepted."
+    },
+    "approved_days": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "default": []
+    },
+    "approved_start_time": {
+      "type": "string"
+    },
+    "approved_end_time": {
+      "type": "string"
+    },
+    "approved_pay_rate": {
+      "type": "number"
+    },
+    "approved_pay_type": {
+      "type": "string",
+      "enum": [
+        "hourly",
+        "annual"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "employee_count_at_acceptance": {
+      "type": "number",
+      "description": "The business's assigned employee count at the moment the application was accepted, kept so the hiring record is auditable."
+    }
+  },
+  "required": [
+    "owner_email",
+    "location_id",
+    "applicant_character_id",
+    "applicant_owner_email",
+    "status",
+    "submitted_at"
+  ]
+}
