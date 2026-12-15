@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { X, Building2, ArrowRight, DoorOpen, MapPin } from "lucide-react";
+import { X, Building2, ArrowRight, DoorOpen, MapPin, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import RealEstateListingCard from "@/components/realestate/RealEstateListingCard";
-import RealtorTourModal from "@/components/scene/RealtorTourModal";
 import MoveInPopup from "@/components/travel/MoveInPopup";
 import { buildRealEstateListings, listingLabel } from "@/lib/realEstateListings";
 
@@ -32,10 +31,12 @@ export default function RealEstateListingsModal({
   onRealtorReady,
   onClose,
   onTravel,
+  onTour,
   onMoveIn,
+  // Somebody has to be here to go and look: a tour travels the people in this scene.
+  canTravel = true,
 }) {
   const [selected, setSelected] = useState(null);
-  const [tourListing, setTourListing] = useState(null);
   const [moveListing, setMoveListing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [agent, setAgent] = useState(realtor);
@@ -111,7 +112,7 @@ export default function RealEstateListingsModal({
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-foreground">{realty?.name || "Real Estate"}</p>
             <p className="text-xs text-muted-foreground truncate">
-              {mode === "move" ? "Choose a residence to move into" : "Available apartments & homes"}
+              {mode === "move" ? "Choose a residence to move into" : mode === "tour" ? "Choose a property to tour" : "Available apartments & homes"}
             </p>
           </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground" title="Close">
@@ -177,8 +178,17 @@ export default function RealEstateListingsModal({
               </div>
 
               <div className="space-y-2">
-                <Button className="w-full rounded-xl" onClick={() => setTourListing(selected)}>
-                  <DoorOpen className="w-4 h-4" /> Take a tour
+                {/* A tour happens at the property: the character travels there through the
+                    existing scene transition and the existing Property Tour opens on arrival. */}
+                <Button
+                  className="w-full rounded-xl"
+                  disabled={mode === "move" ? (selected.locked || broughtCharacters.length === 0) : !canTravel}
+                  onClick={() => (mode === "move" ? setMoveListing(selected) : onTour?.(selected))}
+                  title={mode === "move" && selected.locked ? "This residence is locked against additional move-ins" : undefined}
+                >
+                  {mode === "move"
+                    ? <><Home className="w-4 h-4" /> Move in</>
+                    : <><DoorOpen className="w-4 h-4" /> Tour this property</>}
                 </Button>
                 <Button
                   variant="outline"
@@ -187,15 +197,17 @@ export default function RealEstateListingsModal({
                 >
                   <MapPin className="w-4 h-4" /> Go there <ArrowRight className="w-3 h-3" />
                 </Button>
-                <Button
-                  variant="outline"
-                  className="w-full rounded-xl"
-                  disabled={selected.locked || broughtCharacters.length === 0}
-                  onClick={() => setMoveListing(selected)}
-                  title={selected.locked ? "This residence is locked against additional move-ins" : undefined}
-                >
-                  Move in
-                </Button>
+                {mode !== "move" && (
+                  <Button
+                    variant="outline"
+                    className="w-full rounded-xl"
+                    disabled={selected.locked || broughtCharacters.length === 0}
+                    onClick={() => setMoveListing(selected)}
+                    title={selected.locked ? "This residence is locked against additional move-ins" : undefined}
+                  >
+                    Move in
+                  </Button>
+                )}
                 {selected.locked && (
                   <p className="text-[10px] text-muted-foreground text-center">
                     The residents locked this residence against additional move-ins.
@@ -206,19 +218,6 @@ export default function RealEstateListingsModal({
           )}
         </div>
       </motion.div>
-
-      {tourListing && (
-        <RealtorTourModal
-          isOpen={!!tourListing}
-          location={tourListing.location}
-          unit={tourListing.unit}
-          realtor={agent}
-          realtorLocationId={realty?.id || null}
-          realtorLocationName={realty?.name || null}
-          onRealtorReady={(person) => { setAgent(person); onRealtorReady?.(person); }}
-          onClose={() => setTourListing(null)}
-        />
-      )}
 
       {moveListing && broughtCharacters[0] && (
         <MoveInPopup

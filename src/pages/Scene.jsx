@@ -1774,8 +1774,14 @@ export default function Scene() {
   // strip is what a person IN the scene does. The action belongs to that character — one
   // eligible character acts by default, and with several the observer says which one.
   // Choosing it never puts the observer at the location.
+  // The real-estate activities are functions, not moments: each one opens the existing
+  // listing, tour or move-in interface for the homes this account may actually use.
+  const realtyModeFor = (id) => (id === "move_in_property" ? "move" : id === "tour_property" ? "tour" : id === "talk_to_realtor" ? "realtor" : "browse");
+
   const handleObserveAction = (action) => {
     if (actionCooldown) return;
+    // Watching changes nothing about these: they are the real listing, tour and move-in.
+    if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(realtyModeFor(action.id)); return; }
     // Only an established adult may take part in an adults-only activity.
     const actors = eligibleForAction(observeActors, action);
     if (actors.length === 0) {
@@ -2143,7 +2149,7 @@ export default function Scene() {
 
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
-  const handleAction = async (action, actors = null) => { if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(action.id === "move_in_property" ? "move" : "browse"); return; }
+  const handleAction = async (action, actors = null) => { if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(realtyModeFor(action.id)); return; }
     // A sporting activity happens where it is actually possible: where the characters already
     // are, or — through the existing movement — in the one approved space the property holds.
     const sportGate = await prepareSportActivity(action, { base44, location, participants: selectedPeopleHere, setActiveZone, changeSpace: handleUnitChange, setPicker: setSportSpacePicker, setMessages });
@@ -2359,6 +2365,7 @@ export default function Scene() {
         setActiveZone={setActiveZone}
         handleObserveAction={handleObserveAction}
         handleAction={handleAction}
+        onRealtyAction={(id) => setRealtyMode(realtyModeFor(id))}
         directedAvailable={directedAvailable}
         handleDirectedSelect={handleDirectedSelect}
         directedPickableTargets={directedPickableTargets}

@@ -1,15 +1,26 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { base44 } from "@/api/base44Client";
 import RealtorTourModal from "@/components/scene/RealtorTourModal";
 import MoveInPopup from "@/components/travel/MoveInPopup";
 import RealEstateListingsModal from "@/components/realestate/RealEstateListingsModal";
+
+// A tour is taken at the property: the character travels there through the existing scene
+// transition, and the existing Property Tour opens once they have arrived. The chosen
+// residence is remembered for that arrival only.
+const PENDING_TOUR_KEY = "scene_pending_tour";
+
+const readPendingTour = () => {
+  try { return JSON.parse(sessionStorage.getItem(PENDING_TOUR_KEY) || "null"); } catch { return null; }
+};
+const clearPendingTour = () => { try { sessionStorage.removeItem(PENDING_TOUR_KEY); } catch { /* ignore */ } };
 
 /**
  * SceneRealtyModals — the residence and real-estate dialogs a scene can open.
  *
  * It renders the established Property Tour and Move Confirmation exactly as the residence
- * options already used them, and adds VGC Realty's listings view, which is connected to
- * those same functions: a tour of the chosen residence, travel to it through the existing
- * scene transition, and the existing Move Confirmation for an eligible move-in.
+ * options already used them, and connects VGC Realty's listing view to those same functions:
+ * viewing shows the real residences, touring travels the character to the chosen one and
+ * opens the existing tour on arrival, and moving in runs the existing Move Confirmation.
  *
  * The realtor is the account's own character, created through the temporary-NPC lifecycle
  * and reused while they are still present. Once they exist they join the scene like any
@@ -25,19 +36,57 @@ export default function SceneRealtyModals({ v = {} }) {
     showMoveInPopup, setShowMoveInPopup,
     isSharedLocation = false, isGatewayHouse = false,
     nextSceneParticipants = [], handleNextSceneConfirm,
-    queryClient, base44, setMessages,
+    queryClient, setMessages,
   } = v;
+
+  // The tour that opens because the character has just arrived at the chosen residence.
+  const [arrivalTour, setArrivalTour] = useState(null);
 
   const addNarrative = (content) => setMessages?.((prev) => [
     ...prev,
     { id: `${Date.now()}_realty`, sender: "narrative", content, timestamp: new Date().toISOString() },
   ]);
 
+  // Arriving at the property a tour was chosen for opens that property's tour.
+  useEffect(() => {
+    const pending = readPendingTour();
+    if (!pending || !location?.id || pending.locationId !== location.id) return;
+    clearPendingTour();
+    const unit = pending.unitId
+      ? (location.residential_units || []).find((u) => u.unit_id === pending.unitId) || null
+      : null;
+    setArrivalTour({ unit });
+  }, [location?.id]);
+
+  // "Talk to the realtor" is the existing character interaction: the active realtor joins
+  // the scene and takes part like anyone else here.
+  useEffect(() => {
+    if (realtyMode !== "realtor") return;
+    let cancelled = false;
+    setRealtyMode?.(null);
+    (async () => {
+      if (realtor?.id) return;
+      try {
+        const res = await base44.functions.invoke("ensureRealtor", {
+          location_id: location?.id || null,
+          location_name: location?.name || "VGC Realty",
+          realty_name: location?.name || "VGC Realty",
+        });
+        const person = res?.data?.realtor;
+        if (!cancelled && person?.id) addRealtor?.(person);
+      } catch (err) {
+        console.warn("[SceneRealtyModals] realtor unavailable:", err?.message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [realtyMode]);
+
+  const travelerIds = (nextSceneParticipants || []).map((p) => p.id).filter(Boolean);
+
   // The property the characters travel to is opened through the same scene transition the
   // Next Scene and Take a Ride already use — the chosen residence is the space it opens in.
   const handleTravel = (listing) => {
     setRealtyMode?.(null);
-    const travelerIds = (nextSceneParticipants || []).map((p) => p.id).filter(Boolean);
     handleNextSceneConfirm?.({
       destination: listing.location,
       unitId: listing.unit?.unit_id || null,
@@ -46,7 +95,19 @@ export default function SceneRealtyModals({ v = {} }) {
     });
   };
 
-  // The existing move-in function, with the chosen residence as the destination.
+  // Touring is the same travel, with the tour waiting for them at the property.
+  const handleTour = (listing) => {
+    try {
+      sessionStorage.setItem(PENDING_TOUR_KEY, JSON.stringify({
+        locationId: listing.location.id,
+        unitId: listing.unit?.unit_id || null,
+      }));
+    } catch { /* the tour simply opens at the property without the marker */ }
+    handleTravel(listing);
+  };
+
+  // The existing move-in function, with the chosen residence — and its own unit — as the
+  // destination. Only an approved move changes anyone's home.
   const handleMoveIntoListing = async ({ listing, moversToMove, npcMovers, newHomeName, destinationUnitId }) => {
     try {
       const res = await base44.functions.invoke("moveCharactersToNewHome", {
@@ -55,7 +116,7 @@ export default function SceneRealtyModals({ v = {} }) {
         moversToMove,
         npcMovers,
         newHomeName,
-        destinationUnitId,
+        destinationUnitId: destinationUnitId || listing.unit?.unit_id || null,
       });
       const failures = (res?.data?.per_character_results || []).filter((r) => r.status === "failed");
       queryClient?.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
@@ -69,17 +130,20 @@ export default function SceneRealtyModals({ v = {} }) {
     }
   };
 
+  const tourOpen = showTourModal || !!arrivalTour;
+
   return (
     <>
-      {showTourModal && (
+      {tourOpen && (
         <RealtorTourModal
-          isOpen={showTourModal}
+          isOpen={tourOpen}
           location={location}
+          unit={arrivalTour?.unit || null}
           realtor={realtor}
           realtorLocationId={location?.id || null}
           realtorLocationName={location?.name || null}
           onRealtorReady={addRealtor}
-          onClose={() => setShowTourModal(false)}
+          onClose={() => { setShowTourModal?.(false); setArrivalTour(null); }}
         />
       )}
       {showMoveInPopup && (!isSharedLocation || isGatewayHouse) && (
@@ -96,7 +160,7 @@ export default function SceneRealtyModals({ v = {} }) {
         />
       )}
       <RealEstateListingsModal
-        open={!!realtyMode}
+        open={!!realtyMode && realtyMode !== "realtor"}
         mode={realtyMode || "browse"}
         locations={locationsData}
         currentUser={currentUser}
@@ -107,7 +171,9 @@ export default function SceneRealtyModals({ v = {} }) {
         onRealtorReady={addRealtor}
         onClose={() => setRealtyMode(null)}
         onTravel={handleTravel}
+        onTour={handleTour}
         onMoveIn={handleMoveIntoListing}
+        canTravel={travelerIds.length > 0}
       />
     </>
   );
