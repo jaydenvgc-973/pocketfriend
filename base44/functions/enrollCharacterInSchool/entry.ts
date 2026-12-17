@@ -35,6 +35,8 @@ Deno.serve(async (req) => {
       scholarship_enabled = false,
       // Campus residency — only valid for college/university (residential school types)
       lives_on_campus = false,
+      // The actual dorm or studio inside the institution this residential student lives in.
+      residential_unit_id = null,
       // Duration
       start_date,
       expected_completion_date,
@@ -58,6 +60,14 @@ Deno.serve(async (req) => {
     const chars = await base44.entities.Character.filter({ id: character_id });
     if (!chars[0]) return Response.json({ error: 'Character not found' }, { status: 404 });
     const character = chars[0];
+
+    // A character belongs to the account that owns them. Owning the institution is not
+    // authority over someone else's character, so enrollment is only ever performed for
+    // a character of the caller's own account.
+    const isAdmin = user.role === 'admin';
+    if (!isAdmin && character.owner_email !== user.email) {
+      return Response.json({ error: 'You can only enroll your own characters' }, { status: 403 });
+    }
 
     // If full_school or in_person → validate + enroll in location
     let school = null;
@@ -136,10 +146,13 @@ Deno.serve(async (req) => {
           scholarship_enabled,
           enroll_date: enrollNow,
           start_date: start_date || null,
-          end_date: expected_completion_date || null,
+          // The anticipated graduation date entered at enrollment. The location interface
+          // sends it as end_date, so both names carry the same one date.
+          end_date: expected_completion_date || body.end_date || null,
           course_name: course_name?.trim() || school.name,
           enrollment_type,
           lives_on_campus: effectiveLivesOnCampus,
+          residential_unit_id: effectiveLivesOnCampus ? (residential_unit_id || null) : null,
           // The school keeps this student's class days as its own record of them, so they
           // stay readable to every account that can see the school.
           academic_schedule: Array.isArray(academic_schedule) ? academic_schedule : [],
@@ -159,16 +172,35 @@ Deno.serve(async (req) => {
       // Non-residential enrollment must NEVER change current_home_location_id.
       if (effectiveLivesOnCampus) {
         charTopLevelUpdate.current_home_location_id = location_id;
+        const residentPatch = {};
         // Also add to location residents array
-        const currentResidents = school.residents || [];
+        const currentResidents = [...(school.residents || [])];
         if (!currentResidents.some(r => r.character_id === character_id)) {
           currentResidents.push({
             character_id,
             character_name: character.name,
             moved_in_date: new Date().toISOString(),
           });
-          await schoolWriter.update(school.id, { residents: currentResidents });
+          residentPatch.residents = currentResidents;
         }
+        const residentIds = Array.isArray(school.resident_character_ids) ? school.resident_character_ids : [];
+        if (!residentIds.includes(character_id)) {
+          residentPatch.resident_character_ids = [...residentIds, character_id];
+        }
+        // The selected dorm or studio becomes this student's actual residence. The unit's
+        // own occupant list is what residence information, occupancy, Scenes and the
+        // return-home behaviour already read — no second housing system is created.
+        if (residential_unit_id) {
+          const units = Array.isArray(school.residential_units) ? school.residential_units : [];
+          if (units.some(u => u.unit_id === residential_unit_id)) {
+            residentPatch.residential_units = units.map(u => (
+              u.unit_id === residential_unit_id
+                ? { ...u, occupant_character_ids: [...new Set([...(u.occupant_character_ids || []), character_id])] }
+                : u
+            ));
+          }
+        }
+        if (Object.keys(residentPatch).length > 0) await schoolWriter.update(school.id, residentPatch);
       }
       await base44.entities.Character.update(character_id, charTopLevelUpdate);
 
@@ -188,6 +220,7 @@ Deno.serve(async (req) => {
         scholarship_enabled,
         enroll_date: new Date().toISOString(),
         lives_on_campus: effectiveLivesOnCampus,
+        residential_unit_id: effectiveLivesOnCampus ? (residential_unit_id || null) : null,
         // This student's own class days and hours at this school. A day absent from the
         // array has no class; an empty array means no schedule has been established.
         academic_schedule: Array.isArray(academic_schedule) ? academic_schedule : [],
@@ -205,7 +238,7 @@ Deno.serve(async (req) => {
     const startDate = start_date || now.toISOString();
     // Default duration: certification=90d, course=180d, full_school=365d
     let defaultDays = enrollment_type === 'certification' ? 90 : enrollment_type === 'course' ? 180 : 365;
-    const completionDate = expected_completion_date || new Date(now.getTime() + defaultDays * 86400000).toISOString();
+    const completionDate = expected_completion_date || body.end_date || new Date(now.getTime() + defaultDays * 86400000).toISOString();
 
     const educationEntry = {
       course_name: course_name.trim(),

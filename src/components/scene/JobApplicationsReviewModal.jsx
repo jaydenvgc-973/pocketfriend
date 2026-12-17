@@ -21,7 +21,7 @@ function etDate(iso) {
  * is the same decision on the same application, never a second one. Accepting completes
  * the existing employment assignment; it never exceeds six employees.
  */
-export default function JobApplicationsReviewModal({ open, locationId, workplaceId = null, businessName = "", onClose, onChanged }) {
+export default function JobApplicationsReviewModal({ open, locationId = null, workplaceId = null, businessName = "", ownerEmail = null, onClose, onChanged }) {
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -34,13 +34,16 @@ export default function JobApplicationsReviewModal({ open, locationId, workplace
   const [error, setError] = useState("");
 
   const load = async () => {
-    if (!locationId) return;
+    if (!locationId && !ownerEmail) return;
     setLoading(true);
     try {
       // No workplaceId means every pending application at this location, each still
-      // labeled with the business it belongs to.
-      const query = { location_id: locationId, status: "pending" };
-      if (workplaceId !== undefined && workplaceId !== null) query.workplace_id = workplaceId;
+      // labeled with the business it belongs to. An ownerEmail instead gathers every
+      // pending application this account hires for — the same records, from the homepage.
+      const query = ownerEmail
+        ? { owner_email: ownerEmail, status: "pending" }
+        : { location_id: locationId, status: "pending" };
+      if (!ownerEmail && workplaceId !== undefined && workplaceId !== null) query.workplace_id = workplaceId;
       const list = await base44.entities.JobApplication.filter(query, { sort: "-submitted_at", limit: 50 });
       setApplications(list?.items || list || []);
     } finally {
@@ -48,7 +51,7 @@ export default function JobApplicationsReviewModal({ open, locationId, workplace
     }
   };
 
-  useEffect(() => { if (open) { setSelectedId(null); setError(""); load(); } }, [open, locationId, workplaceId]);
+  useEffect(() => { if (open) { setSelectedId(null); setError(""); load(); } }, [open, locationId, workplaceId, ownerEmail]);
 
   if (!open) return null;
 
@@ -131,6 +134,11 @@ export default function JobApplicationsReviewModal({ open, locationId, workplace
                     <p className="text-[10px] text-muted-foreground truncate">
                       {app.position_title || "No position stated"} · {shiftLabel(app.requested_days, app.requested_start_time, app.requested_end_time)}
                     </p>
+                    {(app.workplace_name || app.location_name) && (
+                      <p className="text-[9px] text-muted-foreground/70 truncate">
+                        {app.workplace_name || app.location_name}
+                      </p>
+                    )}
                   </div>
                   <span className="text-[9px] text-muted-foreground/70 flex-shrink-0">{etDate(app.submitted_at)}</span>
                 </div>

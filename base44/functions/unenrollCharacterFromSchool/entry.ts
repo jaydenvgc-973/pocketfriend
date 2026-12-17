@@ -18,6 +18,26 @@ Deno.serve(async (req) => {
     }
     const school = locations[0];
 
+    // A user decides enrollment only for their own characters. Owning the institution does
+    // not grant authority over another account's student, so the check lives here — behind
+    // the interface, not only in it.
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    const student = (school.enrolled_students || []).find(s => s.character_id === character_id);
+    const studentOwner = student?.owner_email || null;
+    if (user.role !== 'admin') {
+      if (studentOwner) {
+        if (studentOwner !== user.email) {
+          return Response.json({ error: "You can only change your own character's enrollment" }, { status: 403 });
+        }
+      } else {
+        const owned = await base44.entities.Character.filter({ id: character_id }, null, 1).catch(() => []);
+        if (!owned[0] || owned[0].owner_email !== user.email) {
+          return Response.json({ error: "You can only change your own character's enrollment" }, { status: 403 });
+        }
+      }
+    }
+
     // Find and update student
     const students = (school.enrolled_students || []).map(s =>
       s.character_id === character_id

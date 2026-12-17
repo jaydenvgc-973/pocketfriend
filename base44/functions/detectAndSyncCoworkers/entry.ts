@@ -126,9 +126,13 @@ Deno.serve(async (req) => {
     let classmatePairs = 0;
     const corrections = [];
 
+    // One working copy of every relationship array for this run. Each write updates the
+    // copy, so an addition made for one pairing is never discarded by the next pairing.
+    const relsById = new Map(characters.map((c) => [c.id, [...(c.fictional_relationships || [])]]));
+
     // ── Write coworker / classmate designations on both sides of each pair ──
     const writeRelationship = async (source, target, { type, job, seed }) => {
-      const relationships = Array.isArray(source.fictional_relationships) ? [...source.fictional_relationships] : [];
+      const relationships = [...(relsById.get(source.id) || [])];
       const index = relationships.findIndex((r) => r?.related_character_id === target.id);
       const existing = index === -1 ? null : relationships[index];
       const now = new Date().toISOString();
@@ -173,6 +177,7 @@ Deno.serve(async (req) => {
         });
       }
       await base44.asServiceRole.entities.Character.update(source.id, { fictional_relationships: relationships });
+      relsById.set(source.id, relationships);
       return true;
     };
 
@@ -212,7 +217,7 @@ Deno.serve(async (req) => {
     // ── Correct an inaccurate Co-worker designation ─────────────────────────
     // Only the designation changes. Meters, history, description and memories stay.
     for (const source of characters) {
-      const relationships = Array.isArray(source.fictional_relationships) ? source.fictional_relationships : [];
+      const relationships = [...(relsById.get(source.id) || [])];
       const wrong = relationships.filter((r) => {
         if (!COWORKER_LABEL.test(String(r?.relationship_type || ''))) return false;
         const target = r?.related_character_id ? characters.find((c) => c.id === r.related_character_id) : null;
@@ -230,6 +235,7 @@ Deno.serve(async (req) => {
           : r
       ));
       await base44.asServiceRole.entities.Character.update(source.id, { fictional_relationships: patched });
+      relsById.set(source.id, patched);
       corrections.push({ character: source.name, corrected: wrong.length });
     }
 

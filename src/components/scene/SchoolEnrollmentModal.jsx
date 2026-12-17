@@ -15,10 +15,22 @@ import { DAY_LABELS } from "@/lib/jobApplications";
  * follows the institution's own type — a high school cannot enroll a residential student,
  * a boarding school always does — and the existing pathway assigns the housing.
  */
+/** Which kind of residence an existing unit of this institution is. Never guessed from nothing. */
+function residenceKindOf(unit) {
+  const text = `${unit?.residence_type || ""} ${unit?.unit_name || ""}`.toLowerCase();
+  if (/studio/.test(text)) return "studio";
+  if (/dorm|residence hall|student housing|shared room|suite/.test(text)) return "dorm";
+  return null;
+}
+
 export default function SchoolEnrollmentModal({ open, target, candidates = [], defaultCharacterId = null, onClose, onEnrolled }) {
   const [characterId, setCharacterId] = useState(defaultCharacterId || "");
   const [program, setProgram] = useState("");
   const [residential, setResidential] = useState(false);
+  const [residenceKind, setResidenceKind] = useState("dorm");
+  const [unitId, setUnitId] = useState("");
+  const [units, setUnits] = useState([]);
+  const [loadingUnits, setLoadingUnits] = useState(false);
   const [days, setDays] = useState([1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState("08:30");
   const [endTime, setEndTime] = useState("15:00");
@@ -31,6 +43,9 @@ export default function SchoolEnrollmentModal({ open, target, candidates = [], d
     setCharacterId(defaultCharacterId || candidates[0]?.id || "");
     setProgram(target?.name || "");
     setResidential(target?.forcedResidential === true);
+    setResidenceKind("dorm");
+    setUnitId("");
+    setUnits([]);
     setDays([1, 2, 3, 4, 5]);
     setStartTime("08:30");
     setEndTime("15:00");
@@ -38,7 +53,27 @@ export default function SchoolEnrollmentModal({ open, target, candidates = [], d
     setDone(null);
   }, [open, defaultCharacterId, target?.locationId]);
 
+  // A residential student lives in an actual space of the institution. The institution's
+  // own residences are read as they are — nothing is created to make a place to live.
+  useEffect(() => {
+    if (!open || !target?.locationId || !residential) return undefined;
+    let cancelled = false;
+    setLoadingUnits(true);
+    base44.entities.LocationReference.filter({ id: target.locationId })
+      .then((rows) => {
+        if (cancelled) return;
+        setUnits(Array.isArray(rows?.[0]?.residential_units) ? rows[0].residential_units : []);
+      })
+      .catch(() => { if (!cancelled) setUnits([]); })
+      .finally(() => { if (!cancelled) setLoadingUnits(false); });
+    return () => { cancelled = true; };
+  }, [open, target?.locationId, residential]);
+
   if (!open || !target) return null;
+
+  const kindUnits = units.filter((u) => residenceKindOf(u) === residenceKind);
+  const residentialBlocked = residential && !loadingUnits && kindUnits.length === 0;
+  const residentialNeedsSpace = residential && !residentialBlocked && !unitId;
 
   const alreadyEnrolled = characterId && target.enrolledCharacterIds.includes(characterId);
 
@@ -56,6 +91,7 @@ export default function SchoolEnrollmentModal({ open, target, candidates = [], d
         course_name: (program || target.name).trim(),
         institution: target.name,
         lives_on_campus: target.offersResidential ? residential : false,
+        residential_unit_id: residential ? (unitId || null) : null,
         schedule: { days, start_time: startTime, end_time: endTime },
         academic_schedule: academicSchedule,
       });
@@ -143,6 +179,40 @@ export default function SchoolEnrollmentModal({ open, target, candidates = [], d
               </div>
             )}
 
+            {target.offersResidential && residential && (
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Where they will live</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {["dorm", "studio"].map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => { setResidenceKind(kind); setUnitId(""); }}
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] capitalize transition-colors ${residenceKind === kind ? "border-primary/50 bg-primary/10 text-foreground" : "border-border text-muted-foreground"}`}
+                    >
+                      {kind}
+                    </button>
+                  ))}
+                </div>
+                {loadingUnits ? (
+                  <p className="text-[10px] text-muted-foreground">Loading available spaces…</p>
+                ) : residentialBlocked ? (
+                  <p className="text-[10px] text-amber-500">
+                    No {residenceKind}s are available at this institution. Nothing is created automatically — a residence has to exist here first.
+                  </p>
+                ) : (
+                  <select
+                    value={unitId}
+                    onChange={(e) => setUnitId(e.target.value)}
+                    className="w-full text-xs px-2 py-1.5 bg-input border border-border rounded-lg text-foreground"
+                  >
+                    <option value="">Choose a {residenceKind}</option>
+                    {kindUnits.map((u) => <option key={u.unit_id} value={u.unit_id}>{u.unit_name}</option>)}
+                  </select>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Class days</label>
               <div className="flex gap-1 flex-wrap">
@@ -180,7 +250,7 @@ export default function SchoolEnrollmentModal({ open, target, candidates = [], d
           ) : (
             <>
               <Button variant="ghost" onClick={onClose} className="rounded-xl" disabled={saving}>Cancel</Button>
-              <Button onClick={submit} className="rounded-xl" disabled={saving || !characterId || alreadyEnrolled}>
+              <Button onClick={submit} className="rounded-xl" disabled={saving || !characterId || alreadyEnrolled || residentialBlocked || residentialNeedsSpace}>
                 {saving ? "Enrolling…" : "Enroll"}
               </Button>
             </>

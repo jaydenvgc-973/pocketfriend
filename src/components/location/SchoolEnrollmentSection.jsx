@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, GraduationCap, DollarSign, Award, Trash2, Home, Pencil, Check, X, Clock } from 'lucide-react';
@@ -135,6 +135,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
   // boarding_school always starts as residential; non-residential types always false
   const [livesOnCampus, setLivesOnCampus] = useState(residencyMode === 'always_residential');
   const [enrolling, setEnrolling] = useState(false);
+  const [studentRecords, setStudentRecords] = useState({});
   const [programName, setProgramName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -176,6 +177,19 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
   // enrollment record authorizes them, so their real name and photo are used here.
   const resolvePerson = (id) => characters.find(c => c.id === id)
     || (peopleById[id] ? { id, name: peopleById[id].name, avatar_url: peopleById[id].avatar_url || null } : null);
+
+  // Each student's own enrollment record is the single authority for their course, dates
+  // and class schedule. A student from another account cannot be read directly here, so
+  // those records are read under one authorized call for this school. Nothing is invented:
+  // a value that was never entered stays empty.
+  useEffect(() => {
+    if (!location?.id) return undefined;
+    let cancelled = false;
+    base44.functions.invoke('fetchSchoolStudentRecords', { location_id: location.id })
+      .then((res) => { if (!cancelled) setStudentRecords(res?.data?.records || {}); })
+      .catch(() => { if (!cancelled) setStudentRecords({}); });
+    return () => { cancelled = true; };
+  }, [location?.id, (location?.enrolled_students || []).length]);
 
   const enrolledCharIds = (location.enrolled_students || [])
     .filter(s => s.status === 'active')
@@ -696,16 +710,30 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
             .filter(s => s.status === 'active')
             .map((student, idx) => {
               const char = resolvePerson(student.character_id);
+              // What was actually submitted at enrollment, read from the student's own
+              // enrollment record. The roster row is used only where it holds a value.
+              const rec = studentRecords[student.character_id] || {};
+              const row = {
+                ...student,
+                course_name: student.course_name || rec.course_name || null,
+                start_date: student.start_date || rec.start_date || null,
+                end_date: student.end_date || rec.end_date || null,
+                academic_schedule: (student.academic_schedule || []).length > 0
+                  ? student.academic_schedule
+                  : (rec.academic_schedule || []),
+                lives_on_campus: student.lives_on_campus === true || rec.lives_on_campus === true,
+                residential_unit_id: student.residential_unit_id || rec.residential_unit_id || null,
+              };
               // Campus residency truth: read from saved enrollment record, not from residents array
               // (residents array is a secondary sync; the enrollment record is the source of truth)
               // An established campus residence is never displayed as Non-residential just
               // because an older enrollment row has not captured the flag: the character's own
               // active enrollment and established home are read here. Nothing is rewritten.
-              const isOnCampus = student.lives_on_campus === true
+              const isOnCampus = row.lives_on_campus === true
                 || (!!char && isEligibleSchoolHousingResident(char, location));
               const isEditing = editingStudentId === student.character_id;
               // This student's own class days and hours, read from their enrollment record.
-              const studentSchedule = academicScheduling ? studentAcademicSchedule(char, location, student) : [];
+              const studentSchedule = academicScheduling ? studentAcademicSchedule(char, location, row) : [];
               return (
                 <div key={idx} className="bg-card border border-border rounded-xl p-3 space-y-2">
                   {/* Header row — always visible */}
@@ -746,7 +774,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
                       </div>
                       {!isEditing && (
                         <button
-                          onClick={() => startEdit(student)}
+                          onClick={() => startEdit(row)}
                           className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
                           title="Edit enrollment"
                         >
@@ -759,8 +787,8 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
                   {/* Read-only dates (shown when not editing) */}
                   {!isEditing && (
                     <>
-                      {student.course_name && student.course_name !== location.name && (
-                        <p className="text-[10px] text-primary/80 font-medium">📚 {student.course_name}</p>
+                      {row.course_name && row.course_name !== location.name && (
+                        <p className="text-[10px] text-primary/80 font-medium">📚 {row.course_name}</p>
                       )}
                       {/* Academic schedule — this student's own class days and hours */}
                       {academicScheduling && (
@@ -797,16 +825,16 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
                         <div className="bg-secondary/40 rounded-lg px-2 py-1.5">
                           <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">Start</p>
                           <p className="text-[10px] text-foreground font-medium">
-                            {student.start_date
-                              ? new Date(student.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                            {row.start_date
+                              ? new Date(row.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                               : <span className="text-muted-foreground/50 italic">Not set</span>}
                           </p>
                         </div>
                         <div className="bg-secondary/40 rounded-lg px-2 py-1.5">
                           <p className="text-[9px] text-muted-foreground uppercase tracking-wider mb-0.5">Graduates</p>
                           <p className="text-[10px] text-foreground font-medium">
-                            {student.end_date
-                              ? new Date(student.end_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                            {row.end_date
+                              ? new Date(row.end_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                               : <span className="text-muted-foreground/50 italic">Not set</span>}
                           </p>
                         </div>

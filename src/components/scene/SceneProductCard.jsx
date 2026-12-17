@@ -2,6 +2,20 @@ import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { RefreshCw, Check, X, ShoppingBag, Shirt, PawPrint, Car } from "lucide-react";
 import { pickMerchandise, PET_TYPE_OPTIONS } from "@/lib/venueMerchandise.js";
+import { applySceneNeedEvent } from "@/lib/sceneNeedsEffects";
+
+// A consumable offer that is a meal, in the categories a restaurant actually sells.
+// Groceries are bought to keep — they never restore Hunger by being purchased.
+const MEAL_CATEGORIES = new Set(["food", "meal", "drink", "beverage", "dessert", "coffee", "snack"]);
+const GROCERY_CATEGORIES = new Set(["grocery", "groceries", "produce"]);
+
+function isMealOffer(msg, location) {
+  if (msg.purchase_type !== "consumable") return false;
+  const category = String(msg.item_category || "").toLowerCase();
+  if (GROCERY_CATEGORIES.has(category)) return false;
+  if (MEAL_CATEGORIES.has(category)) return true;
+  return String(location?.category || "") === "food_drink";
+}
 
 /** What kind of animal this offer is, in the existing pet-type wording. */
 function speciesLabel(details) {
@@ -206,6 +220,22 @@ export default function SceneProductCard({
           queryClient.invalidateQueries({ queryKey: ['userSettings'] });
           if (payerIsCharacter) queryClient.invalidateQueries({ queryKey: ['characters'] });
         }).catch(() => {});
+      }
+
+      // The meal that was just paid for is eaten. This is the same eating-event and Life
+      // Needs pipeline a strip Eat activity and an eating narrative use — one hunger
+      // writer, so the purchase and the eating that follows can never count twice.
+      if (isMealOffer(msg, location)) {
+        const eaterId = payerIsCharacter ? msg.payer_character_id : (msg.shopper_character_id || null);
+        if (eaterId) {
+          applySceneNeedEvent({
+            person: { id: eaterId, name: msg.shopper_name || null },
+            mealSize: "meal",
+            action: { id: "eat", label: msg.item_label },
+            locationName: msg.locationName || location?.name || null,
+            queryClient,
+          }).catch(() => {});
+        }
       }
       setMessages(prev => prev.map(m =>
         m.id === msg.id ? { ...m, purchased: true } : m

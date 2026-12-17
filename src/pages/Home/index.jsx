@@ -22,6 +22,7 @@ import NPCContactPanel from "@/components/home/NPCContactPanel";
 import VickServiceCard from "@/components/home/VickServiceCard";
 import CommunityEventsStrip from "@/components/home/CommunityEventsStrip.jsx";
 import WeeklyPublicationCard from "@/components/home/WeeklyPublicationCard.jsx";
+import OwnerJobApplications from "@/components/home/OwnerJobApplications.jsx";
 import { getCharactersForHomepage } from "@/lib/characterEditableListResolver";
 import { isDeletionCompleted } from "@/lib/characterDeletionState";
 import { useOwnedCharacters } from "@/hooks/useOwnedCharacters";
@@ -427,6 +428,10 @@ export default function Home() {
           {currentUser?.email &&
           <VickServiceCard ownerEmail={currentUser.email} locationMap={locationMap} />
           }
+
+          {/* Applications for the businesses this account hires for — the same records
+              the Location page and Scenes decide on. */}
+          {currentUser?.email && <OwnerJobApplications ownerEmail={currentUser.email} />}
 
           <div>
             {showPerformanceWarning &&
