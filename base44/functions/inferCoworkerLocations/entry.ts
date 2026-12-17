@@ -62,7 +62,29 @@ Deno.serve(async (req) => {
     const location = locArr[0];
     if (!location) return Response.json({ error: 'Location not found' }, { status: 404 });
 
-    const existingWorkerIds = new Set(location.worker_character_ids || []);
+    // THE CO-WORKER STANDARD (same rule as detectAndSyncCoworkers/establishments.ts).
+    // A property that keeps its employment in its own businesses is a building, never an
+    // employer. Its property-level roster is the union of those businesses, so nothing may
+    // ever be inferred onto it. The only place an inference may land is the business that
+    // already claims this character.
+    const workplaces = (location.workplaces || []).filter((w) => w?.workplace_id || w?.name);
+    const isProperty = workplaces.length > 0;
+    const targetWorkplace = isProperty
+      ? (workplaces.find((w) => (w.worker_character_ids || []).includes(characterId))
+        || workplaces.find((w) => (w.name || '').trim().toLowerCase() === (character.occupation_location_name || '').trim().toLowerCase())
+        || null)
+      : null;
+
+    if (isProperty && !targetWorkplace) {
+      return Response.json({
+        success: true,
+        message: `${location.name} keeps its employment in its own businesses and none of them claims ${character.name}. A property roster is never used to place a co-worker.`,
+        inferences: [],
+      });
+    }
+
+    const targetName = isProperty ? targetWorkplace.name : location.name;
+    const existingWorkerIds = new Set(isProperty ? (targetWorkplace.worker_character_ids || []) : (location.worker_character_ids || []));
 
     // Find active characters that match coworker names
     const allChars = await base44.asServiceRole.entities.Character.filter(
@@ -84,21 +106,34 @@ Deno.serve(async (req) => {
           characterId: char.id,
           characterName: char.name,
           locationId: primaryLocationId,
-          locationName: location.name,
+          locationName: targetName,
           confidence: hasSingleJob ? 'high' : 'medium',
-          reason: `${char.name} is listed as a coworker of ${character.name} who works at ${location.name}`,
+          reason: `${char.name} is listed as a coworker of ${character.name} who works at ${targetName}`,
         });
       }
     }
 
     // If autoApply and single job → apply inferences automatically
     if (autoApply && hasSingleJob && inferences.length > 0) {
-      const newWorkerIds = [...(location.worker_character_ids || [])];
-      const newWorkerTitles = { ...(location.worker_job_titles || {}) };
+      const newWorkerIds = [...existingWorkerIds];
 
       for (const inf of inferences) {
-        if (!newWorkerIds.includes(inf.characterId)) {
-          newWorkerIds.push(inf.characterId);
+        if (!newWorkerIds.includes(inf.characterId)) newWorkerIds.push(inf.characterId);
+      }
+
+      if (isProperty) {
+        // The business that employs them — never the property's union roster.
+        const updatedWorkplaces = (location.workplaces || []).map((w) => {
+          const isTarget = (targetWorkplace.workplace_id && w.workplace_id === targetWorkplace.workplace_id)
+            || (!targetWorkplace.workplace_id && w.name === targetWorkplace.name);
+          return isTarget ? { ...w, worker_character_ids: newWorkerIds } : w;
+        });
+        await base44.asServiceRole.entities.LocationReference.update(primaryLocationId, {
+          workplaces: updatedWorkplaces,
+        });
+      } else {
+        const newWorkerTitles = { ...(location.worker_job_titles || {}) };
+        for (const inf of inferences) {
           // Try to find a job title from the source character's relationships
           const rel = character.fictional_relationships?.find(r =>
             (r.person_name || '').toLowerCase().startsWith((inf.characterName || '').toLowerCase().split(' ')[0])
@@ -107,21 +142,21 @@ Deno.serve(async (req) => {
             : rel?.relationship_type === 'employee' ? 'Staff'
             : (character.work_details?.job_title || 'Employee');
         }
+        await base44.asServiceRole.entities.LocationReference.update(primaryLocationId, {
+          worker_character_ids: newWorkerIds,
+          worker_job_titles: newWorkerTitles,
+        });
       }
 
-      await base44.asServiceRole.entities.LocationReference.update(primaryLocationId, {
-        worker_character_ids: newWorkerIds,
-        worker_job_titles: newWorkerTitles,
-      });
-
-      // Also update each inferred character's occupation_location_id if they don't have one
+      // Also update each inferred character's occupation link if they don't have one. On a
+      // property the link names the business, so the standard resolves them to it.
       for (const inf of inferences) {
         const coworkerCharArr = await base44.asServiceRole.entities.Character.filter({ id: inf.characterId });
         const coworkerChar = coworkerCharArr[0];
         if (coworkerChar && !coworkerChar.occupation_location_id) {
           await base44.asServiceRole.entities.Character.update(inf.characterId, {
             occupation_location_id: primaryLocationId,
-            occupation_location_name: location.name,
+            occupation_location_name: targetName,
           });
         }
       }
@@ -131,7 +166,7 @@ Deno.serve(async (req) => {
         applied: true,
         count: inferences.length,
         inferences,
-        message: `Applied ${inferences.length} coworker inference(s) to ${location.name}`,
+        message: `Applied ${inferences.length} coworker inference(s) to ${targetName}`,
       });
     }
 
