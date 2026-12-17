@@ -68,11 +68,15 @@ export default function OwnerJobApplications({ ownerEmail }) {
     return unsubscribe;
   }, [ownerEmail]);
 
-  const pending = applications.filter((a) => a.status === "pending");
-  const decided = applications.filter((a) => a.status !== "pending").slice(0, 4);
+  // The actionable list holds only applications still awaiting a final decision. A decided
+  // application (hired, accepted, rejected, or expired) leaves this list immediately; the
+  // record and its employment history are never deleted, and the Location page still keeps
+  // the full history. "Callback" style intermediate statuses stay actionable by this rule.
+  const isActionable = (a) => !a.decision_reason && !["accepted", "rejected"].includes(a.status);
+  const pending = applications.filter(isActionable);
 
-  // Nothing to hire for: the section stays out of the way entirely.
-  if (!loading && applications.length === 0 && !error) return null;
+  // Nothing awaiting a decision: the section stays out of the way entirely.
+  if (!loading && pending.length === 0 && !error) return null;
 
   return (
     <div className="rounded-xl border border-border bg-card p-3 space-y-2">
@@ -102,7 +106,7 @@ export default function OwnerJobApplications({ ownerEmail }) {
         </div>
       ) : (
         <div className="space-y-1">
-          {[...pending, ...decided].map((app) => (
+          {pending.map((app) => (
             <div key={app.id} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/60 px-2 py-1.5">
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] text-foreground truncate">{app.applicant_name}</p>

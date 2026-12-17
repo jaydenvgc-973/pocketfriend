@@ -1,183 +1,116 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
 
 /**
- * inferCoworkerLocations
- * 
- * When an active character has a workplace location linked AND has named coworkers
- * in their fictional_relationships or work_details.coworker_names, this function
- * infers those coworkers should also be at that workplace and updates the location's
- * worker list accordingly.
- * 
- * Confidence rules:
- * - Single job: high confidence → apply automatically
- * - Multiple jobs: low confidence → return suggestions for user approval
+ * inferCoworkerLocations — READ-ONLY suggestions.
+ *
+ * This function used to WRITE employment: it added named co-workers to a business's
+ * worker_character_ids and stamped occupation_location_id onto characters whose only
+ * evidence was a relationship label. That manufactured employment authority from a
+ * relationship assumption, which the app's standard forbids.
+ *
+ * Co-worker identification READS employment authority; it never creates it. So this
+ * function now only reports what the records already say:
+ *   - the establishments that actually claim the character (via establishments.ts),
+ *   - the people each of those establishments claims,
+ *   - and, separately, the names the character lists as co-workers who are NOT claimed
+ *     by any of their establishments — as a suggestion for the user to resolve by
+ *     editing employment through the existing employment interface.
+ *
+ * It never writes a location roster, a job title, a shift, or a character's occupation.
  */
+
+import { buildEstablishments, employmentKeysOf } from './establishments.ts';
+
+const norm = (v) => String(v || '').trim().toLowerCase();
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { characterId, autoApply = false } = await req.json();
+    const { characterId } = await req.json().catch(() => ({}));
+    if (!characterId) return Response.json({ error: 'characterId required' }, { status: 400 });
 
-    if (!characterId) {
-      return Response.json({ error: 'characterId required' }, { status: 400 });
-    }
+    const sr = base44.asServiceRole;
 
-    // Fetch the character
-    const charArr = await base44.asServiceRole.entities.Character.filter({ id: characterId });
-    const character = charArr[0];
+    // No retrieval cap that could silently drop a workplace or an assignment.
+    const [characters, locations] = await Promise.all([
+      sr.entities.Character.filter({ status: 'active' }, null, 2000).catch(() => []),
+      sr.entities.LocationReference.filter({}, '-created_date', 2000).catch(() => []),
+    ]);
+
+    const character = characters.find((c) => c.id === characterId);
     if (!character) return Response.json({ error: 'Character not found' }, { status: 404 });
 
-    // Determine all linked workplace location IDs
-    const workLocIds = [];
-    if (character.occupation_location_id) workLocIds.push(character.occupation_location_id);
-    (character.additional_occupation_locations || []).forEach(loc => {
-      if (loc.location_id) workLocIds.push(loc.location_id);
+    const locationById = new Map(locations.map((l) => [l.id, l]));
+    const locationByName = new Map();
+    for (const l of locations) {
+      const key = norm(l.name);
+      if (key && !locationByName.has(key)) locationByName.set(key, l);
+    }
+
+    // ── Employment authority: the establishments that actually claim this person ──
+    const establishments = buildEstablishments(locations);
+    const keys = employmentKeysOf(character, { establishments, locationById, locationByName, norm });
+    const claimed = new Map();
+    for (const key of keys) {
+      const est = establishments.get(key);
+      if (!est) continue;
+      for (const id of est.members) {
+        if (id === characterId) continue;
+        if (!claimed.has(id)) claimed.set(id, est);
+      }
+    }
+
+    const byId = new Map(characters.map((c) => [c.id, c]));
+    const coworkers = [...claimed.entries()]
+      .filter(([id]) => byId.has(id))
+      .map(([id, est]) => ({
+        characterId: id,
+        characterName: byId.get(id).name,
+        establishment: est.workplaceName || est.locationName,
+        locationId: est.locationId,
+        source: 'employment_assignment',
+      }));
+
+    // ── Names the character lists as co-workers that no establishment claims ──
+    const named = new Set();
+    (character.work_details?.coworker_names || []).forEach((n) => named.add(norm(n)));
+    (character.fictional_relationships || []).forEach((rel) => {
+      const relType = norm(rel.relationship_type);
+      if (['coworker', 'co-worker', 'colleague', 'work friend', 'boss', 'employee', 'manager', 'supervisor', 'intern'].includes(relType)) {
+        if (rel.person_name) named.add(norm(rel.person_name));
+      }
     });
 
-    if (workLocIds.length === 0) {
-      return Response.json({ success: true, message: 'No workplace location linked', inferences: [] });
-    }
-
-    const hasSingleJob = workLocIds.length === 1;
-    const primaryLocationId = workLocIds[0];
-
-    // Collect named coworkers from work_details and fictional_relationships
-    const coworkerNames = new Set();
-    (character.work_details?.coworker_names || []).forEach(n => coworkerNames.add(n.trim().toLowerCase()));
-    (character.fictional_relationships || []).forEach(rel => {
-      const relType = (rel.relationship_type || '').toLowerCase();
-      if (['coworker', 'colleague', 'work friend', 'boss', 'employee', 'manager', 'supervisor', 'intern'].includes(relType)) {
-        if (rel.person_name) coworkerNames.add(rel.person_name.trim().toLowerCase());
-      }
-    });
-
-    if (coworkerNames.size === 0) {
-      return Response.json({ success: true, message: 'No named coworkers found', inferences: [] });
-    }
-
-    // Fetch the primary location to check existing workers
-    const locArr = await base44.asServiceRole.entities.LocationReference.filter({ id: primaryLocationId });
-    const location = locArr[0];
-    if (!location) return Response.json({ error: 'Location not found' }, { status: 404 });
-
-    // THE CO-WORKER STANDARD (same rule as detectAndSyncCoworkers/establishments.ts).
-    // A property that keeps its employment in its own businesses is a building, never an
-    // employer. Its property-level roster is the union of those businesses, so nothing may
-    // ever be inferred onto it. The only place an inference may land is the business that
-    // already claims this character.
-    const workplaces = (location.workplaces || []).filter((w) => w?.workplace_id || w?.name);
-    const isProperty = workplaces.length > 0;
-    const targetWorkplace = isProperty
-      ? (workplaces.find((w) => (w.worker_character_ids || []).includes(characterId))
-        || workplaces.find((w) => (w.name || '').trim().toLowerCase() === (character.occupation_location_name || '').trim().toLowerCase())
-        || null)
-      : null;
-
-    if (isProperty && !targetWorkplace) {
-      return Response.json({
-        success: true,
-        message: `${location.name} keeps its employment in its own businesses and none of them claims ${character.name}. A property roster is never used to place a co-worker.`,
-        inferences: [],
-      });
-    }
-
-    const targetName = isProperty ? targetWorkplace.name : location.name;
-    const existingWorkerIds = new Set(isProperty ? (targetWorkplace.worker_character_ids || []) : (location.worker_character_ids || []));
-
-    // Find active characters that match coworker names
-    const allChars = await base44.asServiceRole.entities.Character.filter(
-      { created_by: user.email, status: 'active' }
-    );
-
-    const inferences = [];
-    for (const char of allChars) {
-      if (char.id === characterId) continue;
-      if (existingWorkerIds.has(char.id)) continue; // already there
-      const nameLower = (char.name || '').toLowerCase();
-      const isCoworker = [...coworkerNames].some(cname =>
-        nameLower === cname ||
-        nameLower.startsWith(cname.split(' ')[0]) ||
-        cname.startsWith(nameLower.split(' ')[0])
-      );
-      if (isCoworker) {
-        inferences.push({
-          characterId: char.id,
-          characterName: char.name,
-          locationId: primaryLocationId,
-          locationName: targetName,
-          confidence: hasSingleJob ? 'high' : 'medium',
-          reason: `${char.name} is listed as a coworker of ${character.name} who works at ${targetName}`,
-        });
-      }
-    }
-
-    // If autoApply and single job → apply inferences automatically
-    if (autoApply && hasSingleJob && inferences.length > 0) {
-      const newWorkerIds = [...existingWorkerIds];
-
-      for (const inf of inferences) {
-        if (!newWorkerIds.includes(inf.characterId)) newWorkerIds.push(inf.characterId);
-      }
-
-      if (isProperty) {
-        // The business that employs them — never the property's union roster.
-        const updatedWorkplaces = (location.workplaces || []).map((w) => {
-          const isTarget = (targetWorkplace.workplace_id && w.workplace_id === targetWorkplace.workplace_id)
-            || (!targetWorkplace.workplace_id && w.name === targetWorkplace.name);
-          return isTarget ? { ...w, worker_character_ids: newWorkerIds } : w;
-        });
-        await base44.asServiceRole.entities.LocationReference.update(primaryLocationId, {
-          workplaces: updatedWorkplaces,
-        });
-      } else {
-        const newWorkerTitles = { ...(location.worker_job_titles || {}) };
-        for (const inf of inferences) {
-          // Try to find a job title from the source character's relationships
-          const rel = character.fictional_relationships?.find(r =>
-            (r.person_name || '').toLowerCase().startsWith((inf.characterName || '').toLowerCase().split(' ')[0])
-          );
-          newWorkerTitles[inf.characterId] = rel?.relationship_type === 'boss' ? 'Manager'
-            : rel?.relationship_type === 'employee' ? 'Staff'
-            : (character.work_details?.job_title || 'Employee');
-        }
-        await base44.asServiceRole.entities.LocationReference.update(primaryLocationId, {
-          worker_character_ids: newWorkerIds,
-          worker_job_titles: newWorkerTitles,
-        });
-      }
-
-      // Also update each inferred character's occupation link if they don't have one. On a
-      // property the link names the business, so the standard resolves them to it.
-      for (const inf of inferences) {
-        const coworkerCharArr = await base44.asServiceRole.entities.Character.filter({ id: inf.characterId });
-        const coworkerChar = coworkerCharArr[0];
-        if (coworkerChar && !coworkerChar.occupation_location_id) {
-          await base44.asServiceRole.entities.Character.update(inf.characterId, {
-            occupation_location_id: primaryLocationId,
-            occupation_location_name: targetName,
-          });
-        }
-      }
-
-      return Response.json({
-        success: true,
-        applied: true,
-        count: inferences.length,
-        inferences,
-        message: `Applied ${inferences.length} coworker inference(s) to ${targetName}`,
+    const unverified = [];
+    for (const name of named) {
+      if (!name) continue;
+      const match = characters.find((c) => c.id !== characterId && norm(c.name) === name);
+      if (!match) continue;
+      if (claimed.has(match.id)) continue;
+      if (coworkers.some((c) => c.characterId === match.id)) continue;
+      unverified.push({
+        characterId: match.id,
+        characterName: match.name,
+        relationship_label: (character.fictional_relationships || []).find((r) => norm(r.person_name) === name)?.relationship_type || null,
       });
     }
 
     return Response.json({
       success: true,
-      applied: false,
-      requiresConfirmation: !hasSingleJob,
-      inferences,
-      message: inferences.length > 0
-        ? `Found ${inferences.length} coworker inference(s). ${hasSingleJob ? 'Single job — safe to auto-apply.' : 'Multiple jobs — confirmation recommended.'}`
-        : 'No new coworker inferences found.',
+      readOnly: true,
+      character: { id: character.id, name: character.name },
+      establishments: [...keys].map((k) => {
+        const est = establishments.get(k);
+        return est ? { establishment: est.workplaceName || est.locationName, locationId: est.locationId, kind: est.kind, members: est.members.size } : null;
+      }).filter(Boolean),
+      coworkers,
+      unverified_named_coworkers: unverified,
+      message: unverified.length > 0
+        ? `${unverified.length} name(s) the character calls a co-worker are not claimed by any establishment. Resolve by editing employment through the existing employment interface; this function never writes employment.`
+        : 'Every named co-worker is backed by an employment assignment.',
     });
   } catch (error) {
     console.error('[inferCoworkerLocations]', error);

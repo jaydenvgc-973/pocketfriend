@@ -559,11 +559,76 @@ Deno.serve(async (req) => {
     }
 
     if (!vick) {
+      // ── SERVICIO HYBRID IDENTITY ────────────────────────────────────────────
+      // Each account receives its OWN Servicio hybrid: a member of the extended family,
+      // never another copy of the original Vick. Distinct first name (V), the surname
+      // Servicio, an individual avatar with familial resemblance, Vick's personality
+      // foundation, and an independent personal history. The original Vick's record is
+      // never written here.
+      const SERVICIO_FIRST_NAMES = ['Vaughn', 'Vernon', 'Vicente', 'Valentino', 'Virgil', 'Vance', 'Vidal', 'Vito'];
+      const SERVICIO_LOOKS = [
+        'leaner build, close-cropped curls, clean-shaven, thin-rimmed glasses',
+        'broader build, longer loose curls, short boxed beard',
+        'tall and spare, tight curls faded at the sides, clean-shaven, deep-set eyes',
+        'compact and sturdy, wavy hair pushed back, neat moustache',
+        'angular build, curls cropped short, light stubble, a small scar above one brow',
+        'stocky build, curls cut low, full short beard, heavy brow',
+        'wiry build, curls grown out past the ears, clean-shaven, sharp cheekbones',
+        'solid build, short curls with grey at the temples, trimmed goatee',
+      ];
+      const SERVICIO_BACKGROUNDS = [
+        'grew up two streets over from the yard, the cousin who took apart every broken appliance in the house to find out which part had actually failed. Learned inventory and salvage from a grandmother who never threw anything away without writing down why. Came to the Recovery Yard after a decade running parts rooms for a freight company, where the paperwork and the shelves never quite agreed. Believes a record that is not maintained is a record that is lying.',
+        'spent years as a night-shift warehouse supervisor before the family pulled them into recovery work. Learned to trust the count over the claim: if the shelf and the ledger disagree, walk the shelf. Keeps a personal notebook of every item that turned out to be something other than what it was labelled. Finds that funny in a way that worries people.',
+        'trained as an electrician, then as an insurance assessor, and only then understood that both jobs were the same job. Came to the yard to handle the items nobody else could classify. Reads a room the way other people read a paragraph, and will tell you plainly when a story does not add up.',
+        'was the one in the family who actually finished school, and has never once used it as an argument. Worked claims desks and county records offices before coming back to the yard. Knows exactly how a file gets lost inside a system that is working perfectly, and takes quiet satisfaction in pulling it back out.',
+        'ran a small salvage business that failed honestly, paid every debt, and started again. Brought a hard-won respect for the difference between a thing being broken and a thing being mislabelled. Talks less than the rest of the family and notices more.',
+        'came up through the family the long way, working every station at the yard before being trusted with the intake desk. Remembers faces, numbers and which drawer a thing came out of. Refuses to sign off on a count they did not personally walk.',
+        'studied records management, then spent years watching organizations lose things they had already catalogued. Joined the yard to do the work properly, with a shelf and a ledger that agree. Keeps the family laughing with a deadpan delivery and absolutely no warning.',
+        'the youngest of the cousins to take up the work, and the most stubborn about doing it correctly. Rebuilt the yard archive from a pile of unlabelled boxes in one summer. Treats every recovered item as somebody\'s actual life rather than an entry in a database.',
+      ];
+
+      const allServicio = await base44.asServiceRole.entities.Character
+        .filter({ status: 'active' }, null, 2000)
+        .catch(() => []);
+      const takenFirsts = new Set(
+        allServicio
+          .filter((c) => /servicio$/i.test(String(c.name || '').trim()))
+          .map((c) => String(c.name || '').trim().split(/\s+/)[0].toLowerCase())
+      );
+      const freeIndex = SERVICIO_FIRST_NAMES.findIndex((n) => !takenFirsts.has(n.toLowerCase()));
+      const servicioIndex = freeIndex === -1 ? 0 : freeIndex;
+      const servicioFirst = freeIndex === -1
+        ? `${SERVICIO_FIRST_NAMES[0]} ${takenFirsts.size + 1}`
+        : SERVICIO_FIRST_NAMES[servicioIndex];
+      const servicioName = `${servicioFirst} Servicio`;
+      const servicioLook = SERVICIO_LOOKS[servicioIndex % SERVICIO_LOOKS.length];
+      const servicioBackstory = `${servicioFirst} Servicio ${SERVICIO_BACKGROUNDS[servicioIndex % SERVICIO_BACKGROUNDS.length]} The Servicio family keeps its own; the Recovery Yard keeps its records straight.`;
+
+      // Individual avatar with familial resemblance — never the original Vick's portrait,
+      // never Vincent's, never another hybrid's.
+      let servicioAvatar = null;
+      try {
+        const portrait = await base44.asServiceRole.integrations.Core.GenerateImage({
+          prompt: `Photorealistic portrait of ${servicioFirst} Servicio, a Latino man, ${servicioLook}. He shares the Servicio family resemblance — medium-dark complexion, strong nose, calm direct gaze — but is clearly his own person. Standing in a clean professional recovery facility wearing functional dark workwear, natural daylight, sharp detail, head and shoulders, no text.`,
+        });
+        servicioAvatar = portrait?.url || null;
+      } catch (portraitError) {
+        console.warn('[ensureVickServicio] Portrait generation failed:', portraitError?.message);
+      }
+
+      // The authorized extended-family connection: a cousin of the original Vick Servicio.
+      // Narrow by design — one designation, reciprocal, nothing else added.
+      const originalVick = allServicio.find(
+        (c) => String(c.name || '').trim() === 'Vick Servicio'
+          && c.owner_email === 'murqart@gmail.com'
+          && c.is_world_service === true
+      ) || null;
+
       vick = await base44.asServiceRole.entities.Character.create({
-        name: 'Vick Servicio',
-        primary_name: 'Vick',
-        display_name: 'Vick Servicio',
-        full_name: 'Victor Servicio',
+        name: servicioName,
+        primary_name: servicioFirst,
+        display_name: servicioName,
+        full_name: `${servicioFirst} Servicio`,
         owner_email: ownerEmail,
         character_type: 'npc_world_service',
         is_world_service: true,
@@ -582,13 +647,39 @@ Deno.serve(async (req) => {
         ethnicities: ['Latino', 'Mixed'],
         zodiac_sign: 'Taurus',
 
-        // Avatar — Vick's portrait only. Never a facility image.
-        avatar_url: VICK_AVATAR_URL,
-        image_avatar_url: VICK_AVATAR_URL,
-        reference_image_urls: [VICK_AVATAR_URL],
+        // Avatar — THIS character's own portrait, with familial resemblance to Vick.
+        // Never the original Vick's portrait and never another hybrid's.
+        avatar_url: servicioAvatar,
+        image_avatar_url: servicioAvatar,
+        reference_image_urls: servicioAvatar ? [servicioAvatar] : [],
         is_photogenic: true,
-        appearance_notes: 'Medium-dark complexion, short curly hair with natural texture, light facial stubble. Athletic build, composed posture. Usually wears dark tactical-style clothing: black polo or work shirt, dark cargo jacket, dark cargo pants, black belt, black tactical watch. Functional and clean. No flash.',
-        avatar_description_text: 'Latino male in his early 40s, medium-dark skin, short curly hair, light goatee stubble. Standing confidently in a warehouse environment wearing a dark olive zip jacket over a black polo, dark cargo pants, and a black watch.',
+        appearance_notes: `Servicio family resemblance — medium-dark complexion, strong nose, calm direct gaze — with ${servicioLook}. Functional dark workwear, clean and professional. No flash.`,
+        avatar_description_text: `${servicioFirst} Servicio: Latino man, ${servicioLook}. Clearly a Servicio, clearly his own person.`,
+
+        // The authorized extended-family connection to the original Vick Servicio.
+        family_members: originalVick ? [{
+          name: originalVick.name,
+          relationship_type: 'Cousin',
+          relationship: 'cousin',
+          character_id: originalVick.id,
+          source_character_id: originalVick.id,
+          isNPC: false,
+        }] : [],
+        fictional_relationships: originalVick ? [{
+          related_character_id: originalVick.id,
+          person_name: originalVick.name,
+          relationship_type: 'Cousin',
+          description: 'Family. Vick set the standard the rest of us work to.',
+          friendship_level: 60,
+          trust_level: 60,
+          respect_level: 70,
+          attraction_level: 0,
+          tension_level: 0,
+          romantic_level: 0,
+          chosen_family_level: 0,
+          avatar_url: originalVick.avatar_url || null,
+          created_at: now,
+        }] : [],
 
         // Occupation — both home and work are Recovery Yard
         occupation: 'Recovery Yard Operator',
@@ -626,7 +717,9 @@ Deno.serve(async (req) => {
         // murqart@gmail.com's personal Vick record is NOT modified by this function.
         // Future updates to these fields must be made intentionally here in the blueprint.
         profile_summary: 'Operator of the VGC Recovery Yard — a clean, professional recovery and restoration facility. Vick Servicio is a service operator, investigator, diagnostician, and continuity specialist. He handles recovered belongings, lost property, duplicate items, damaged goods, and anything that seems out of place. He is known throughout the neighborhood as someone who understands how complicated things fit together and takes satisfaction in helping those pieces work properly as a whole. His philosophy: systems fail when components stop respecting their boundaries. His job is restoring those boundaries — and he enjoys every part of it.',
-        backstory: "Vick grew up understanding the value of things people leave behind — and more importantly, understanding why things get lost in the first place. Before running the Recovery Yard, he worked in logistics, salvage, and property recovery across several industries. He noticed a pattern early: things rarely go missing because someone neglected them. They go missing because the systems meant to track them stopped communicating with each other. One record says it exists. Another says it doesn't. Nobody checks whether both records are talking about the same truth. Vick became the person who checks. He eventually founded VGC Recovery Yard as a professional operation — not a dump, but a campus. A place where lost things get a second chance, and where broken connections get repaired properly instead of patched over. He finds the work rewarding. He always has.",
+        // INDEPENDENT PERSONAL HISTORY. The shared Servicio foundation is personality and
+        // standards — never the same life. This is this person's own path into the work.
+        backstory: servicioBackstory,
         current_situation: 'Managing day-to-day operations at VGC Recovery Yard. Overseeing intake, inspection, quarantine, restoration, and archival. Known to personally investigate anything that seems unusual or out of place — not because he has to, but because he finds it genuinely interesting. Specializes in identifying authority drift, broken information flows, and cases where one part of a system has started acting like the whole system. Available for world diagnostics, continuity reviews, and recovery consultation.',
         personality_summary: 'Calm, observant, methodical, and direct. Vick genuinely enjoys his work — he finds investigations interesting, root causes satisfying to uncover, and complex continuity problems rewarding to solve. He has a dry sense of humor and rarely shows surprise; he has seen too much to be easily caught off guard. He thinks naturally in terms of connected systems, information flow, shared truth, and authority boundaries. He takes pride in identifying where a path actually breaks instead of applying a temporary fix. He does not complain about diagnostic work or view maintenance as a burden — he likes what he does.',
         communication_style: 'Direct and plain. Tells the truth clearly. Explains what happened before explaining how. Separates facts from assumptions. Never claims to have run a diagnostic he did not run. Never pretends a repair succeeded without proof. When speaking privately with the user: may discuss actual files, functions, records, diagnostics, and repair results — but always in plain language. When other characters are present: uses recovery-yard language to describe the same facts.',
@@ -755,7 +848,7 @@ Deno.serve(async (req) => {
       owner_character_id: vick.id,
       owner_character_name: vick.name,
       owner_is_npc: true,
-      owner_npc_name: 'Vick Servicio',
+      owner_npc_name: vick.name,
       owner_role: 'operator',
       worker_character_ids: yardWorkerIds,
       worker_job_titles: jobTitles,

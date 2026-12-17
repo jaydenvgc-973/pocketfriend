@@ -1783,9 +1783,19 @@ export function getCharacterLivePresence(character, locationMap = {}) {
       || !recordedSpace
       || assignedSpaceIds.has(recordedSpace)
       || (!!recordedSpaceName && assignedSpaceNames.has(recordedSpaceName));
+    // THE PLACE THE RECORD NAMES AS THIS PERSON'S HOME IS THEIR HOME. A property that also
+    // employs them — a Recovery Yard, a hotel whose staff live on site, a standalone
+    // business with a flat above it — does not become a place they are "visiting" the moment
+    // their shift ends. Only places that cannot be a residence at all (a school, a hospital,
+    // a jail, a government office, a transit hub) still require a recorded residential space.
+    const homeMatchesPlace = (character.current_home_location_id || character.home_location_id) === liveLocId;
+    const NOT_A_RESIDENCE = new Set(['education', 'medical', 'jail_prison', 'government', 'transportation', 'public']);
     const isResidence = isWholeArea
       ? !!residenceName
-      : (assignedSpaceIds.size > 0 || !homeCategory || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
+      : ((homeMatchesPlace && !NOT_A_RESIDENCE.has(homeCategory))
+        || assignedSpaceIds.size > 0
+        || !homeCategory
+        || ['home', 'generic', 'hotel', 'shelter'].includes(homeCategory));
     if (hasHome && isResidence && inOwnResidence) {
       return {
         status: 'home',

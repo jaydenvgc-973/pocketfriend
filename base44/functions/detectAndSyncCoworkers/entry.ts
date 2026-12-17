@@ -24,6 +24,14 @@ const COWORKER_LABEL = /^co[\s-]?worker$/i;
 const PLACEHOLDER_LABEL = /^(contact)?$/i;
 const norm = (v) => String(v || '').trim().toLowerCase();
 
+/**
+ * Only a disposable fixture — a record a test run created for itself — is left out of factual
+ * co-worker identification. A testing-ELIGIBILITY flag is not a reason to omit a legitimate
+ * character: someone genuinely on a business's roster shares that workplace, whatever their
+ * testing designation. Excluding them silently under-reported real co-workers.
+ */
+const isDisposableFixture = (c) => c?.is_disposable === true || !!c?.test_fixture_origin;
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -77,7 +85,7 @@ Deno.serve(async (req) => {
     // ── Classmates: one group per institution actually attended ─────────────
     const schoolGroups = new Map();
     for (const character of characters) {
-      if (character.is_test_character === true || character.diagnostic_only === true) continue;
+      if (isDisposableFixture(character)) continue;
       const schoolId = character.education_location_id || character.current_school_location_id;
       if (!schoolId) continue;
       if (character.student_status && character.student_status !== 'enrolled') continue;
@@ -94,7 +102,7 @@ Deno.serve(async (req) => {
     const correctedNames = [];
 
     for (const character of characters) {
-      if (character.is_test_character === true || character.diagnostic_only === true) continue;
+      if (isDisposableFixture(character)) continue;
       const relationships = [...(character.fictional_relationships || [])];
       const index = new Map();
       relationships.forEach((r, i) => { if (r?.related_character_id) index.set(r.related_character_id, i); });
