@@ -37,6 +37,8 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
   const [user, setUser] = useState(null);
   const [crossAccountCharacters, setCrossAccountCharacters] = useState([]);
   const [isLoadingContacts, setIsLoadingContacts] = useState(true);
+  const [contactsError, setContactsError] = useState(null);
+  const [contactsReloadToken, setContactsReloadToken] = useState(0);
   const [activeContact, setActiveContact] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
@@ -48,31 +50,48 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
 
   useEffect(() => {
     let cancelled = false;
-    base44.auth.me().then(async (me) => {
-      if (cancelled || !me?.email) return;
-      setUser(me);
-      // The user's OWN characters seed the contact graph but are never listed:
-      // they are already reachable through their Chat pages. Legacy records with
-      // missing newer fields stay in the graph — only explicitly inactive records
-      // are dropped, so no established connection is lost.
-      const chars = await base44.entities.Character
-        .filter({ owner_email: me.email }, "name", 300)
-        .catch(() => []);
-      const ownedSeeds = (chars || []).filter(
-        (c) => !c.is_user && !["deleted", "soft_deleted", "merged"].includes(c.status)
-      );
-      const ownIds = (chars || []).map((c) => c.id).filter(Boolean);
-      if (cancelled) return;
-      const cross = await loadCrossAccountContacts({
-        characterRecords: ownedSeeds,
-        ownerEmail: me.email,
-        excludeIds: ownIds,
-      }).catch(() => []);
-      if (cancelled) return;
-      setCrossAccountCharacters(cross || []);
-    }).catch(() => {}).finally(() => { if (!cancelled) setIsLoadingContacts(false); });
+    setIsLoadingContacts(true);
+    setContactsError(null);
+    (async () => {
+      try {
+        const me = await base44.auth.me();
+        if (cancelled || !me?.email) return;
+        setUser(me);
+        // The user's OWN characters seed the contact graph but are never listed:
+        // they are already reachable through their Chat pages. Legacy records with
+        // missing newer fields stay in the graph — only explicitly inactive records
+        // are dropped, so no established connection is lost.
+        // A failed read here would empty the whole contact graph and look exactly like
+        // "this account knows nobody". Retry once, then let the failure surface.
+        let chars;
+        try {
+          chars = await base44.entities.Character.filter({ owner_email: me.email }, "name", 300);
+        } catch {
+          await new Promise((r) => setTimeout(r, 1200));
+          chars = await base44.entities.Character.filter({ owner_email: me.email }, "name", 300);
+        }
+        const ownedSeeds = (chars || []).filter(
+          (c) => !c.is_user && !["deleted", "soft_deleted", "merged"].includes(c.status)
+        );
+        const ownIds = (chars || []).map((c) => c.id).filter(Boolean);
+        if (cancelled) return;
+        const cross = await loadCrossAccountContacts({
+          characterRecords: ownedSeeds,
+          ownerEmail: me.email,
+          excludeIds: ownIds,
+        });
+        if (cancelled) return;
+        setCrossAccountCharacters(cross || []);
+      } catch (err) {
+        // Never render a failed lookup as "no contacts".
+        if (cancelled) return;
+        setContactsError(err?.message || "Contacts could not load.");
+      } finally {
+        if (!cancelled) setIsLoadingContacts(false);
+      }
+    })();
     return () => { cancelled = true; };
-  }, []);
+  }, [contactsReloadToken]);
 
   const loadThread = async (contact, me = user) => {
     if (!me?.id || !contact?.id) return;
@@ -261,6 +280,16 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
         <p className="text-xs text-muted-foreground flex items-center gap-2 py-3">
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading contacts…
         </p>
+      ) : contactsError ? (
+        <div className="py-3 space-y-2">
+          <p className="text-xs text-muted-foreground">Your contacts could not load.</p>
+          <button
+            onClick={() => setContactsReloadToken((t) => t + 1)}
+            className="px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-foreground hover:border-primary/40"
+          >
+            Try again
+          </button>
+        </div>
       ) : (
         <div className="max-h-64 overflow-y-auto space-y-1">
           {crossAccountCharacters.length === 0 && (

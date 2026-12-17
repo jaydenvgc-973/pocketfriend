@@ -91,7 +91,17 @@ export async function loadCrossAccountContacts({ characterRecords = [], ownerEma
   const requested = [...knownIds].filter((id) => !excludeIds.includes(id)).slice(0, 100);
   if (requested.length === 0) return [];
 
-  const res = await base44.functions.invoke("fetchCharactersByIds", { ids: requested }).catch(() => null);
+  // A failed lookup must never be presented as "no contacts". One retry covers a
+  // transient failure; a second failure is surfaced to the caller so the surface can
+  // say the list could not load instead of claiming the account knows nobody.
+  let res;
+  try {
+    res = await base44.functions.invoke("fetchCharactersByIds", { ids: requested });
+  } catch {
+    await new Promise((r) => setTimeout(r, 1200));
+    res = await base44.functions.invoke("fetchCharactersByIds", { ids: requested });
+  }
+
   const found = res?.data?.characters || [];
   return buildOtherAccountCharacters(found, ownerEmail);
 }
