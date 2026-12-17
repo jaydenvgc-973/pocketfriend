@@ -23,7 +23,6 @@ import { dispatchImageGeneration } from "@/components/chat/ChatImageDispatch";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getCachedCanonicalPrompt,
-  setCachedCanonicalPrompt,
   getCachedCharRecord,
   setCachedCharRecord,
   prewarmCharacterRuntime,
@@ -179,6 +178,9 @@ export default function WorldContactsPopup({ isOpen, onClose, character }) {
   // Per-mount caches for the selected contact session.
   const contactCharRecordRef = useRef(null);   // full Character DB record
   const canonicalPromptCacheRef = useRef(null); // canonical system prompt
+  // The prompt the CONTACT replies from, built for this exact exchange: the sending character
+  // is the person on the other end. Keyed by contact + sender so it is never reused across pairs.
+  const replyPromptRef = useRef({ key: null, prompt: null });
   const bottomRef = useRef(null);
   const unsubscribeRef = useRef(null);
   // ── REPLY LOCK: prevents duplicate replies for the same source user message ──
@@ -651,6 +653,32 @@ export default function WorldContactsPopup({ isOpen, onClose, character }) {
     onClose();
   };
 
+  // The contact's reply prompt is built ahead of the first send — always for the sending
+  // character as the person on the other end — so the exchange never waits on it.
+  useEffect(() => {
+    const contactId = selectedContact?.related_character_id;
+    if (!contactId || selectedContact?.is_user_contact || !character?.id) return;
+    const key = `${contactId}::${character.id}`;
+    if (replyPromptRef.current.key === key) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await base44.functions.invoke("buildCanonicalCharacterContext", {
+          characterId: contactId,
+          interactionContext: "world_contacts",
+          topKMemories: 14,
+          interlocutorCharacterId: character.id,
+        });
+        const data = res?.data || res;
+        if (!cancelled && data?.systemPrompt) {
+          replyPromptRef.current = { key, prompt: data.systemPrompt };
+          console.log(`[WorldContacts] reply_prompt_prefetched | contact=${contactId} | interlocutor=${character.name}`);
+        }
+      } catch { /* the send path builds it itself if this did not finish */ }
+    })();
+    return () => { cancelled = true; };
+  }, [selectedContact?.related_character_id, character?.id]);
+
   useEffect(() => {
     if (messages.length > 0) {
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
@@ -1007,29 +1035,31 @@ export default function WorldContactsPopup({ isOpen, onClose, character }) {
       }
     }
 
-    // STEP 2: Canonical context — check mount cache, then global runtime cache, then fetch.
     const me_send = await base44.auth.me().catch(() => null);
     const ownerEmail_send = me_send?.email || character?.owner_email || null;
-    let canonicalPrompt = canonicalPromptCacheRef.current ||
-      (ownerEmail_send ? getCachedCanonicalPrompt(ownerEmail_send, contactId) : null);
-    if (canonicalPrompt && !canonicalPromptCacheRef.current) {
-      canonicalPromptCacheRef.current = canonicalPrompt;
-      console.log(`[WorldContacts] canonical_prompt=CACHE_HIT at send time | id=${contactId}`);
-    }
+
+    // STEP 2: Canonical context — built for THIS exchange.
+    // The contact answers the sending character. The account holder operates this phone but
+    // is not a participant in the conversation, so the prompt that names the person being
+    // spoken to must name the sending character — never the account holder.
+    const replyPromptKey = `${contactId}::${character.id}`;
+    let canonicalPrompt = replyPromptRef.current.key === replyPromptKey
+      ? replyPromptRef.current.prompt
+      : null;
     if (!canonicalPrompt) {
       try {
         const t0 = Date.now();
         const ctxRes = await base44.functions.invoke("buildCanonicalCharacterContext", {
           characterId: contactId,
-          interactionContext: "direct_chat",
+          interactionContext: "world_contacts",
           topKMemories: 14,
+          interlocutorCharacterId: character.id,
         });
         const ctxData = ctxRes?.data || ctxRes;
         canonicalPrompt = ctxData?.systemPrompt || null;
         if (canonicalPrompt) {
-          canonicalPromptCacheRef.current = canonicalPrompt;
-          if (ownerEmail_send) setCachedCanonicalPrompt(ownerEmail_send, contactId, canonicalPrompt);
-          console.log(`[WorldContacts] canonical_context_load_ms=${Date.now() - t0} | blocking_stage=canonical_prompt`);
+          replyPromptRef.current = { key: replyPromptKey, prompt: canonicalPrompt };
+          console.log(`[WorldContacts] canonical_context_load_ms=${Date.now() - t0} | interlocutor=${character.name} | blocking_stage=canonical_prompt`);
         }
       } catch (e) {
         console.warn(`[WorldContacts] buildCanonicalCharacterContext failed for ${contactId}:`, e.message);
@@ -1140,7 +1170,11 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
       fullCharacterRecordResolved: !!contactCharRecord,
       characterRecordId: contactCharRecord?.id,
       canonicalContextLoaded: !!canonicalPrompt,
-      canonicalContextCached: !!canonicalPromptCacheRef.current,
+      canonicalContextCached: replyPromptRef.current.key === replyPromptKey,
+      // The recipient's identity base names the SENDING CHARACTER as the person being spoken
+      // to. The account holder operates this phone but is not part of the conversation.
+      interlocutorCharacterId: character.id,
+      interlocutorName: character.name,
       sameResolverAsChat: true,
       memoryCountLoaded,
       emotionalStateLoaded: !!(contactCharRecord?.emotional_state),

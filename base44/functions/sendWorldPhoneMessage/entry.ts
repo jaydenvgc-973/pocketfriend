@@ -512,6 +512,10 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
         interactionContext: 'world_contacts',
         topKMemories: 8,
         ownerEmailHint: ownerEmail,
+        // The person on the other end of this exchange is the SENDING CHARACTER. The account
+        // that operated their World Phone authorized the message; it is not a participant and
+        // is never the person the recipient is answering.
+        interlocutorCharacterId: sender_character_id,
       });
       const recipCtxData = recipCtxRes?.data || recipCtxRes;
       if (recipCtxData?.systemPrompt) {
@@ -934,6 +938,10 @@ This must be a real message — not a command, not a description, not a meta-ins
         recipient_canonical_context_memory_count: recipientCanonicalContext?.memories?.length || 0,
         recipient_canonical_context_life_journal_count: recipientCanonicalContext?.lifeJournalEntries?.length || 0,
         recipient_canonical_context_used_as_identity_base: !!recipientCanonicalContext?.systemPrompt,
+        // The recipient's identity base names the SENDING CHARACTER as the person being
+        // spoken to, never the account holder who operated this phone.
+        recipient_interlocutor_character_id: sender_character_id,
+        recipient_interlocutor_name: sender.name,
         // CharacterMemory / Life Journal — importance_score >= 4
         life_journal_importance_4_plus_count: (canonicalContext?.lifeJournalEntries || []).filter(e => (e.importance_score ?? 0) >= 4).length,
         // ── GROUNDING PROOF: blocks injected before generation ────────────────
@@ -1231,7 +1239,8 @@ PHOTOS ALREADY IN THIS THREAD: a line marked [sent a photo — what it shows: �
       const rawReply = await base44.asServiceRole.integrations.Core.InvokeLLM({
         prompt: `${recipientIdentityBase}${recipientNeedsBlock}
 
-      ${sender.name} just texted you. This is a World Phone / text message exchange.
+      ${sender.name} just texted you. This is a World Phone / text message exchange between you and ${sender.name}.
+${sender.name} is the person communicating with you — not the account holder, not an operator, not anyone else.
 Do NOT start with your name. Do NOT say "I'm an AI". Respond naturally as you would in a real text.
 Keep it to 1-3 sentences max. Stay grounded in your life, your current situation, and your relationship history with ${sender.name}.
 
