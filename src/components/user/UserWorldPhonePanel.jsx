@@ -70,8 +70,17 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
           await new Promise((r) => setTimeout(r, 1200));
           chars = await base44.entities.Character.filter({ owner_email: me.email }, "name", 300);
         }
+        // A Servicio hybrid's family tie to the original Vick is a CHARACTER-level
+        // relationship. It must never become an account-level contact permission, so the
+        // account's world-service characters are not used to seed the user's own phone:
+        // their relatives do not appear here, and no access to those relatives' accounts
+        // is granted through them. Every other established connection still seeds normally.
         const ownedSeeds = (chars || []).filter(
-          (c) => !c.is_user && !["deleted", "soft_deleted", "merged"].includes(c.status)
+          (c) =>
+            !c.is_user &&
+            !c.is_world_service &&
+            c.character_type !== "npc_world_service" &&
+            !["deleted", "soft_deleted", "merged"].includes(c.status)
         );
         const ownIds = (chars || []).map((c) => c.id).filter(Boolean);
         if (cancelled) return;

@@ -175,6 +175,67 @@ const RECOVERY_WAREHOUSE_URL  = RECOVERY_WAREHOUSE_URLS[0];
 const INSPECTION_AREA_URL     = INSPECTION_AREA_URLS[0];
 const WORKSHOP_URL            = WORKSHOP_URLS[0];
 
+// ── SERVICIO HYBRID IDENTITY HELPERS ───────────────────────────────────────────
+// A distinct first name beginning with V, for as long as accounts keep being created.
+// Curated names are preferred; once they are all in use a new pronounceable V-name is
+// built from components and checked against the names already in the world. A numbered
+// copy of an existing name is never produced, and no fixed list bounds account creation.
+const SERVICIO_CURATED_FIRSTS = [
+  'Vaughn', 'Vernon', 'Vicente', 'Valentino', 'Virgil', 'Vance', 'Vidal', 'Vito',
+  'Vincenzo', 'Valerian', 'Viorel', 'Vartan', 'Verano', 'Valencio', 'Victorino',
+  'Vesper', 'Viggo', 'Valdemar', 'Ventura', 'Vasquez',
+];
+
+const pickServicioFirstName = (taken) => {
+  for (const name of SERVICIO_CURATED_FIRSTS) {
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+  const prefixes = ['Va', 'Ve', 'Vi', 'Vo', 'Vu', 'Vic', 'Val', 'Ver', 'Vin', 'Vas'];
+  const suffixes = ['len', 'ron', 'cente', 'rio', 'nito', 'dimir', 'silio', 'ntino', 'dor', 'mar', 'nuel', 'turo'];
+  for (const prefix of prefixes) {
+    for (const suffix of suffixes) {
+      const candidate = `${prefix}${suffix}`;
+      if (candidate.length >= 5 && !taken.has(candidate.toLowerCase())) return candidate;
+    }
+  }
+  const tails = ['is', 'us', 'an', 'el', 'or', 'en'];
+  for (const prefix of prefixes) {
+    for (const suffix of suffixes) {
+      for (const tail of tails) {
+        const candidate = `${prefix}${suffix}${tail}`;
+        if (!taken.has(candidate.toLowerCase())) return candidate;
+      }
+    }
+  }
+  throw new Error('No unused Servicio first name could be established.');
+};
+
+// Authorized designations for a newly initialized Servicio hybrid. The hybrid is male, so
+// the male designations rotate; the female designations remain in the reciprocal map below
+// for any established relationship that uses them. The reciprocal is accurate on both sides.
+const SERVICIO_DESIGNATION_ROTATION = ['Cousin', 'Nephew', 'Uncle'];
+// What the hybrid calls the original Vick, for each designation the hybrid holds.
+const SERVICIO_RECIPROCAL = {
+  Cousin: 'Cousin',
+  Nephew: 'Uncle',
+  Uncle: 'Nephew',
+  Niece: 'Uncle',
+  Aunt: 'Nephew',
+};
+
+/**
+ * Automated testing, fixture and harness accounts are identified by the account itself —
+ * its reserved domain or its role-token local part — never by a character's flags and never
+ * by a character's name. A legitimate person's address is not matched by a passing substring.
+ */
+const isAutomatedAccount = (email) => {
+  const value = String(email || '').trim().toLowerCase();
+  if (!value.includes('@')) return false;
+  const [local, domain] = value.split('@');
+  if (/(^|\.)(example\.invalid|isolated-test\.local|test\.local|example\.com|example\.org|test\.com|localhost)$/.test(domain)) return true;
+  return /(^|[._-])(test|tests|testing|fixture|fixtures|probe|qa|harness|mock|dummy|sandbox|proof|automation|bot)([._-]|$)/.test(local);
+};
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -558,6 +619,16 @@ Deno.serve(async (req) => {
       }, { status: 409 });
     }
 
+    // A duplicate guard may have resolved only the canonical ID. Re-read the real record so
+    // an established hybrid keeps its own name, avatar and background: the account-scoped ID
+    // is the authority for recognising an initialized Servicio, never the name.
+    if (vick?.id && !vick.owner_email) {
+      const hydrated = await base44.asServiceRole.entities.Character.get(vick.id).catch(() => null);
+      if (hydrated) vick = hydrated;
+    }
+
+    let servicioDesignation = null;
+
     if (!vick) {
       // ── SERVICIO HYBRID IDENTITY ────────────────────────────────────────────
       // Each account receives its OWN Servicio hybrid: a member of the extended family,
@@ -565,7 +636,6 @@ Deno.serve(async (req) => {
       // Servicio, an individual avatar with familial resemblance, Vick's personality
       // foundation, and an independent personal history. The original Vick's record is
       // never written here.
-      const SERVICIO_FIRST_NAMES = ['Vaughn', 'Vernon', 'Vicente', 'Valentino', 'Virgil', 'Vance', 'Vidal', 'Vito'];
       const SERVICIO_LOOKS = [
         'leaner build, close-cropped curls, clean-shaven, thin-rimmed glasses',
         'broader build, longer loose curls, short boxed beard',
@@ -595,13 +665,19 @@ Deno.serve(async (req) => {
           .filter((c) => /servicio$/i.test(String(c.name || '').trim()))
           .map((c) => String(c.name || '').trim().split(/\s+/)[0].toLowerCase())
       );
-      const freeIndex = SERVICIO_FIRST_NAMES.findIndex((n) => !takenFirsts.has(n.toLowerCase()));
-      const servicioIndex = freeIndex === -1 ? 0 : freeIndex;
-      const servicioFirst = freeIndex === -1
-        ? `${SERVICIO_FIRST_NAMES[0]} ${takenFirsts.size + 1}`
-        : SERVICIO_FIRST_NAMES[servicioIndex];
+      const servicioIndex = takenFirsts.size;
+      const servicioFirst = pickServicioFirstName(takenFirsts);
       const servicioName = `${servicioFirst} Servicio`;
       const servicioLook = SERVICIO_LOOKS[servicioIndex % SERVICIO_LOOKS.length];
+
+      // The familial connection to the original Vick belongs to legitimate user accounts.
+      // An automated test-harness or fixture account still receives its own Servicio so the
+      // app functions, but it never enters an established character's family, contacts or
+      // history. A testing eligibility flag on a legitimate character is not an account type.
+      const servicioFamilyAllowed = !isAutomatedAccount(ownerEmail);
+      servicioDesignation = servicioFamilyAllowed
+        ? SERVICIO_DESIGNATION_ROTATION[servicioIndex % SERVICIO_DESIGNATION_ROTATION.length]
+        : null;
       const servicioBackstory = `${servicioFirst} Servicio ${SERVICIO_BACKGROUNDS[servicioIndex % SERVICIO_BACKGROUNDS.length]} The Servicio family keeps its own; the Recovery Yard keeps its records straight.`;
 
       // Individual avatar with familial resemblance — never the original Vick's portrait,
@@ -657,18 +733,18 @@ Deno.serve(async (req) => {
         avatar_description_text: `${servicioFirst} Servicio: Latino man, ${servicioLook}. Clearly a Servicio, clearly his own person.`,
 
         // The authorized extended-family connection to the original Vick Servicio.
-        family_members: originalVick ? [{
+        family_members: originalVick && servicioDesignation ? [{
           name: originalVick.name,
-          relationship_type: 'Cousin',
-          relationship: 'cousin',
+          relationship_type: SERVICIO_RECIPROCAL[servicioDesignation],
+          relationship: String(SERVICIO_RECIPROCAL[servicioDesignation]).toLowerCase(),
           character_id: originalVick.id,
           source_character_id: originalVick.id,
           isNPC: false,
         }] : [],
-        fictional_relationships: originalVick ? [{
+        fictional_relationships: originalVick && servicioDesignation ? [{
           related_character_id: originalVick.id,
           person_name: originalVick.name,
-          relationship_type: 'Cousin',
+          relationship_type: SERVICIO_RECIPROCAL[servicioDesignation],
           description: 'Family. Vick set the standard the rest of us work to.',
           friendship_level: 60,
           trust_level: 60,
@@ -842,6 +918,46 @@ Deno.serve(async (req) => {
     const yardWorkerIds = Array.from(new Set([...(recoveryYard.worker_character_ids || []), vick.id]));
     const yardResidentIds = Array.from(new Set([...(recoveryYard.resident_character_ids || []), vick.id]));
     const yardResidentNames = Array.from(new Set([...(recoveryYard.resident_character_names || []), vick.name]));
+    // ── Reciprocal familial designation on the original Vick ────────────────────
+    // Authorized narrowly: ADDING a new familial relationship with an eligible Servicio
+    // hybrid of a legitimate account. Vick's record is read fresh, the array is appended
+    // to, and everything already on it is written back exactly as it was. Nothing is
+    // reclassified, replaced or removed, and no other field is touched.
+    if (servicioDesignation && vick?.id) {
+      try {
+        const [freshVick] = await base44.asServiceRole.entities.Character
+          .filter({ name: 'Vick Servicio', owner_email: 'murqart@gmail.com', is_world_service: true }, null, 1)
+          .catch(() => []);
+        if (freshVick?.id) {
+          const existing = Array.isArray(freshVick.fictional_relationships)
+            ? [...freshVick.fictional_relationships]
+            : [];
+          if (!existing.some((r) => r?.related_character_id === vick.id)) {
+            existing.push({
+              related_character_id: vick.id,
+              person_name: vick.name,
+              relationship_type: servicioDesignation,
+              description: 'Servicio family.',
+              friendship_level: 60,
+              trust_level: 60,
+              respect_level: 70,
+              attraction_level: 0,
+              tension_level: 0,
+              romantic_level: 0,
+              chosen_family_level: 0,
+              avatar_url: vick.avatar_url || null,
+              created_at: new Date().toISOString(),
+            });
+            await base44.asServiceRole.entities.Character.update(freshVick.id, {
+              fictional_relationships: existing,
+            });
+          }
+        }
+      } catch (reciprocalError) {
+        console.warn('[ensureVickServicio] Reciprocal designation could not be written:', reciprocalError?.message);
+      }
+    }
+
     const jobTitles = { ...(recoveryYard.worker_job_titles || {}), [vick.id]: 'Recovery Yard Operator' };
 
     const yardUpdatePayload = {
