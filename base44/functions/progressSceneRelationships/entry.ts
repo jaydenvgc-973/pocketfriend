@@ -146,13 +146,7 @@ async function verifyMessage(db, { messageId, ids, requireCurrent }) {
   return { ok: true };
 }
 
-/** A stable identity for an interaction that did not bring its own. */
-function stableIdentity(text) {
-  let hash = 5381;
-  const s = String(text || '');
-  for (let i = 0; i < s.length; i += 1) hash = (((hash * 33) ^ s.charCodeAt(i)) >>> 0);
-  return hash.toString(16).padStart(8, '0');
-}
+// The identity of an interaction is never derived here. It arrives with the interaction.
 
 /** The established scene pathways a live interaction can arrive from. */
 const SCENE_SOURCES = new Set(['scene', 'observe', 'scene_moment']);
@@ -231,43 +225,80 @@ async function authorize({ db, user, ids, messageId, source, locationId, partici
 // ones. It grows by one small record per judgement and never touches the character record.
 const LEDGER = 'RelationshipEvaluationLedger';
 
-async function findEvaluation(db, sourceId, targetId, eventId) {
-  try {
-    const rows = await db.entities.RelationshipEvaluationLedger.filter({
-      source_character_id: sourceId,
-      target_character_id: targetId,
-      event_id: eventId,
-    }, null, 1);
-    return { ok: true, evaluated: (rows || []).length > 0 };
-  } catch (err) {
-    return { ok: false, error: err?.message };
-  }
+// A claim older than this was left behind by an interrupted run. It is recoverable, never final.
+const CLAIM_STALE_MS = 10 * 60 * 1000;
+const FINAL_OUTCOMES = new Set(['changed', 'unchanged']);
+
+async function ledgerRows(db, sourceId, targetId, eventId) {
+  const rows = await db.entities.RelationshipEvaluationLedger.filter({
+    source_character_id: sourceId,
+    target_character_id: targetId,
+    event_id: eventId,
+  }, 'created_date', 10);
+  return rows || [];
 }
 
 /**
- * Claim the right to judge this direction of this interaction. Two overlapping runs both claim;
- * only the record that the ledger lists first may proceed, so the same interaction can never be
- * credited twice by concurrent processing.
+ * The winner among simultaneous claims, chosen deterministically from the claim tokens rather
+ * than from the order the records happened to be written in.
+ */
+function winnerOf(rows, token) {
+  const pending = rows.filter((r) => r.outcome === 'pending');
+  if (!pending.length) return null;
+  const sorted = pending
+    .slice()
+    .sort((a, b) => String(a.claim_token || '').localeCompare(String(b.claim_token || '')));
+  return sorted[0].claim_token === token ? sorted[0] : null;
+}
+
+/**
+ * Claim the right to judge this direction of this interaction.
+ *
+ *   { claimed: true, claimId }   — this run may write
+ *   { claimed: false, final: true } — already judged (changed or unchanged); never again
+ *   { claimed: false, busy: true }  — a live run holds it
+ *
+ * A pending claim left by an interrupted run is recoverable once it is stale, so an unfinished
+ * legitimate evaluation is never permanently lost. Ordering between simultaneous records is
+ * resolved from their claim tokens, and the completion marker on the relationship itself is the
+ * guarantee that nothing is applied twice even if two runs both believe they may write.
  */
 async function claimEvaluation(db, { sourceId, targetId, eventId, source }) {
   try {
-    const claim = await db.entities.RelationshipEvaluationLedger.create({
-      source_character_id: sourceId,
-      target_character_id: targetId,
-      event_id: eventId,
-      interaction_source: source || '',
-      outcome: 'pending',
-      claim_token: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-      evaluated_at: new Date().toISOString(),
-    });
-    const rows = await db.entities.RelationshipEvaluationLedger.filter({
-      source_character_id: sourceId,
-      target_character_id: targetId,
-      event_id: eventId,
-    }, 'created_date', 5);
-    const winner = (rows || [])[0];
-    if (!winner || winner.id !== claim.id) return { ok: true, claimed: false };
-    return { ok: true, claimed: true, claimId: claim.id };
+    const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const now = new Date().toISOString();
+
+    const existing = await ledgerRows(db, sourceId, targetId, eventId);
+    if (existing.some((r) => FINAL_OUTCOMES.has(r.outcome))) {
+      return { ok: true, claimed: false, final: true };
+    }
+
+    if (existing.length === 0) {
+      const created = await db.entities.RelationshipEvaluationLedger.create({
+        source_character_id: sourceId,
+        target_character_id: targetId,
+        event_id: eventId,
+        interaction_source: source || '',
+        outcome: 'pending',
+        claim_token: token,
+        evaluated_at: now,
+      });
+      const after = await ledgerRows(db, sourceId, targetId, eventId);
+      const rows = after.length ? after : [created];
+      const won = winnerOf(rows, token);
+      return won ? { ok: true, claimed: true, claimId: won.id } : { ok: true, claimed: false, busy: true };
+    }
+
+    // Pending claims only: take over the oldest one that has gone stale.
+    const stale = existing
+      .filter((r) => r.outcome === 'pending' && (Date.now() - new Date(r.evaluated_at || r.created_date).getTime()) > CLAIM_STALE_MS)
+      .sort((a, b) => new Date(a.evaluated_at || a.created_date) - new Date(b.evaluated_at || b.created_date));
+    if (!stale.length) return { ok: true, claimed: false, busy: true };
+
+    await db.entities.RelationshipEvaluationLedger.update(stale[0].id, { claim_token: token, evaluated_at: now });
+    const after = await ledgerRows(db, sourceId, targetId, eventId);
+    const won = winnerOf(after, token);
+    return won ? { ok: true, claimed: true, claimId: won.id, takeover: true } : { ok: true, claimed: false, busy: true };
   } catch (err) {
     return { ok: false, error: err?.message };
   }
@@ -297,12 +328,19 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, updated: [], reason: 'nothing_to_advance' });
     }
 
-    // One interaction keeps one identity. A caller that supplies one is honoured; otherwise the
-    // identity is derived from the moment itself, so a retry of the same moment is recognised
-    // as the same interaction instead of being credited again.
-    const eventId = String(body?.event_id || '').trim()
-      || messageId
-      || `interaction:${[...ids].sort().join('_')}:${locationId}:${stableIdentity(summary)}`;
+    // ONE INTERACTION, ONE IDENTITY.
+    // The identity is established by whatever originated the interaction and carried here. It is
+    // never re-derived from the summary, the participants or the location: two separate
+    // interactions that read identically must stay separate, and a retry of one interaction must
+    // keep its own identity even after its summary was regenerated.
+    const eventId = String(body?.event_id || '').trim() || messageId;
+    if (!eventId) {
+      return Response.json({
+        success: false,
+        error: 'This interaction carries no identity, so it cannot be judged without risking duplicate progression.',
+        reason: 'missing_interaction_identity',
+      }, { status: 400 });
+    }
 
     const db = base44.asServiceRole;
 
@@ -421,19 +459,15 @@ Return one entry for each person, about the other person.`,
         // ── THIS INTERACTION, THIS DIRECTION, ONCE ──────────────────────────────
         // The ledger holds every evaluated interaction forever, so an interaction judged long
         // ago is found even after any number of later ones.
-        const prior = await findEvaluation(db, self.id, other.id, eventId);
-        if (!prior.ok) {
-          console.warn(`[progressSceneRelationships] ledger unavailable — ${self.name} not advanced:`, prior.error);
-          continue;
-        }
-        if (prior.evaluated) continue;
-
-        // Overlapping runs both claim; only the ledger's first record may write.
         const claim = await claimEvaluation(db, { sourceId: self.id, targetId: other.id, eventId, source });
         if (!claim.ok) {
-          console.warn(`[progressSceneRelationships] ledger claim failed — ${self.name} not advanced:`, claim.error);
+          console.warn(`[progressSceneRelationships] ledger unavailable — ${self.name} not advanced:`, claim.error);
           continue;
         }
+        // Already judged, in either direction of outcome: never judged again.
+        if (claim.final) continue;
+        // A live run holds it. It is not lost — if that run dies, the claim goes stale and is
+        // recovered on a later pass.
         if (!claim.claimed) continue;
 
         // Re-read immediately before writing so nothing written meanwhile is lost.
@@ -464,6 +498,15 @@ Return one entry for each person, about the other person.`,
               is_family: false,
             }
           : rels[index];
+
+        // COMPLETION MARKER. If this interaction has already been applied to this direction, it
+        // is never applied again — even when a claim was recovered after an interrupted run. The
+        // marker lives on the relationship itself, where the write actually happened, so it
+        // cannot disagree with the meters.
+        if (base.last_evaluated_event_id === eventId) {
+          await recordEvaluationOutcome(db, claim.claimId, 'changed');
+          continue;
+        }
 
         const deltas = {
           friendship: bounded(entry.friendship),
@@ -522,10 +565,18 @@ Return one entry for each person, about the other person.`,
           ? [...rels, next]
           : rels.map((r, i) => (i === index ? next : r));
 
-        await db.entities.Character.update(self.id, { fictional_relationships: nextRels })
-          .catch((err) => console.warn('[progressSceneRelationships] write failed:', self.name, err?.message));
+        let wrote = true;
+        try {
+          await db.entities.Character.update(self.id, { fictional_relationships: nextRels });
+        } catch (err) {
+          wrote = false;
+          console.warn('[progressSceneRelationships] write failed:', self.name, err?.message);
+        }
 
-        await recordEvaluationOutcome(db, claim.claimId, 'changed');
+        // A failed write leaves the claim PENDING, never changed: the evaluation stays
+        // completable, and the completion marker stops it from ever being applied twice.
+        await recordEvaluationOutcome(db, claim.claimId, wrote ? 'changed' : 'pending');
+        if (!wrote) continue;
 
         updated.push({
           character: self.name,

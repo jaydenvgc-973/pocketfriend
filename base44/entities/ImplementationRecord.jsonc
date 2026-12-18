@@ -1,0 +1,156 @@
+{
+  "name": "ImplementationRecord",
+  "type": "object",
+  "description": "A prospective record of what the Development Engine actually changed, claimed and verified, kept so a Servicio investigation can examine implementation history, repair attempts and completion reports instead of relying on memory or on a completion claim. Records are only ever written from an actual observed event; nothing here is back-filled or reconstructed, and an empty entity means no implementation history has been recorded, never that none happened.",
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "implementation",
+        "repair",
+        "completion_report",
+        "regression",
+        "imposed_restriction",
+        "conflicting_rule",
+        "verification"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "purple",
+        "red",
+        "yellow",
+        "orange",
+        "gray"
+      ],
+      "description": "implementation = a feature was built or changed. repair = a fault was worked on. completion_report = the Development Engine reported work complete. regression = a previously working feature stopped working. imposed_restriction = a restriction appeared that was not requested. conflicting_rule = two sources now disagree about the same truth. verification = an outcome was independently rechecked."
+    },
+    "title": {
+      "type": "string",
+      "description": "One line naming what was changed or claimed."
+    },
+    "description": {
+      "type": "string",
+      "description": "What was actually done, in the words of the record's author. Never a reconstruction."
+    },
+    "affected_functionality": {
+      "type": "string",
+      "description": "The user-visible functionality this record concerns."
+    },
+    "affected_systems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "System names from the architecture map that this record touches."
+    },
+    "affected_function_names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Backend function names involved, so an investigation can go straight to the responsible component."
+    },
+    "reported_status": {
+      "type": "string",
+      "enum": [
+        "reported_complete",
+        "reported_fixed",
+        "partial",
+        "failed",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "green",
+        "yellow",
+        "red",
+        "gray"
+      ],
+      "description": "What was claimed at the time. A claim, never a verified outcome."
+    },
+    "verified_status": {
+      "type": "string",
+      "enum": [
+        "verified_restored",
+        "verified_still_failing",
+        "partially_verified",
+        "unverified",
+        "contradicted"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "yellow",
+        "gray",
+        "orange"
+      ],
+      "description": "What an independent recheck actually showed. unverified means no recheck has been performed; contradicted means an observation contradicts the claim."
+    },
+    "evidence": {
+      "type": "string",
+      "description": "The concrete observation behind this record: what was examined and what it showed."
+    },
+    "verification_method": {
+      "type": "string",
+      "description": "How the outcome was rechecked, or why it could not be."
+    },
+    "recorded_by": {
+      "type": "string",
+      "description": "Who or what recorded this entry."
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this record was written. Always the real moment of recording."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account this record concerns, when it concerns one. Empty for system-wide records."
+    },
+    "related_investigation_id": {
+      "type": "string",
+      "description": "The VickInvestigation this record belongs to, when it came out of one."
+    },
+    "related_record_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "source": {
+      "type": "string",
+      "description": "Where the record came from (recordImplementationRecord, vickInvestigationBridge, manual entry)."
+    }
+  },
+  "required": [
+    "record_type",
+    "title",
+    "recorded_at"
+  ]
+}

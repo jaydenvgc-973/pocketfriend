@@ -328,6 +328,50 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── SERVICIO INVESTIGATION (multi-source engine) ───────────────────────
+    // Runs alongside the record scopes above and adds the shared-system picture: established
+    // cross-account contacts, World Phone connectivity, employment/education roster agreement,
+    // scheduling failures, implementation history and the evaluation ledger. Isolated, so a
+    // failure here never removes the record findings already collected.
+    if (scope === 'full' || scope === 'servicio' || scope === 'servicio_investigation') {
+      try {
+        const res = await base44.functions.invoke('servicioInvestigation', {
+          subject: `Scoped investigation of ${character.name || characterId}`,
+          focus_character_id: characterId,
+          owner_email: ownerEmail || undefined,
+        });
+        const data = res?.data || res;
+        if (data && data.success) {
+          results.servicio_investigation = {
+            status: 'found',
+            count: data.counts?.sources_checked || 0,
+            finding: `Multi-source investigation: ${data.counts?.sources_checked || 0} source(s) read, ${data.counts?.sources_unavailable || 0} unavailable, ${data.counts?.contradictions || 0} contradiction(s), ${data.counts?.failed_operations || 0} failed operation(s). Failure continues: ${data.report?.failure_continues}. Intended functionality restored: ${data.report?.intended_functionality_restored}.`,
+            evidence_source: 'servicioInvestigation (per-source isolated retrieval)',
+            evidence_type: 'observed',
+            detail: data.report ? [data.report] : null,
+          };
+        } else {
+          results.servicio_investigation = {
+            status: 'error',
+            count: 0,
+            finding: `Multi-source investigation returned no report: ${data?.error || 'no data returned'}. The record scopes above still ran.`,
+            evidence_source: 'servicioInvestigation',
+            evidence_type: 'unknown',
+            detail: null,
+          };
+        }
+      } catch (e) {
+        results.servicio_investigation = {
+          status: 'error',
+          count: 0,
+          finding: `Multi-source investigation failed: ${e.message}. The record scopes above still ran.`,
+          evidence_source: 'servicioInvestigation',
+          evidence_type: 'unknown',
+          detail: null,
+        };
+      }
+    }
+
     return new Response(JSON.stringify({
       investigation_scope: scope,
       character_id: characterId,

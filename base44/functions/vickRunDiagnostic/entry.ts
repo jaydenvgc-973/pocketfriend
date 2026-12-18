@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { diagnosticType = 'account_overview', characterId = null } = await req.json().catch(() => ({}));
+    const { diagnosticType = 'account_overview', characterId = null, subject = '', reportedObservation = '' } = await req.json().catch(() => ({}));
     const ownerEmail = user.email;
 
     const findings = [];
@@ -616,6 +616,45 @@ Deno.serve(async (req) => {
       plainSummary = `Here are all characters on this account, organized the same way as the Settings page:\n\n${characterSummaryText}`;
     }
 
+    // ═══ SERVICIO INVESTIGATION ══════════════════════════════════════════════
+    // The multi-source investigative engine. It reads every available diagnostic source in
+    // isolation and returns a report THIS TOOL delivers — not a narrative, and not something the
+    // character has to reconstruct from context. A source that fails is reported with its error
+    // and the remaining sources still return their findings.
+    let servicioReport = null;
+    if (diagnosticType === 'servicio_investigation') {
+      ran.push('servicioInvestigation');
+      try {
+        const res = await base44.functions.invoke('servicioInvestigation', {
+          subject: subject || reportedObservation || '',
+          focus_character_id: characterId || null,
+        });
+        const data = res?.data || res;
+        if (data && data.success) {
+          servicioReport = data;
+          const c = data.counts || {};
+          const hasProblems = (c.contradictions || 0) > 0 || (c.failed_operations || 0) > 0 || (c.sources_unavailable || 0) > 0;
+          findings.push({
+            check: 'Servicio investigation (multi-source)',
+            status: hasProblems ? 'warning' : 'passed',
+            detail: `sources examined ${c.sources_checked || 0}, empty ${c.sources_empty || 0}, unavailable ${c.sources_unavailable || 0} | contradictions ${c.contradictions || 0} | failed operations ${c.failed_operations || 0} | failure continues: ${data.report?.failure_continues} | intended functionality restored: ${data.report?.intended_functionality_restored}`,
+          });
+          if (hasProblems) {
+            warnings.push(`Servicio investigation found ${c.contradictions || 0} contradiction(s), ${c.failed_operations || 0} failed operation(s), ${c.sources_unavailable || 0} unavailable source(s).`);
+            verdict = 'issues_found';
+          }
+          // The engine's own report is what this tool delivers.
+          plainSummary = data.report_text;
+        } else {
+          errors.push(`servicioInvestigation returned no report: ${data?.error || 'no data returned'}`);
+          verdict = 'issues_found';
+        }
+      } catch (e) {
+        errors.push(`servicioInvestigation failed: ${e.message}`);
+        verdict = 'issues_found';
+      }
+    }
+
     console.log(`[vickRunDiagnostic] owner=${ownerEmail} | type=${diagnosticType} | ran=${ran.join(',')} | errors=${errorCount} | warnings=${warningCount}`);
 
     return Response.json({
@@ -634,6 +673,7 @@ Deno.serve(async (req) => {
       plainSummary,
       characterList,          // structured { active_created_character[], npc_fictitious[], npc_family_member[], ... }
       characterSummaryText,   // plain-text formatted list for Vick to present directly
+      servicioReport,         // full multi-source investigation report (servicio_investigation only)
     });
 
   } catch (error) {

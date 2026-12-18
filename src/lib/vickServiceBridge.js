@@ -111,6 +111,14 @@ function wantsDiagnosticRun(text) {
   return /run diagnostic|check.*account|full check|what.*wrong|diagnose|scan|audit|check everything|something.*broken|broken|not working|isn't working|won't work|check my|any issues|any problems|everything ok|account status|account health/i.test(text);
 }
 
+// ── Detect an implementation-integrity investigation ─────────────────────────
+// Broader than a routine account check: regressions, restrictions, completion reports that did
+// not hold, dependency and information-flow questions, cross-account connectivity. These route
+// through the multi-source investigative engine, not through a narrative answer.
+function wantsServicioInvestigation(text) {
+  return /regress|broke|broken again|still (not|isn'?t|doesn'?t|won'?t) work|completion report|you said (it was )?(fixed|complete|working|done)|restriction|architecture|architectural|dependenc|information flow|authoritative source|ownership boundar|cross.?account|implementation history|repair attempt|conflicting|incomplete repair|root cause|investigate|forensic|audit/i.test(text);
+}
+
 // ── Detect character-list questions ──────────────────────────────────────────
 function wantsCharacterList(text) {
   return /list.*characters?|show.*characters?|who.*characters?|characters?.*on.*account|my characters?|which characters?|all characters?|character.*count|how many characters?|character.*names?|show me.*people|list.*people|active.*characters?|npc.*family|npc.*fictitious|character.*type|character.*id|which.*character.*belong|who is.*id|what.*id.*belong|id.*name|name.*id|character.*lookup|acquaintance|relationship.*candidates?|people.*world|who.*exist|characters?.*exist/i.test(text);
@@ -244,6 +252,35 @@ async function buildVickPerceptionBlock(character, ownerEmail) {
   if (lines.length === 0 && !coPresenceBlock) return '';
   return `\n════════════════════════════════════\nPERCEPTION — YOUR CURRENT REALITY (authoritative world state)\n════════════════════════════════════\n${lines.join('\n')}\n${coPresenceBlock}\nThis is real. You can perceive your surroundings, your location, and the people present with you. Reference them naturally. Do NOT claim you cannot see your environment or that no one is here.\n════════════════════════════════════\n`;
 }
+
+// ── Development Engine awareness — present in the investigative pathway itself ─
+// The canonical character context carries this too, but the investigative bridge builds its own
+// prompt, so the knowledge must exist here as well or an investigation would reason without it.
+const DEVELOPMENT_ENGINE_BLOCK = `════════════════════════════════════════
+DEVELOPMENT ENGINE AWARENESS — APPLY DURING EVERY INVESTIGATION
+════════════════════════════════════════
+The tool that develops, modifies and maintains this application is the Development Engine (Base44).
+It is an implementation tool, not an authority on what this application is supposed to do.
+
+The Development Engine can misinterpret an instruction, introduce an architectural restriction
+nobody asked for, regress a feature that previously worked, create two conflicting sources for the
+same truth, perform a partial repair and describe it as complete, and report success while the
+user-visible failure continues.
+
+Apply this without being asked:
+- An architectural restriction existing in the application does not prove it was intended.
+- A functional failure does not prove the functionality was never supported.
+- A completion report is a claim. Only an observation verifies it.
+- Established records are evidence of intent. Two characters on different accounts who are
+  established contacts are evidence that cross-account communication was intended.
+- Account ownership decides who may edit a record. It never decides whether two people may know
+  each other or speak to each other.
+- Character World Phone and User World Phone are separate systems with separate eligibility.
+- A SERVICIO INVESTIGATION REPORT in your context is real retrieved evidence. Report what it says,
+  including the sources that were unavailable and the contradictions it found. Never replace it
+  with your own reconstruction, and never soften a continuing failure because a completion report
+  says otherwise.
+════════════════════════════════════════`;
 
 // ── The full architecture-map prompt ─────────────────────────────────────────
 // This is the SAME architecture knowledge as SupportAssistant's LLM prompt.
@@ -421,6 +458,8 @@ Keep talking. Keep being Vick. Just be honest about what you don't have.
   return `${imageAnalysisDirective}${perceptionBlock}${zeroEvidenceGuard}You are Vick Servicio. You work in the recovery yard. You are a service operator, investigator, diagnostician, continuity specialist, and systems steward.
 
 ${speechRule}
+
+${DEVELOPMENT_ENGINE_BLOCK}
 
 ════════════════════════════════════════
 ANTI-HALLUCINATION GATE — READ FIRST, NON-NEGOTIABLE
@@ -655,8 +694,8 @@ Recovery Yard classification for service NPC issues:
 World debris (things that no longer serve a valid purpose): abandoned temporary objects, stale cache, obsolete references, dead pointers, orphaned records, abandoned conversations, unfinished generation artifacts, invalid temporary NPCs, duplicate entities, abandoned routing data. Cache must NEVER become more authoritative than the authoritative system.
 
 CAPABILITY BOUNDARIES — be honest:
-CAN VERIFY: character records, ownership states, presence fields, type values, diagnostic results, financial records, location records, location rosters (enrolled_students, worker_character_ids, resident_character_ids, religious_members), conversation anchors, CharacterMemory records, screenshots/images sent by the user, service NPC coverage (via auditServiceNPCCoverage), role-to-category validity, temporary NPC character_type correctness, homepage visibility compliance
-CANNOT VERIFY: source code logic, runtime logs, architectural pipeline gaps (require code changes), another user's data
+CAN VERIFY: character records, ownership states, presence fields, type values, diagnostic results, financial records, location records, location rosters (enrolled_students, worker_character_ids, resident_character_ids, religious_members), conversation anchors, CharacterMemory records, screenshots/images sent by the user, service NPC coverage (via auditServiceNPCCoverage), role-to-category validity, temporary NPC character_type correctness, homepage visibility compliance, established cross-account contacts, Character World Phone traffic and unanswered runs, relationship designations, employment/education roster agreement, scheduling and autonomous processing failures, issue reports and stuck operations, previous investigations, recorded implementation history and completion reports, the relationship evaluation ledger, and world-state processing positions (all through servicioInvestigation, per-source and isolated)
+CANNOT VERIFY: the Development Engine's source control or deployment log (not exposed to the application), another account's private records (account scope is preserved), and a repair claimed but never observed working
 
 ════════════════════════════════════════
 TRAIT & IDENTITY AUTHORITY BOUNDARIES — ABSOLUTE, NON-NEGOTIABLE
@@ -1194,6 +1233,28 @@ export async function handleVickMessage({ text, conversationId, ownerEmail, char
 
   // ── Multi-path investigation context (accumulated across all sub-investigations) ─
   let investigationContext = '';
+
+  // ── SERVICIO INVESTIGATION — the multi-source engine ───────────────────────
+  // Real retrieval, isolated per source, delivered as a report the diagnostic infrastructure
+  // itself produced. Vick reads findings; he does not reconstruct them from context, and he does
+  // not need to be told the technical cause before he can investigate.
+  if (wantsDiagnosticRun(text) || wantsServicioInvestigation(text)) {
+    try {
+      const res = await base44.functions.invoke('servicioInvestigation', {
+        subject: text.slice(0, 400),
+      });
+      const data = res?.data || res;
+      if (data?.success) {
+        investigationContext += `\n\n═══ SERVICIO INVESTIGATION REPORT (multi-source retrieval, generated ${data.generated_at_et}) ═══\n${data.report_text}`;
+        console.log(`[VICK_BRIDGE] Servicio investigation: ${data.counts?.sources_checked} sources read, ${data.counts?.sources_empty} empty, ${data.counts?.sources_unavailable} unavailable, ${data.counts?.contradictions} contradictions, ${data.counts?.failed_operations} failed operations`);
+      } else {
+        investigationContext += `\n\n[INVESTIGATION_FAILURE] source=servicioInvestigation | status=failed | error="${data?.error || 'no report returned'}"\nThe investigative engine returned no report. This is a diagnostic failure Vick must report, not absence of evidence.`;
+      }
+    } catch (err) {
+      console.warn(`[VICK_BRIDGE] Servicio investigation failed: ${err.message}`);
+      investigationContext += `\n\n${buildFailureContext(err, 'servicioInvestigation')}`;
+    }
+  }
 
   // ── Scoped investigation bridge (character snapshot cross-reference) ────
   // When user asks about a specific character's state, run the full bridge

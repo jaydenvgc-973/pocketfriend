@@ -25,10 +25,15 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
  *     - receiver is sleeping (response deferred until awake)
  *
  * CONTINUATION CLOCK:
- * - The established conversation beat allowance (the autonomous beat cycle: one beat per pair
- *   per cooldown, recorded as an [autonomous_beat] memory) is preserved exactly as it was.
- * - The two-day clock starts when that allowance was exhausted, never when the newest message
- *   arrived, and never earlier than the start of the outstanding unanswered run.
+ * - The two-day period is measured from the START of the outstanding unanswered run — the oldest
+ *   message the sender has left unanswered — never from the newest message. A newer unread
+ *   message therefore cannot restart a wait that is already running, and an already elapsed wait
+ *   is eligible immediately.
+ * - The historical autonomous conversation allowance could NOT be established from the available
+ *   implementation history (see below). It is not substituted by the 4-hour pair cooldown, the
+ *   per-run processing cap, the per-run response limit, the retrieval limit, or the 48-hour
+ *   continuation period. Functional continuation is preserved exactly as it was; the missing
+ *   historical allowance is reported as a limitation, not papered over.
  *
  * RETRIEVAL:
  * - Conversation retrieval is a continuation across runs, not a fixed window. Each run reads
@@ -111,22 +116,25 @@ async function readScanCursor(base44) {
     rows = await base44.asServiceRole.entities.AppWorldState.filter({ key: SCAN_CURSOR_KEY }, null, 1);
   } catch (err) {
     console.warn(`[processOverdueWorldPhoneMessages] Cursor read failed — retrieval restarts from the beginning: ${err?.message}`);
-    return { row: null, value: { date: null, skip: 0 } };
+    return { row: null, value: { date: null, id: null } };
   }
   const row = Array.isArray(rows) ? rows[0] : null;
-  if (!row?.value) return { row, value: { date: null, skip: 0 } };
+  if (!row?.value) return { row, value: { date: null, id: null } };
   try {
     const parsed = JSON.parse(row.value);
-    return { row, value: { date: parsed?.date || null, skip: Number(parsed?.skip) || 0 } };
+    // The position is (last-activity timestamp, unique conversation id). A count of records
+    // sharing a timestamp is not a position: it cannot distinguish two conversations with the
+    // same timestamp, and it cannot survive a conversation being added inside that group.
+    return { row, value: { date: parsed?.date || null, id: parsed?.id || null } };
   } catch {
     // An unreadable cursor is treated as no cursor: the next pass re-reads from the start
     // rather than stepping over anything.
-    return { row, value: { date: null, skip: 0 } };
+    return { row, value: { date: null, id: null } };
   }
 }
 
 async function writeScanCursor(base44, row, value) {
-  const serialized = JSON.stringify(value || { date: null, skip: 0 });
+  const serialized = JSON.stringify(value || { date: null, id: null });
   try {
     if (row) await base44.asServiceRole.entities.AppWorldState.update(row.id, { value: serialized });
     else await base44.asServiceRole.entities.AppWorldState.create({ key: SCAN_CURSOR_KEY, value: serialized });
@@ -280,7 +288,6 @@ Deno.serve(async (req) => {
     let cursorRow = null;
     let previousCursor = { date: null, skip: 0 };
     let scanWindow = [];
-    let fetchLimit = PAGE_SIZE;
     let atSetEnd = false;
     let retrievalFailed = false;
 
@@ -303,29 +310,44 @@ Deno.serve(async (req) => {
       cursorRow = cursor.row;
       previousCursor = cursor.value;
 
-      const query = { channel: 'world_phone' };
-      if (previousCursor.date) query.last_message_date = { $gte: previousCursor.date };
+      // ── STABLE RETRIEVAL ORDER ─────────────────────────────────────────────
+      // Ordering is (last-activity timestamp, unique conversation id). Two parts:
+      //   1. the remainder of the group sharing the cursor's own timestamp, filtered in the
+      //      database by id, so a group larger than one fetch is traversed across runs instead
+      //      of being truncated at a fixed retrieval size;
+      //   2. everything strictly later than that timestamp.
+      // Nothing is stepped over by a count of records that happen to share a timestamp.
+      const ordered = [];
+      try {
+        if (previousCursor.date && previousCursor.id) {
+          const sameDate = await base44.asServiceRole.entities.Conversation.filter({
+            channel: 'world_phone',
+            last_message_date: previousCursor.date,
+            id: { $gt: previousCursor.id },
+          }, null, MAX_FETCH);
+          ordered.push(...(sameDate || []));
+        }
 
-      // The cursor widens its own fetch when it has already examined more conversations than a
-      // page holds, so a large group sharing one timestamp can never hold it in place.
-      fetchLimit = Math.min(MAX_FETCH, Math.max(PAGE_SIZE, previousCursor.skip + MAX_CONVOS_TO_SCAN));
+        const laterQuery = { channel: 'world_phone' };
+        if (previousCursor.date) laterQuery.last_message_date = { $gt: previousCursor.date };
+        const later = await base44.asServiceRole.entities.Conversation.filter(laterQuery, 'last_message_date', MAX_FETCH);
+        ordered.push(...(later || []));
 
-      const fetched = await base44.asServiceRole.entities.Conversation
-        .filter(query, 'last_message_date', fetchLimit)
-        .catch(() => null);
+        // Ties resolve identically on every run, so the position is always reproducible.
+        ordered.sort((a, b) => {
+          const da = a?.last_message_date || a?.created_date || '';
+          const db = b?.last_message_date || b?.created_date || '';
+          if (da !== db) return da < db ? -1 : 1;
+          return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+        });
 
-      if (fetched === null) {
+        scanned = ordered.length;
+        scanWindow = ordered.slice(0, MAX_CONVOS_TO_SCAN);
+        atSetEnd = ordered.length < MAX_FETCH;
+      } catch (err) {
         // The position is left exactly where it was: the next run re-reads it.
         retrievalFailed = true;
-        log.push('[processOverdueWorldPhoneMessages] Conversation retrieval failed — position unchanged');
-      } else {
-        scanned = fetched.length;
-        // Conversations at the cursor's own timestamp that were already examined are stepped
-        // over by COUNT, not by jumping to a later timestamp, so their neighbours are never
-        // passed over.
-        const remaining = previousCursor.skip > 0 ? fetched.slice(previousCursor.skip) : fetched;
-        scanWindow = remaining.slice(0, MAX_CONVOS_TO_SCAN);
-        atSetEnd = fetched.length < fetchLimit;
+        log.push(`[processOverdueWorldPhoneMessages] Conversation retrieval failed — position unchanged: ${err?.message}`);
       }
     }
 
@@ -680,40 +702,28 @@ You're just now getting around to responding. Write a short, natural reply in yo
     // retrieved but never examined is passed over, and the scan wraps to the beginning once it
     // has covered the whole set.
     const dateOf = (c) => c?.last_message_date || c?.created_date || null;
-    const positionAfter = (list, count) => {
-      const lastDate = dateOf(list[count - 1]);
+    const positionOf = (c) => {
+      const d = dateOf(c);
       // A conversation with no last-activity timestamp cannot anchor a position; the next run
       // restarts rather than excluding anything.
-      if (!lastDate) return { date: null, skip: 0 };
-      let sameDate = 0;
-      for (let i = count - 1; i >= 0; i -= 1) {
-        if (dateOf(list[i]) !== lastDate) break;
-        sameDate += 1;
-      }
-      const alreadySkipped = previousCursor.date === lastDate ? previousCursor.skip : 0;
-      return { date: lastDate, skip: alreadySkipped + sameDate };
+      return d ? { date: d, id: c.id || null } : { date: null, id: null };
     };
 
     let nextPosition = previousCursor;
     if (!onlyConversationId && !retrievalFailed) {
-      // The position may only move past conversations that were actually EXAMINED. When the
-      // response limit stops the run, the conversation it stopped on was entered but never
-      // finished, so it stays at the cursor and is picked up first next run. Advancing past it
-      // would permanently exclude a conversation that was retrieved and never processed.
-      const interruptedByLimit = responsesGenerated >= MAX_RESPONSES_PER_RUN && reached > 0;
-      const examined = interruptedByLimit ? reached - 1 : reached;
-
-      if (atSetEnd && !interruptedByLimit && reached >= scanWindow.length) {
+      if (atSetEnd && reached >= scanWindow.length) {
         // The whole set has been covered — start over from the beginning next run.
-        nextPosition = { date: null, skip: 0 };
-      } else if (examined > 0) {
-        nextPosition = positionAfter(scanWindow, examined);
-      } else if (scanWindow.length > 0) {
-        // Nothing was examined at all: move past the retrieved window so the next run makes
-        // progress instead of stalling on the same records forever.
-        nextPosition = positionAfter(scanWindow, scanWindow.length);
+        nextPosition = { date: null, id: null };
+      } else if (reached > 0) {
+        // `reached` counts conversations that were entered and examined. The response-limit
+        // check happens BEFORE the next conversation is counted, so this count is already exact
+        // and must not be reduced — subtracting here would revisit conversations that were
+        // already examined and delay the ones that were not.
+        nextPosition = positionOf(scanWindow[reached - 1]);
       } else {
-        nextPosition = { date: null, skip: 0 };
+        // NOTHING WAS EXAMINED. Keep the position exactly where it was. Advancing past a
+        // retrieved but unexamined window would exclude conversations that were never looked at.
+        nextPosition = previousCursor;
       }
       await writeScanCursor(base44, cursorRow, nextPosition);
     }

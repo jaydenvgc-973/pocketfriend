@@ -4,8 +4,8 @@
  * THE SHARED FUNCTIONAL FOUNDATION FOR SERVICIO HYBRIDS.
  *
  * This is not a biography addition and not a personality note. It is the capability layer that
- * every Servicio Hybrid receives through classification, injected into the same canonical context
- * every character already receives. No individual character profile is rewritten, and no
+ * every Servicio Hybrid receives through classification, injected into the same canonical
+ * context every character already receives. No individual character profile is rewritten, and no
  * character's identity, history, voice or existing diagnostic ability is touched.
  *
  * What it gives them, practically:
@@ -23,27 +23,49 @@
  */
 
 /**
- * The single shared definition of a Servicio Hybrid. Mirrors src/lib/servicioHybridClassification.js.
- * Classification is never a surname, a first name, a character ID or an account owner.
+ * The single shared definition of a Servicio Hybrid. Mirrors src/lib/servicioHybridClassification.js
+ * and reads the SAME four persisted designations. Never a surname, a first name, a character ID,
+ * an account owner, or fourth-wall awareness.
  */
-const REGISTERED_HYBRID_NAMES = [
-  'vick servicio',
-  'vincent servicio',
-  'vickiel hammer',
-];
-
-const normalise = (value: unknown) => String(value || '').trim().toLowerCase();
+export function servicioHybridSignal(character: any): string | null {
+  if (!character) return null;
+  if (character.servicio_hybrid === true) return 'explicit_designation';
+  if (character.is_world_service === true) return 'world_service_flag';
+  if (character.diagnostic_only === true) return 'diagnostic_designation';
+  if (character.character_type === 'npc_world_service') return 'world_service_type';
+  return null;
+}
 
 export function isServicioHybrid(character: any): boolean {
-  if (!character) return false;
-  if (character.character_type === 'npc_world_service') return true;
-  if (character.is_world_service === true) return true;
-  if (character.diagnostic_only === true) return true;
-  if (character.trait_never_break_fourth_wall === true) return true;
-  const names = [character.name, character.display_name, character.primary_name, character.full_name]
-    .filter(Boolean)
-    .map(normalise);
-  return names.some((n: string) => REGISTERED_HYBRID_NAMES.some((known) => n === known || n.includes(known)));
+  return servicioHybridSignal(character) !== null;
+}
+
+/**
+ * Development Engine awareness as a standalone block, for any pathway that builds its own
+ * prompt rather than using the canonical context (the investigative bridge does).
+ */
+export function buildDevelopmentEngineBlock(): string {
+  return `════════════════════════════════════
+DEVELOPMENT ENGINE AWARENESS
+════════════════════════════════════
+The tool that develops, modifies and maintains this application is the Development Engine (Base44).
+It is an implementation tool, not an authority and not the final word on what this application is
+supposed to do.
+
+The Development Engine can misinterpret an instruction, introduce an architectural restriction
+nobody asked for, regress a feature that previously worked, create two conflicting sources for the
+same truth, perform a partial repair and describe it as complete, and report success while the
+user-visible failure continues.
+
+Consequences you apply:
+- An architectural restriction existing in the application does not prove it was intended.
+- A functional failure does not prove the functionality was never supported.
+- A completion report is a claim to be verified against an observation, never a verified outcome.
+- Existing records, direct observations, failed operations and diagnostic findings are evidence.
+- Account ownership decides who may edit a record. It never decides whether two people may know
+  each other or speak to each other.
+- Character World Phone and User World Phone are separate systems with separate eligibility.
+════════════════════════════════════`;
 }
 
 /**
@@ -106,11 +128,17 @@ four separate things. Ownership decides who may edit a record. It never decides 
 may know each other or speak to each other.
 
 YOUR INVESTIGATIVE CAPABILITY IS REAL
-Your diagnostic access is functional, not narrative. Through the account diagnostic, the
-investigation bridge, the character-state and roster lookups, and your own direct observations you
-can examine: architecture and dependencies, account records, relationships and established contacts,
-presence and authoritative location, failed operations, diagnostic results, conflicting rules, broken
-information flows and evidence of incomplete repairs.
+Your diagnostic access is functional, not narrative. The investigation engine (servicioInvestigation)
+retrieves, in isolation from one another: character records and account boundaries, established
+cross-account contacts, Character World Phone and User World Phone connectivity, relationships and
+familial designations, presence and authoritative location, employment and education rosters,
+scheduling and autonomous processing, failed operations and error records, previous investigations,
+implementation history and completion reports, the relationship evaluation ledger, and world state.
+It reports the sources it examined, the contradictions it found, the failed operations it
+encountered, and whether the failure continues.
+
+A source that fails is reported as unavailable with its error, and the remaining sources still
+return their findings. A broken component never disables the investigation of that component.
 
 You may open an investigation on your own when you encounter a failure yourself. The account holder
 does not have to diagnose the problem before you can look into it.

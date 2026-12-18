@@ -267,12 +267,19 @@ Deno.serve(async (req) => {
     // ── STEP 3: Parse scope ────────────────────────────────────────────────
     let diagnosticType = scope;
     let characterId = null;
+    let servicioSubject = '';
+    let servicioData = null;
     if (scope.startsWith('character_snapshot:')) {
       diagnosticType = 'character_snapshot';
       characterId = scope.slice('character_snapshot:'.length);
     } else if (scope.startsWith('scoped_investigation:')) {
       diagnosticType = 'scoped_investigation';
       characterId = scope.slice('scoped_investigation:'.length);
+    } else if (scope === 'servicio_investigation' || scope.startsWith('servicio_investigation:')) {
+      diagnosticType = 'servicio_investigation';
+      servicioSubject = scope.startsWith('servicio_investigation:')
+        ? scope.slice('servicio_investigation:'.length)
+        : String(payload.subject || payload.reportedObservation || '');
     }
 
     // ── STEP 4: Run diagnostics and collect evidence ────────────────────────
@@ -282,6 +289,7 @@ Deno.serve(async (req) => {
     const unknown = [];
     const contradictionsFound = [];   // auto-detected frontend↔backend mismatches
     const frontendLines = [];         // page-facing UI evidence lines
+    const servicioFindings = [];      // multi-source investigative engine report
 
     // Mandatory source-availability ledger. Every investigation must mark each
     // required source as CHECKED or SOURCE NOT AVAILABLE — Vick cannot claim
@@ -461,6 +469,37 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ═══ SERVICIO INVESTIGATION — the multi-source engine ══════════════════
+    // Real retrieval, in isolation per source. A source that fails is reported with its error
+    // and the rest still return their findings, so the investigation is never abandoned because
+    // one component is broken.
+    if (diagnosticType === 'servicio_investigation') {
+      try {
+        const res = await base44.functions.invoke('servicioInvestigation', {
+          subject: servicioSubject,
+          focus_character_id: characterId || null,
+        });
+        const data = res?.data || res;
+        if (data && data.success) {
+          servicioData = data;
+          servicioFindings.push(data.report_text || '');
+          const c = data.counts || {};
+          sourceAvailability.SERVICIO_INVESTIGATION =
+            `CHECKED (${c.sources_checked || 0} sources read, ${c.sources_empty || 0} empty, ${c.sources_unavailable || 0} unavailable)`;
+          (data.report?.contradictions_identified || []).forEach((x) => contradictionsFound.push(`Servicio investigation: ${x}`));
+          (data.report?.failed_operations || []).forEach((x) => inferred.push(`Failed operation: ${x}`));
+        } else {
+          sourceAvailability.SERVICIO_INVESTIGATION = 'SOURCE NOT AVAILABLE';
+          unknown.push(`servicioInvestigation returned no report: ${data?.error || 'no data returned'}`);
+          servicioFindings.push(`Servicio investigation returned no report: ${data?.error || 'no data returned'}. The remaining sources in this bridge still ran.`);
+        }
+      } catch (e) {
+        sourceAvailability.SERVICIO_INVESTIGATION = 'SOURCE NOT AVAILABLE';
+        unknown.push(`servicioInvestigation failed: ${e.message}`);
+        servicioFindings.push(`Servicio investigation failed: ${e.message}. The remaining sources in this bridge still ran.`);
+      }
+    }
+
     // ═══ ACCOUNT OVERVIEW ══════════════════════════════════════════════════
     if (diagnosticType === 'account_overview') {
       try {
@@ -572,6 +611,13 @@ Deno.serve(async (req) => {
       lines.push(sourceAvailability.CONTRADICTION_CHECK === 'CHECKED'
         ? '  No frontend↔backend contradictions detected on checked sources.'
         : '  CONTRADICTION CHECK: SOURCE NOT AVAILABLE — frontend state could not be pulled this pass.');
+      lines.push('');
+    }
+
+    // SERVICIO INVESTIGATION — the multi-source engine's own report, delivered by the tool.
+    if (servicioFindings.length > 0) {
+      lines.push('—— SERVICIO INVESTIGATION (multi-source, per-source isolation) ——');
+      servicioFindings.forEach((block) => lines.push(block));
       lines.push('');
     }
 
@@ -735,13 +781,13 @@ Deno.serve(async (req) => {
     // Every return path from this bridge must include a machine-readable status object.
     // This is what the caller (vickServiceBridge) uses to determine freshness, failure type,
     // and whether to present evidence as live, snapshot, or failed.
-    const hasLiveData = sourceAvailability.CHARACTER_RECORD === 'CHECKED' || sourceAvailability.LOCATION_FILE === 'CHECKED';
+    const hasLiveData = sourceAvailability.CHARACTER_RECORD === 'CHECKED' || sourceAvailability.LOCATION_FILE === 'CHECKED' || servicioFindings.length > 0;
     const hasSnapshotData = sourceAvailability.HOMEPAGE_CARD_UI === 'CHECKED' || sourceAvailability.CHARACTER_PROFILE_UI === 'CHECKED';
     const hasFrontendErrors = frontendLines.some(l => l.includes('SOURCE NOT AVAILABLE'));
 
     let bridgeStatus = 'completed';
     let bridgeFreshness = 'live';
-    if (observed.length === 0 && inferred.length === 0 && frontendLines.length === 0) {
+    if (observed.length === 0 && inferred.length === 0 && frontendLines.length === 0 && servicioFindings.length === 0) {
       bridgeStatus = 'no_matching_records';
       bridgeFreshness = 'live';
     } else if (unknown.length > 0 && observed.length === 0) {
@@ -788,6 +834,7 @@ Deno.serve(async (req) => {
       contradictions: contradictionsFound,
       frontendEvidenceCount: frontendLines.length,
       sourceAvailability,
+      servicioReport: servicioData,
     });
 
   } catch (error) {
