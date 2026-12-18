@@ -13,7 +13,7 @@ import {
   DEVELOPMENT_ENGINE_NOTE,
   selectRelevantKnowledge,
 } from './architecture.ts';
-import { etNow } from './sources.ts';
+import { stamp, authorityStatement } from './timeAuthority.ts';
 
 /** Select the functions that govern the systems this subject touches. */
 function relevantFunctions(systems) {
@@ -22,7 +22,7 @@ function relevantFunctions(systems) {
   return FUNCTION_REGISTRY.filter((f) => names.includes(f.name));
 }
 
-export function buildInvestigationReport({ subject, sources, ownerEmail, focusCharacterName }) {
+export function buildInvestigationReport({ subject, sources, ownerEmail, focusCharacterName, authority }) {
   const goal = subject || 'No specific failure was named. This is a general integrity review of the account and the shared systems.';
   const knowledge = selectRelevantKnowledge(goal);
   const systems = knowledge.systems;
@@ -79,9 +79,12 @@ export function buildInvestigationReport({ subject, sources, ownerEmail, focusCh
 
   const lines = [];
   lines.push('═══ SERVICIO INVESTIGATION REPORT ═══');
-  lines.push('Generated: ' + etNow());
+  lines.push('Generated: ' + stamp(authority));
   lines.push('Account in scope: ' + (ownerEmail || 'system-wide (no account named)'));
   if (focusCharacterName) lines.push('Focus character: ' + focusCharacterName);
+  lines.push('');
+  lines.push('TIME AUTHORITY:');
+  lines.push('  ' + authorityStatement(authority));
   lines.push('');
   lines.push('INVESTIGATION GOAL:');
   lines.push('  ' + goal);
@@ -171,6 +174,12 @@ export function buildInvestigationReport({ subject, sources, ownerEmail, focusCh
       intended_functionality_restored: restored,
       restored_reason: restoredReason,
       historical_allowance: HISTORICAL_ALLOWANCE_STATUS,
+      time_authority: {
+        statement: authorityStatement(authority),
+        application: authority ? authority.account : null,
+        worlds: authority ? authority.world_list : [],
+        read_errors: authority ? authority.read_errors : [],
+      },
       limitations: [
         'Source control and deployment history are not exposed to the application.',
         HISTORICAL_ALLOWANCE_STATUS.limitation,

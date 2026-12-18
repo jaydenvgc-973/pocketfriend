@@ -1,4 +1,5 @@
 import { base44 } from "@/api/base44Client";
+import { isServicioHybrid } from "@/lib/servicioHybridClassification";
 
 /**
  * Shared helpers for image sharing on Scenes and Gathering Rooms.
@@ -75,43 +76,37 @@ export function buildOtherAccountCharacters(characters, ownerEmail) {
  * on fictional_relationships), recovered through the existing
  * fetchCharactersByIds contact-graph resolver.
  */
-const SERVICIO_FAMILIAL_LABEL = /^(cousin|nephew|niece|uncle|aunt|family)$/i;
-
-function isServicioWorldService(character) {
-  return (character?.is_world_service === true || character?.character_type === "npc_world_service")
-    && /servicio$/i.test(String(character?.name || "").trim());
-}
-
 /**
- * A Servicio hybrid's familial tie to the original Vick is a relationship between two
- * Servicio characters. It must not become the user's own contact eligibility, and it must
- * not grant access to the relative's account. Any other relationship — including one with a
- * legitimate world-service character — still seeds normally.
+ * USER WORLD PHONE CONTACT ELIGIBILITY
+ *
+ * A connection between two Servicio Hybrid characters — including their familial
+ * connections — is a character-level relationship. It does not establish that the two
+ * accounts know or communicate with each other, so it must not expand the user's own
+ * User World Phone contacts.
+ *
+ * The classification is read from the persisted designations on the resolved character
+ * records (servicioHybridClassification), never from a name, a surname, a familial label
+ * or a residence. A Hybrid's connection to any other eligible character still qualifies,
+ * and no relationship is removed or altered by this rule.
  */
-export function isServicioFamilialLink(sourceCharacter, entry) {
-  if (!isServicioWorldService(sourceCharacter)) return false;
-  const label = String(entry?.relationship_type || entry?.relationship || "").trim();
-  return SERVICIO_FAMILIAL_LABEL.test(label);
-}
-
 export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [] } = {}) {
-  const knownIds = new Set();
+  // Which of the user's own characters reference each known contact. Eligibility is decided
+  // once the contact's own record is known, because the classification lives on that record.
+  const sourcesByTarget = new Map();
+  const noteSource = (targetId, source) => {
+    if (!targetId) return;
+    if (!sourcesByTarget.has(targetId)) sourcesByTarget.set(targetId, []);
+    sourcesByTarget.get(targetId).push(source);
+  };
+
   (characterRecords || []).forEach((character) => {
-    (character?.fictional_relationships || []).forEach((rel) => {
-      if (rel?.related_character_id && !isServicioFamilialLink(character, rel)) {
-        knownIds.add(rel.related_character_id);
-      }
-    });
+    (character?.fictional_relationships || []).forEach((rel) => noteSource(rel?.related_character_id, character));
     // Family members linked to a real character record are part of the same
     // established contact graph the Media Grid generator uses.
-    (character?.family_members || []).forEach((member) => {
-      if (member?.character_id && !isServicioFamilialLink(character, member)) {
-        knownIds.add(member.character_id);
-      }
-    });
+    (character?.family_members || []).forEach((member) => noteSource(member?.character_id, character));
   });
 
-  const requested = [...knownIds].filter((id) => !excludeIds.includes(id));
+  const requested = [...sourcesByTarget.keys()].filter((id) => !excludeIds.includes(id));
   if (requested.length === 0) return [];
 
   // The verified lookup resolves at most 100 IDs per request and ignores the rest, so a
@@ -137,5 +132,14 @@ export async function loadCrossAccountContacts({ characterRecords = [], ownerEma
     found = await fetchAll();
   }
 
-  return buildOtherAccountCharacters(found, ownerEmail);
+  // A Hybrid-to-Hybrid connection does not qualify. Any connection to a character that is
+  // not a Servicio Hybrid still qualifies, so legitimate cross-account contacts and
+  // independently established connections are preserved.
+  const eligible = (found || []).filter((target) => {
+    if (!isServicioHybrid(target)) return true;
+    const sources = sourcesByTarget.get(target.id) || [];
+    return sources.some((source) => !isServicioHybrid(source));
+  });
+
+  return buildOtherAccountCharacters(eligible, ownerEmail);
 }

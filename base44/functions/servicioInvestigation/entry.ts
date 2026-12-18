@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
-import { runSources, etNow } from './sources.ts';
+import { runSources } from './sources.ts';
 import { buildInvestigationReport } from './report.ts';
+import { loadTimeAuthority, stamp, authorityStatement } from './timeAuthority.ts';
 import {
   ARCHITECTURE_MAP,
   ESTABLISHED_PRINCIPLES,
@@ -45,22 +46,32 @@ Deno.serve(async (req) => {
     const db = base44.asServiceRole;
     const shared = {};
 
+    // The authority that governs the records examined, read once and passed to every source and
+    // to the report, so no part of the investigation can disagree about which clock it used.
+    const authority = await loadTimeAuthority(db, ownerEmail);
+
     let focusCharacterName = null;
     if (focusCharacterId) {
       const found = await db.entities.Character.filter({ id: focusCharacterId }, null, 1).catch(() => []);
       focusCharacterName = found && found[0] ? found[0].name : null;
     }
 
-    const sources = await runSources({ db, ownerEmail, focusCharacterId, subject, shared });
+    const sources = await runSources({ db, ownerEmail, focusCharacterId, subject, shared, authority });
     const { report, report_text, counts } = buildInvestigationReport({
-      subject, sources, ownerEmail, focusCharacterName,
+      subject, sources, ownerEmail, focusCharacterName, authority,
     });
 
     const unavailable = sources.filter((s) => s.status === 'unavailable');
 
     return Response.json({
       success: true,
-      generated_at_et: etNow(),
+      generated_at_et: stamp(authority),
+      time_authority: {
+        statement: authorityStatement(authority),
+        application: authority.account,
+        worlds: authority.world_list,
+        read_errors: authority.read_errors,
+      },
       owner_email: ownerEmail,
       focus_character_id: focusCharacterId,
       focus_character_name: focusCharacterName,
@@ -88,9 +99,7 @@ Deno.serve(async (req) => {
       },
     });
   } catch (error) {
-    const nowEt = new Date().toLocaleString('en-US', {
-      timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short',
-    }) + ' Eastern';
+    const nowEt = stamp();
     console.error('[servicioInvestigation] fatal: ' + (error && error.message));
     return Response.json({
       success: false,

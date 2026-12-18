@@ -80,19 +80,31 @@ Deno.serve(async (req) => {
     // ── ELIGIBILITY ─────────────────────────────────────────────────────────
     if (!existingThread?.[0] && recipient.owner_email !== user.email) {
       const myChars = await sr.entities.Character.filter({ owner_email: user.email }, null, 200).catch(() => []);
-      // A Servicio hybrid's familial tie to the original Vick is a character-level
-      // relationship between two Servicio characters. It does not authorize the user's own
-      // World Phone and does not grant access to the relative's account. Every other
-      // established contact — including legitimate world-service characters — still counts.
-      const isServicioFamilialLink = (source, rel) => {
-        const sourceIsServicio = (source?.is_world_service === true || source?.character_type === 'npc_world_service')
-          && /servicio$/i.test(String(source?.name || '').trim());
-        const label = String(rel?.relationship_type || rel?.relationship || '').trim();
-        return sourceIsServicio && /^(cousin|nephew|niece|uncle|aunt|family)$/i.test(label);
+      // A connection between two Servicio Hybrid characters — including their familial
+      // connections — does not establish that this account knows the other account's
+      // character, so it does not expand this user's own User World Phone contacts.
+      //
+      // The classification is read from the persisted designations on the character records
+      // themselves — never from a name, a surname, a familial label or a residence. A Hybrid's
+      // connection to any other eligible character still qualifies, and no relationship is
+      // altered by this rule.
+      const isServicioHybrid = (c) =>
+        c?.servicio_hybrid === true ||
+        c?.is_world_service === true ||
+        c?.diagnostic_only === true ||
+        c?.character_type === 'npc_world_service';
+
+      const recipientIsHybrid = isServicioHybrid(recipient);
+      const qualifies = (source, rel) => {
+        const linkedId = rel?.related_character_id || rel?.character_id;
+        if (!linkedId || linkedId !== recipient.id) return false;
+        if (recipientIsHybrid && isServicioHybrid(source)) return false;
+        return true;
       };
+
       const known = (myChars || []).some((c) =>
-        (c.fictional_relationships || []).some((r) => r?.related_character_id === recipient.id && !isServicioFamilialLink(c, r)) ||
-        (c.family_members || []).some((f) => f?.character_id === recipient.id && !isServicioFamilialLink(c, f))
+        (c.fictional_relationships || []).some((r) => qualifies(c, r)) ||
+        (c.family_members || []).some((f) => qualifies(c, f))
       );
       if (!known) {
         return Response.json({

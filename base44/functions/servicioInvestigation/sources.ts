@@ -1,4 +1,4 @@
-import { describe, stamp } from './timeAuthority.ts';
+import { describe, stamp, resolveZoneForLocation } from './timeAuthority.ts';
 
 /**
  * servicioInvestigation/sources.ts
@@ -271,13 +271,22 @@ const presenceAndLocation = {
       'Incarcerated: ' + jailed + ' | travelling: ' + traveling,
     ];
     if (focus) {
+      // The clock that governs the place the person is actually in, resolved through the
+      // application's own pathway — never assumed to be the account's zone.
+      const place = focus.resolved_current_location_id
+        ? await resolveZoneForLocation(db, authority, {
+          id: focus.resolved_current_location_id,
+          name: focus.resolved_current_location_name,
+        })
+        : null;
       findings.push(
         'Focus character ' + focus.name + ': presence "' + (focus.resolved_presence_status || 'unset') +
         '" at ' + (focus.resolved_current_location_name || 'no resolved location') +
         ' (reason: ' + (focus.resolved_source_reason || 'not recorded') + '), last resolved ' +
         et(authority, focus.resolved_last_updated_at, {
           withRaw: true,
-          location: { id: focus.resolved_current_location_id, name: focus.resolved_current_location_name },
+          zone: place ? place.zone : null,
+          authorityLabel: place ? place.note : null,
         }),
       );
     }
