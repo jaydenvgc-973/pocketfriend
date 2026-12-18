@@ -605,6 +605,10 @@ Deno.serve(async (req) => {
           character_ids: [pair.senderId, pair.receiverId],
           summary: `${sender.name || sender.display_name} reached out to ${receiver.name || receiver.display_name} on World Phone (${beatType.replace(/_/g, ' ')}): "${messageText.substring(0, 240)}"`,
           location_name: null,
+          // The verified World Phone message is what authorizes and identifies this beat.
+          source: 'social_beat',
+          message_id: wpData.message_id,
+          event_id: wpData.message_id,
         }).catch((err) => console.warn(`[autonomousSocialBeats] progression failed: ${err.message}`));
 
         // Small emotional nudge for meaningful beats

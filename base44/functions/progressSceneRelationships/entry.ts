@@ -13,19 +13,38 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  * memories and circumstances. It is not a shared score, and reciprocal designations never
  * force identical emotional values.
  *
+ * SOCIAL PULL AND ROMANTIC INTEREST ARE DISTINCT.
+ *   • attraction_level is Social Pull: interpersonal pull toward a person, which grows from
+ *     any genuine social connection. It is not sexual or romantic interest.
+ *   • romantic_level is this person's own romantic interest. It rises, falls or stays exactly
+ *     as it is according to that person's own feelings, experiences and circumstances. Social
+ *     Pull is never a gate on romantic development.
+ *   • Sexual orientation is never evaluated, changed or inferred unless Social Pull toward
+ *     that person has already reached 85. Reaching 85 only PERMITS that evaluation; it never
+ *     requires an orientation change, a romantic change or a designation change. Orientation
+ *     itself carries only a very small influence on how Social Pull develops.
+ *
+ * ESTABLISHED DESIGNATIONS ARE NEVER REPLACED BY FRIENDSHIP. Family, coworker, classmate,
+ * romantic and every other independently established relationship type is preserved. Only a
+ * purely friendship-derived label follows the Friendship meter.
+ *
  * ACCOUNT OWNERSHIP NEVER LIMITS AUTONOMOUS REACTION. Every participant's own record is
  * written, whichever account owns them. This grants no manual editing access to another
  * account's character — only that character's own bounded reaction to what actually happened.
  *
- * SOCIAL PULL IS NOT ROMANCE. attraction_level is Social Pull: interpersonal pull toward a
- * person, which grows from any genuine social connection. Romantic interest is its own value
- * (romantic_level) and is only ever considered once Social Pull has reached 85 — reaching it
- * permits that evaluation; it never requires a change of orientation, romantic interest or
- * designation. Sexual orientation carries only a small influence on Social Pull.
+ * AUTHORIZATION. A signed-in user is advancing a moment in their own app session. An internal
+ * caller (scheduled beats, World Phone continuation) has no session, and the absence of a
+ * session is NOT authorization: it must name the real message it is advancing, and the
+ * participants are verified against that message. Arbitrary character ids plus a free-text
+ * description are never sufficient on their own.
+ *
+ * ONE INTERACTION IS EVALUATED ONCE. The interaction's own event id is stored on the pair's
+ * relationship entry, so the same exchange passing through several connected functions is
+ * never judged twice.
  */
 
 const BOUND = 6;
-const SOCIAL_PULL_ROMANTIC_THRESHOLD = 85;
+const SOCIAL_PULL_ORIENTATION_THRESHOLD = 85;
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(value)));
 const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
@@ -35,6 +54,12 @@ const FRIENDSHIP_DESIGNATIONS = [
   [30, 'acquaintance'], [15, 'someone they have met'], [0, 'stranger'],
 ];
 const designationFor = (friendship) => (FRIENDSHIP_DESIGNATIONS.find(([min]) => friendship >= min) || [0, 'stranger'])[1];
+
+/** Labels that are only ever a reading of the Friendship meter — safe to follow it. */
+const FRIENDSHIP_DERIVED = new Set([
+  'stranger', 'acquaintance', 'friendly', 'friend', 'close friend', 'best friend',
+  'someone they have met',
+]);
 
 const FAMILY_TYPES = new Set([
   'family', 'mother', 'father', 'mom', 'dad', 'parent', 'son', 'daughter', 'child',
@@ -72,22 +97,59 @@ const isParticipant = (c) => !!c
 /** A disposable fixture a test created for itself is never bonded to an actual character. */
 const isDisposableFixture = (c) => c?.is_disposable === true || !!c?.test_fixture_origin;
 
+/**
+ * The interaction this call is advancing must be real. A signed-in user is working inside
+ * their own app session; an internal caller must point at the actual message.
+ */
+async function authorize({ db, user, ids, messageId, source }) {
+  if (user) return { ok: true, basis: 'authenticated_session' };
+  if (!messageId) {
+    return { ok: false, reason: 'unverified_internal_call', detail: 'An internal call must name the message it is advancing.' };
+  }
+  const found = await db.entities.Message.filter({ id: messageId }, null, 1).catch(() => null);
+  const message = Array.isArray(found) ? found[0] : null;
+  if (!message) return { ok: false, reason: 'referenced_interaction_not_found' };
+  if (message.canon_excluded === true || message.recovery_signal === true) {
+    return { ok: false, reason: 'referenced_interaction_not_valid' };
+  }
+  const participants = new Set([
+    ...(Array.isArray(message.participant_character_ids) ? message.participant_character_ids : []),
+    message.sender_character_id,
+    message.receiver_character_id,
+  ].filter(Boolean));
+  if (participants.size < 2) return { ok: false, reason: 'referenced_interaction_has_no_pair' };
+  if (!ids.every((id) => participants.has(id))) {
+    return { ok: false, reason: 'participants_do_not_match_interaction' };
+  }
+  return { ok: true, basis: `verified_interaction:${source || 'internal'}` };
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
     // Works from a signed-in session and from another backend function's call (scheduled
-    // beats, World Phone continuation), where there is no user token. Nothing is exposed:
-    // the only effect is a bounded change to each participant's own relationship meters.
+    // beats, World Phone continuation), where there is no user token.
     const user = await base44.auth.me().catch(() => null);
 
     const body = await req.json().catch(() => ({}));
     const ids = Array.isArray(body?.character_ids) ? [...new Set(body.character_ids.filter(Boolean))] : [];
     const summary = String(body?.summary || '').trim();
+    const source = String(body?.source || '').trim();
+    const messageId = String(body?.message_id || '').trim();
+    const eventId = String(body?.event_id || messageId || '').trim();
     if (ids.length < 2 || !summary) {
       return Response.json({ success: true, updated: [], reason: 'nothing_to_advance' });
     }
 
     const db = base44.asServiceRole;
+
+    // ── AUTHORIZATION ─────────────────────────────────────────────────────────
+    const auth = await authorize({ db, user, ids, messageId, source });
+    if (!auth.ok) {
+      console.warn(`[progressSceneRelationships] DENIED | ${auth.reason} | ids=${ids.join(',')}`);
+      return Response.json({ success: false, error: 'Not authorized to advance this interaction.', reason: auth.reason }, { status: 403 });
+    }
+
     const loaded = [];
     for (const id of ids.slice(0, 6)) {
       const found = await db.entities.Character.filter({ id }, null, 1).catch(() => []);
@@ -134,14 +196,15 @@ Who they are and what each currently feels:
 ${readout}
 
 Rules:
-- Judge each direction on its own. What ${pairs[0].a.name} felt is not what ${pairs[0].b.name} felt. Do not copy one person's reaction onto the other, and do not assume a feeling is mutual.
+- Judge each direction on its own. What ${pairs[0].a.name} felt is not what ${pairs[0].b.name} felt. Do not copy one person's reaction onto the other, do not assume a feeling is mutual, and never give two people the same numbers merely because they shared the moment. One person may be moved while the other feels nothing; one may soften while the other hardens.
 - Base each reaction on that person's own personality, established relationship, history and what they actually did or heard here. A guarded person may warm slowly; a direct person may react plainly; someone already hurt may harden.
 - Judge ONLY from what is written above. Do not assume warmth, intimacy or conflict that did not happen.
-- A small, ordinary moment moves a meter by 0 to 2 points. A genuinely meaningful one moves it by 3 to ${BOUND}. Nothing may exceed ${BOUND}.
+- A small, ordinary moment moves a meter by 0 to 2 points. A genuinely meaningful one moves it by 3 to ${BOUND}. Nothing may exceed ${BOUND}. Nothing must increase: 0 is a valid and common answer.
 - An argument lowers trust and raises tension. Kindness raises friendship and trust. A neutral exchange may change nothing at all — return 0 for every value.
 - Respect moves only when someone's competence, integrity or character was actually shown.
-- "social_pull" is how drawn this person is to the other as a person — socially and personally. It can grow from any genuine connection (interest, ease, admiration, enjoying someone's company). It is NOT sexual or romantic interest, and it is not driven by the other person's gender or by anyone's orientation.
-- "romantic" may only move for a person whose current social pull toward the other is already ${SOCIAL_PULL_ROMANTIC_THRESHOLD} or higher, and only when something genuinely romantic happened between adults free to feel it. Otherwise return 0.
+- "social_pull" is how drawn this person is to the other as a person — socially and personally. It can grow from any genuine connection (interest, ease, admiration, enjoying someone's company). It is NOT sexual or romantic interest. It is not driven by the other person's gender, and anyone's sexual orientation has only a very small influence on how it develops.
+- "romantic" is this person's own romantic interest in the other. Social pull is NOT a requirement for romantic feeling: a person whose social pull is low may still develop, lose or keep romantic feelings, and a high social pull never creates them. Romantic interest may rise, fall or stay exactly as it is according to this person's own feelings, established romantic history and what actually happened here. If nothing genuinely romantic happened, return 0.
+- Sexual orientation is never evaluated, changed, inferred or mentioned for a person whose social pull toward the other is below ${SOCIAL_PULL_ORIENTATION_THRESHOLD}. At or above ${SOCIAL_PULL_ORIENTATION_THRESHOLD} such an evaluation is permitted, never required — and it never requires a change of orientation, romantic interest or relationship designation.
 - Never assign a negative change from mere silence or from an activity with no emotional content.
 - Use the exact names given above. One entry per person per pair.
 
@@ -217,6 +280,9 @@ Return one entry for each person, about the other person.`,
             }
           : rels[index];
 
+        // THIS interaction is judged once, however many functions it passed through.
+        if (eventId && base.last_evaluated_event_id === eventId) continue;
+
         const deltas = {
           friendship: bounded(entry.friendship),
           trust: bounded(entry.trust),
@@ -225,13 +291,11 @@ Return one entry for each person, about the other person.`,
           tension: bounded(entry.tension),
         };
 
-        // Romantic interest is evaluated only once Social Pull has reached the threshold.
-        // Below it, romantic movement is not considered at all — and reaching it still does
-        // not require any change.
+        // ROMANTIC INTEREST IS ITS OWN DIMENSION. It moves on this person's own feelings and
+        // circumstances — never gated by, and never created by, a Social Pull value.
+        const romanticDelta = bounded(entry.romantic);
+
         const currentSocialPull = num(base.attraction_level, 0);
-        const romanticDelta = currentSocialPull >= SOCIAL_PULL_ROMANTIC_THRESHOLD
-          ? bounded(entry.romantic)
-          : 0;
 
         if ([...Object.values(deltas), romanticDelta].every((d) => d === 0)) continue;
 
@@ -248,9 +312,19 @@ Return one entry for each person, about the other person.`,
           familiarity_level: clamp(num(base.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0)),
           last_interaction_summary: note || String(body?.location_name || '') || base.last_interaction_summary || '',
           last_interaction_at: now,
+          last_evaluated_event_id: eventId || base.last_evaluated_event_id,
         };
-        // The designation follows the Friendship meter, never a separate stored opinion.
-        next.designation = designationFor(next.friendship_level);
+
+        // A designation that was independently established (family, coworker, classmate,
+        // romantic, and every other type) is preserved. Only a purely friendship-derived
+        // label follows the Friendship meter.
+        const establishedType = String(base.relationship_type || '').trim().toLowerCase();
+        const establishedDesignation = String(base.designation || '').trim().toLowerCase();
+        const followsFriendship = !base.designation
+          || FRIENDSHIP_DERIVED.has(establishedType)
+          || FRIENDSHIP_DERIVED.has(establishedDesignation);
+        next.designation = followsFriendship ? designationFor(next.friendship_level) : base.designation;
+
         if (isFamily(next.relationship_type)) {
           next.label_from_target_perspective = reciprocalLabel(next.relationship_type, other.gender);
           next.is_family = true;
@@ -274,7 +348,13 @@ Return one entry for each person, about the other person.`,
       }
     }
 
-    return Response.json({ success: true, updated, requested_by: user?.email || 'system' });
+    return Response.json({
+      success: true,
+      updated,
+      authorization: auth.basis,
+      event_id: eventId || null,
+      requested_by: user?.email || 'system',
+    });
   } catch (error) {
     console.error('[progressSceneRelationships]', error?.message);
     return Response.json({ success: false, error: error?.message }, { status: 500 });

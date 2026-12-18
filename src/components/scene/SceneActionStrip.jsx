@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { ArrestControl, NextSceneControl, ArriveAtDestinationControl, SendMoneyControl, ReceiveMoneyControl, OpenPhoneControl, RideControl } from "@/components/scene/SceneStripTransitionControls";
 import { isInCarActivity } from "@/lib/sceneRide";
-import { hasPurchasedMeal, consumePurchasedMeal } from "@/lib/sceneMealAvailability";
+import usePurchasedMeal from "@/hooks/usePurchasedMeal";
 import { REAL_ESTATE_ACTIVITY_IDS } from "@/lib/actionGenerator";
 import {
   DIRECTED_SCENE_ACTIONS,
@@ -179,6 +179,8 @@ export default function SceneActionStrip({
   // shows the venue's own activities first.
   const stripRef = useRef(null);
   const [openFolder, setOpenFolder] = useState(null);
+  // Prepared food that has been bought and is still waiting to be eaten.
+  const purchasedMeal = usePurchasedMeal();
   const defaultFolder = place.length > 0 ? "place" : needs.length > 0 ? "needs" : "general";
   const activeFolder = openFolder === null ? defaultFolder : openFolder;
   const folderIsOpen = (key) => activeFolder === key;
@@ -355,19 +357,43 @@ export default function SceneActionStrip({
     // A real-estate activity is a function of the office itself, so staffing never disables
     // it, and it opens its own interface rather than playing out as a moment.
     const isRealty = !!onRealtyAction && REAL_ESTATE_ACTIVITY_IDS.includes(action.id);
-    // A prepared meal already bought through the Buy modal can be eaten without paying again.
-    const alreadyPaidMeal = action.id === "eat" && hasPurchasedMeal();
-    const isDisabled = !isRealty && !alreadyPaidMeal && (action.disabled || actionCooldown || needsCharacter || needsAdult);
+    const isDisabled = !isRealty && (action.disabled || actionCooldown || needsCharacter || needsAdult);
     // A glow is only ever added to an activity that is already available here.
     const glow = !isDisabled && activityGlows(action);
     return (
-      <button key={action.scene_instance_id || action.id} onClick={() => { if (isDisabled) return; if (alreadyPaidMeal) consumePurchasedMeal(); if (isRealty) { onRealtyAction(action.id); return; } if (ACCOMMODATION_ACTIVITY_IDS.includes(action.id)) { handleAction(action); return; } if (isGovernmentActionId(action.id)) { handleGovernmentAction(action); return; } if (courtCase && getCourtActionAuthority(action.id)) { startCourtAction(action); return; } if (CRIME_ACTIVITY_IDS.includes(action.id)) { const pool = observeMode ? observeActors : activityActors; if (pool.length > 1) { setActorAction({ action, mode: "activity" }); return; } handleCrimeAction(action, pool.length === 1 ? [pool[0]] : null); return; } if (action.requires_selected_character) { setRecipientAction(action); return; } if (action.requires_actor && !observeMode) { const eligibleActors = eligibleForAction(activityActors, action); if (eligibleActors.length > 1) { if (needsZone) handleZoneChange(action.suggested_zone_name, false); setActorAction({ action, mode: "activity" }); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action, eligibleActors.length === 1 ? eligibleActors : null), 400); } else handleAction(action, eligibleActors.length === 1 ? eligibleActors : null); return; } if (observeMode) { if (needsZone) { setActiveZone(action.suggested_zone_name); setTimeout(() => handleObserveAction(action), 400); return; } handleObserveAction(action); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action), 400); } else handleAction(action); }} disabled={isDisabled} title={action.disabledReason || (needsAdult ? "Only for adults — no adult is here" : needsCharacter ? "No one here to involve" : action.requires_selected_character ? `${action.label} — choose who` : needsZone ? `Go to ${action.suggested_zone_name}` : undefined)} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${isDisabled ? "opacity-40 cursor-not-allowed" : action.type === "negative" ? "bg-destructive/10 border-destructive/30 hover:bg-destructive/20" : action.cost > 0 ? "bg-green-500/10 border-green-500/30 hover:bg-green-500/20" : needsZone ? "bg-primary/5 border-primary/20 hover:border-primary/40" : "bg-secondary border-border hover:border-primary/30"}${glow ? " ring-2 ring-primary/60 shadow-[0_0_10px_hsl(var(--primary)/0.5)]" : ""}`}>
+      <button key={action.scene_instance_id || action.id} onClick={() => { if (isDisabled) return; if (isRealty) { onRealtyAction(action.id); return; } if (ACCOMMODATION_ACTIVITY_IDS.includes(action.id)) { handleAction(action); return; } if (isGovernmentActionId(action.id)) { handleGovernmentAction(action); return; } if (courtCase && getCourtActionAuthority(action.id)) { startCourtAction(action); return; } if (CRIME_ACTIVITY_IDS.includes(action.id)) { const pool = observeMode ? observeActors : activityActors; if (pool.length > 1) { setActorAction({ action, mode: "activity" }); return; } handleCrimeAction(action, pool.length === 1 ? [pool[0]] : null); return; } if (action.requires_selected_character) { setRecipientAction(action); return; } if (action.requires_actor && !observeMode) { const eligibleActors = eligibleForAction(activityActors, action); if (eligibleActors.length > 1) { if (needsZone) handleZoneChange(action.suggested_zone_name, false); setActorAction({ action, mode: "activity" }); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action, eligibleActors.length === 1 ? eligibleActors : null), 400); } else handleAction(action, eligibleActors.length === 1 ? eligibleActors : null); return; } if (observeMode) { if (needsZone) { setActiveZone(action.suggested_zone_name); setTimeout(() => handleObserveAction(action), 400); return; } handleObserveAction(action); return; } if (needsZone) { handleZoneChange(action.suggested_zone_name, false); setTimeout(() => handleAction(action), 400); } else handleAction(action); }} disabled={isDisabled} title={action.disabledReason || (needsAdult ? "Only for adults — no adult is here" : needsCharacter ? "No one here to involve" : action.requires_selected_character ? `${action.label} — choose who` : needsZone ? `Go to ${action.suggested_zone_name}` : undefined)} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${isDisabled ? "opacity-40 cursor-not-allowed" : action.type === "negative" ? "bg-destructive/10 border-destructive/30 hover:bg-destructive/20" : action.cost > 0 ? "bg-green-500/10 border-green-500/30 hover:bg-green-500/20" : needsZone ? "bg-primary/5 border-primary/20 hover:border-primary/40" : "bg-secondary border-border hover:border-primary/30"}${glow ? " ring-2 ring-primary/60 shadow-[0_0_10px_hsl(var(--primary)/0.5)]" : ""}`}>
         <span className="text-base leading-none">{action.emoji}</span>
         <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">{action.label}</span>
         {action.need_tag && <span className="text-[8px] text-muted-foreground/70 leading-none">{LIFE_NEED_LABELS[action.need_tag]}</span>}
         {action.cost > 0 && <span className="text-[9px] text-green-500">${action.cost}</span>}{action.no_staff_warning && <span className="text-[8px] text-amber-500 leading-tight">no staff</span>}
       </button>
     );
+  };
+
+  // CONTEXTUAL EAT — prepared food bought through the Buy modal is actually available to
+  // consume, so Eat becomes available on this strip even when the location does not offer it.
+  // It uses the ordinary activity and narrative pathway, costs nothing, and disappears the
+  // moment that food has been eaten. An Eat the location already offers is left untouched.
+  const eatAlreadyOffered = [...place, ...needs.map(({ action }) => action), ...generalItems]
+    .some((a) => a?.id === "eat");
+  const showContextualEat = !!purchasedMeal && !eatAlreadyOffered;
+
+  const startContextualEat = () => {
+    if (!purchasedMeal || actionCooldown) return;
+    const eatAction = {
+      id: "eat",
+      label: "Eat",
+      emoji: "🍽️",
+      cost: 0,
+      requires_actor: true,
+      // The purchase itself identifies the meal, so eating it is never a second charge and
+      // never a second Hunger benefit.
+      meal_event_id: purchasedMeal.meal_event_id,
+    };
+    if (observeMode) { handleObserveAction(eatAction); return; }
+    const eligibleActors = eligibleForAction(activityActors, eatAction);
+    if (eligibleActors.length > 1) { setActorAction({ action: eatAction, mode: "activity" }); return; }
+    handleAction(eatAction, eligibleActors.length === 1 ? eligibleActors : null);
   };
 
   return (
@@ -397,6 +423,19 @@ export default function SceneActionStrip({
           {/* Changing clothes and taking a second ride are not things done in a moving car. */}
           {!inRide && (
             <button onClick={() => setShowChangeClothesModal(true)} disabled={actionCooldown} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`} title={observeMode ? "Change their clothes" : "Change your outfit"}><span className="text-base leading-none">👕</span><span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Change Clothes</span></button>
+          )}
+          {/* The meal that was actually bought is available to eat. Eat appears here even when
+              this location does not ordinarily offer it, and vanishes once it has been eaten. */}
+          {showContextualEat && (
+            <button
+              onClick={startContextualEat}
+              disabled={actionCooldown}
+              title={`Eat ${purchasedMeal.label} — already paid for`}
+              className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-primary/10 border-primary/40 hover:border-primary/60"}`}
+            >
+              <span className="text-base leading-none">🍽️</span>
+              <span className="w-full text-[9px] text-primary font-medium leading-tight whitespace-normal break-words text-center">Eat</span>
+            </button>
           )}
           {/* Applying for work at this business, reviewing its applications as its owner,
               and enrolling at this institution. Each opens its own pop-up and hands the

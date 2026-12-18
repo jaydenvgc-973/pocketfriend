@@ -67,6 +67,8 @@ export default function useSceneNeeds({
     return applySceneNeedEvent({
       person,
       action: { id: actionId, label: purchase.itemLabel || null },
+      // The purchase itself is this meal's identity.
+      mealEventId: purchase.eventId || null,
       locationName,
       queryClient,
       ownerEmail: currentUser?.email,
@@ -95,6 +97,8 @@ export default function useSceneNeeds({
       locationName,
       queryClient,
       ownerEmail: currentUser?.email,
+      // The message that recorded the event is the event's identity — never its wording.
+      eventId: m.id,
     }));
   }, [messages]);
 

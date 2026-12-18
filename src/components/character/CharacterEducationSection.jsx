@@ -3,6 +3,7 @@ import { base44 } from '@/api/base44Client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { GraduationCap, MapPin, Loader2, Check } from 'lucide-react';
 import { format } from 'date-fns';
+import EnrollmentDetailsCard from '@/components/character/EnrollmentDetailsCard';
 
 /**
  * CharacterEducationSection
@@ -170,6 +171,14 @@ export default function CharacterEducationSection({ character }) {
 
   const isSchoolCat = character.student_status === 'enrolled' || currentEducation.length > 0 || pendingEducation.length > 0 || completedItems.length > 0 || character.education_location_id;
 
+  // The institution's own roster row is the shared record. This character's enrollment
+  // record supplies what only they carry. Both are shown, neither overwrites the other.
+  const schoolFor = (course) => schoolLocations.find(
+    (l) => l.id === (course.location_id || course.in_person_location_id || character.education_location_id)
+  ) || null;
+  const rosterRowFor = (school) =>
+    (school?.enrolled_students || []).find((s) => s.character_id === character.id) || null;
+
   return (
     <div className="space-y-4">
       {/* School Location Picker */}
@@ -247,6 +256,13 @@ export default function CharacterEducationSection({ character }) {
                     )}
                   </div>
                 )}
+
+                {/* The same authoritative enrollment information the institution holds. */}
+                <EnrollmentDetailsCard
+                  school={schoolFor(course)}
+                  rosterRow={rosterRowFor(schoolFor(course))}
+                  enrollment={course}
+                />
               </div>
             );
           })}

@@ -29,7 +29,78 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 
 const OVERDUE_HOURS = 48;
 const MAX_RESPONSES_PER_RUN = 5; // cap to avoid rate limit per production run
-const MAX_CONVOS_TO_SCAN = 50; // limit conversation scan per run to avoid 429s on message fetch
+const MAX_CONVOS_TO_SCAN = 50;        // eligible conversations processed per run
+const CONVERSATION_SCAN_WINDOW = 300; // conversations read so ineligible ones cannot crowd out the rest
+const CONVERSATION_BEAT_ALLOWANCE = 2; // one beat from each participant per exchange cycle
+
+/** A conversation participant id the app can actually resolve. */
+const OBJECT_ID = /^[0-9a-f]{24}$/i;
+
+function participantsOf(convo) {
+  return convo?.participant_character_ids || convo?.character_ids || [];
+}
+
+/** A conversation only this function can act on: two resolvable participants. */
+function hasResolvablePair(convo) {
+  const p = participantsOf(convo);
+  return p.length === 2 && p.every((id) => typeof id === 'string' && OBJECT_ID.test(id));
+}
+
+/**
+ * A cycle begins where the exchange was restarted: the account holder stepping in, or a
+ * continuation that already resumed the conversation. Everything after it is one cycle's
+ * beats — character messages from either side, whatever generated them.
+ */
+function isCycleBoundary(message) {
+  if (message.is_narrative) return false;
+  if (message.autonomy_marker === 'overdue_catch_up') return true;
+  return message.sender_type === 'user'
+    || message.typed_by_user === true
+    || message.user_operated === true;
+}
+
+/**
+ * WHEN the conversation's beat allowance was exhausted.
+ *
+ * The allowance is the exchange itself — one beat from each participant per cycle. It is NOT
+ * the 4-hour pair cooldown and NOT the per-run beat cap; those are scheduling rules and never
+ * start this clock. The clock starts at the message that completed the cycle, a fixed point,
+ * so a newer unread message can never restart the wait.
+ *
+ * Returns null when the allowance is still available — that conversation continues through
+ * the ordinary beat pathway, not this one.
+ */
+async function findAllowanceExhaustedAt(base44, conversationId) {
+  const recent = await base44.asServiceRole.entities.Message.filter(
+    { conversation_id: conversationId },
+    '-timestamp',
+    40
+  ).catch(() => []);
+  const msgs = (recent || [])
+    .filter((m) => m && !m.canon_excluded && !m.is_narrative
+      && (m.content?.trim() || m.image_url)
+      && m.sender_character_id && m.receiver_character_id)
+    .slice()
+    .reverse(); // oldest → newest
+  if (!msgs.length) return null;
+
+  let boundaryIndex = -1;
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    if (isCycleBoundary(msgs[i])) { boundaryIndex = i; break; }
+  }
+
+  if (boundaryIndex === -1) {
+    // More autonomous beats than this window holds: the allowance lapsed long ago.
+    const at = msgs[0].timestamp || msgs[0].created_date;
+    return at ? new Date(at) : null;
+  }
+
+  const cycle = msgs.slice(boundaryIndex + 1);
+  if (cycle.length < CONVERSATION_BEAT_ALLOWANCE) return null; // allowance still available
+  const exhaustionMessage = cycle[CONVERSATION_BEAT_ALLOWANCE - 1];
+  const at = exhaustionMessage.timestamp || exhaustionMessage.created_date;
+  return at ? new Date(at) : null;
+}
 
 // ── IMAGE UNDERSTANDING (WORLD PHONE RECIPIENT) ─────────────────────────────
 // Reuses the SAME established image-understanding mechanism the Chat and Text
@@ -165,15 +236,30 @@ Deno.serve(async (req) => {
     // Sort by last_message_date ascending so oldest conversations get processed first.
     // This drains the deepest backlog items before newer ones.
     // Limit scan to MAX_CONVOS_TO_SCAN to avoid rate limit on message fetches.
-    const convos = await base44.asServiceRole.entities.Conversation.filter(
-      onlyConversationId
-        ? { channel: 'world_phone', id: onlyConversationId }
-        : { channel: 'world_phone' },
-      'last_message_date',  // ascending — oldest first for backlog drain
-      onlyConversationId ? 1 : MAX_CONVOS_TO_SCAN
-    ).catch(() => []);
+    // A conversation whose participants cannot be resolved is never deleted, never given a
+    // fabricated identity, and never allowed to occupy the whole scan: a wide window is read
+    // oldest-first, and only conversations with a resolvable pair are kept.
+    let found = [];
+    if (onlyConversationId) {
+      found = await base44.asServiceRole.entities.Conversation.filter(
+        { channel: 'world_phone', id: onlyConversationId },
+        'last_message_date',
+        1
+      ).catch(() => []);
+    } else {
+      found = await base44.asServiceRole.entities.Conversation.filter(
+        { channel: 'world_phone' },
+        'last_message_date', // ascending — oldest first for backlog drain
+        CONVERSATION_SCAN_WINDOW
+      ).catch(() => []);
+    }
 
-    log.push(`[processOverdueWorldPhoneMessages] WP convos found: ${convos.length}`);
+    const scanned = Array.isArray(found) ? found.length : 0;
+    const convos = (Array.isArray(found) ? found : [])
+      .filter(hasResolvablePair)
+      .slice(0, MAX_CONVOS_TO_SCAN);
+
+    log.push(`[processOverdueWorldPhoneMessages] WP convos scanned=${scanned} | resolvable=${convos.length}`);
 
     let responsesGenerated = 0;
 
@@ -208,22 +294,15 @@ Deno.serve(async (req) => {
       const lastMsgTime = lastMsg.timestamp || lastMsg.created_date;
       if (!lastMsgTime) continue;
 
-      // ── BEAT ALLOWANCE → TWO-DAY CONTINUATION ────────────────────────────────
-      // The established conversation beat allowance is the autonomous beat cycle
-      // (autonomousCharacterSocialBeats: one beat per pair per cooldown), recorded as an
-      // [autonomous_beat] memory. The two-day continuation clock starts when that allowance
-      // was EXHAUSTED — not when the last message arrived — so a newer unread message never
-      // restarts the wait, and a pair whose two days already passed is eligible immediately.
-      const beatMemories = await base44.asServiceRole.entities.CharacterMemory.filter({
-        character_id: lastMsg.sender_character_id,
-        related_character_id: lastMsg.receiver_character_id,
-      }, '-created_date', 20).catch(() => []);
-      const lastBeat = (beatMemories || [])
-        .find(m => String(m?.memory_summary || '').includes('[autonomous_beat]'));
-      const allowanceExhaustedAt = lastBeat?.created_date ? new Date(lastBeat.created_date) : null;
-      const clockStart = allowanceExhaustedAt || new Date(lastMsgTime);
-      const ageHours = (Date.now() - clockStart.getTime()) / 3600000;
-      if (ageHours < overdueHours) continue; // the beat allowance has not yet lapsed
+      // ── CONVERSATION BEAT ALLOWANCE → TWO-DAY CONTINUATION ───────────────────
+      // The clock starts when the established exchange allowance was EXHAUSTED — not when the
+      // last message arrived, and not from the 4-hour pair cooldown or the per-run beat cap,
+      // which are scheduling rules only. A newer unread message therefore never restarts the
+      // wait, and a pair whose two days already passed is eligible immediately.
+      const allowanceExhaustedAt = await findAllowanceExhaustedAt(base44, convo.id);
+      if (!allowanceExhaustedAt) continue; // allowance still available — ordinary beats apply
+      const ageHours = (Date.now() - allowanceExhaustedAt.getTime()) / 3600000;
+      if (ageHours < overdueHours) continue; // the allowance lapsed too recently
 
       const senderId = lastMsg.sender_character_id;
       const receiverId = lastMsg.receiver_character_id;
@@ -311,9 +390,26 @@ Deno.serve(async (req) => {
         ? `Your relationship with ${sender.name}: ${rel.relationship_type || 'contact'}, friendship ${rel.friendship_level ?? 50}/100, trust ${rel.trust_level ?? 50}/100.`
         : `${sender.name} is someone you know.`;
 
-      const timeNote = ageHours > 72
-        ? `It has been ${Math.round(ageHours / 24)} days since they sent this.`
-        : `It has been about ${Math.round(ageHours)} hours since they sent this.`;
+      // How long ago they actually wrote — the message may be newer than the allowance lapse.
+      const hoursSinceMessage = Math.max(0, (Date.now() - new Date(lastMsgTime).getTime()) / 3600000);
+      const timeNote = hoursSinceMessage > 72
+        ? `It has been ${Math.round(hoursSinceMessage / 24)} days since they sent this.`
+        : `It has been about ${Math.round(hoursSinceMessage)} hours since they sent this.`;
+
+      // ── WHERE THIS CHARACTER'S LIFE IS NOW ──────────────────────────────────
+      // Resuming a conversation is not resuming an old moment. The receiver speaks from their
+      // current circumstances and their own recent memories, never from how things were when
+      // the message was sent.
+      const recentMemories = await base44.asServiceRole.entities.CharacterMemory.filter(
+        { character_id: receiverId },
+        '-created_date',
+        6
+      ).catch(() => []);
+      const lifeSinceBlock = (recentMemories || [])
+        .filter((m) => m?.memory_summary || m?.memory_text)
+        .slice(0, 5)
+        .map((m) => `- ${m.memory_summary || String(m.memory_text).slice(0, 120)}`)
+        .join('\n');
 
       // ── RECEIVED IMAGE UNDERSTANDING (same capability as Chat / Text) ────────
       // The attachment is analyzed from its actual pixels, never from its filename,
@@ -369,7 +465,12 @@ ${knownPeopleBlock}
 ${recentExchange}
 --- End of exchange ---
 
+What has happened in your own life recently (your memories):
+${lifeSinceBlock || '- nothing notable recorded'}
+
 You're just now getting around to responding. Write a short, natural reply in your own voice.
+- You are responding from where your life is NOW, not from how things were when this was sent. If the subject is already settled or no longer matters to you, it is natural to say so or to move the conversation somewhere current.
+- Do not behave as though old information is still current, and do not pretend the time in between did not happen.
 - If a photo was sent, react to what it actually shows. Do not ignore it, and do not reply as though you never saw it.
 - Acknowledge the delay naturally if it was long (2+ days): "Sorry, been busy" / "Just seeing this" / "Heads up been slammed"
 - If it was shorter (under 2 days), just reply normally without belaboring the delay
@@ -473,6 +574,10 @@ You're just now getting around to responding. Write a short, natural reply in yo
         character_ids: [senderId, receiverId],
         summary: `${receiver.name} replied to ${sender.name} on World Phone after a pause in the conversation. ${sender.name} had written: "${(lastMsg.content || '').slice(0, 200)}". ${receiver.name} answered: "${replyText.slice(0, 200)}".`,
         location_name: null,
+        // The resumed reply is the interaction: it authorizes and identifies this progression.
+        source: 'overdue_reply',
+        message_id: savedMsg.id,
+        event_id: savedMsg.id,
       }).catch((err) => console.warn('[processOverdueWorldPhoneMessages] progression failed:', err?.message));
 
       responsesGenerated++;

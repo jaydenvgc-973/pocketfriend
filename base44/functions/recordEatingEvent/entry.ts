@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     let payload = {};
     try { payload = await req.json(); } catch (_) {}
 
-    const { characterId, mealSize, foodDescription, locationName } = payload;
+    const { characterId, mealSize, foodDescription, locationName, mealEventId } = payload;
 
     if (!characterId) {
       return Response.json({ error: 'characterId required' }, { status: 400 });
@@ -100,6 +100,29 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ── MEAL-SPECIFIC BENEFIT: THE EVENT, NOT THE WORDING ────────────────────
+    // A meal is identified by the actual purchase / eating event that produced it. The same
+    // meal therefore earns its Hunger benefit once, while two separate meals of identical
+    // food at the same place are two different events and each earns its own. The record of
+    // the credited event is durable (the Memory written below), not a timer or a name match.
+    const mealEventKey = mealEventId ? `eating_event:${String(mealEventId)}` : null;
+    if (mealEventKey) {
+      const prior = await base44.asServiceRole.entities.Memory.filter(
+        { character_id: characterId, source_context: mealEventKey },
+        null,
+        1
+      ).catch(() => []);
+      if (prior?.[0]) {
+        return Response.json({
+          success: true,
+          skipped: true,
+          reason: 'meal_already_credited',
+          characterName: char.name,
+          mealEventId,
+        });
+      }
+    }
+
     const currentHunger = char.hunger_value ?? 70;
     const currentEnergy = char.energy_value ?? 75;
     const currentComfort = char.comfort_value ?? 70;
@@ -135,7 +158,8 @@ Deno.serve(async (req) => {
       description: memoryDescription,
       emotional_impact: wasStarving ? 'relief' : 'positive',
       timestamp: new Date().toISOString(),
-      source_context: 'eating_event',
+      // This is the durable record that THIS meal event has been credited.
+      source_context: mealEventKey || 'eating_event',
     }).catch(() => {});
 
     console.log(`[EATING_EVENT] ${char.name} | size=${resolvedSize} | hunger: ${Math.round(currentHunger)} → ${clampedHunger} | was_starving=${wasStarving}`);

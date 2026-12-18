@@ -235,6 +235,9 @@ export default function SceneProductCard({
             action: { id: "eat", label: msg.item_label },
             locationName: msg.locationName || location?.name || null,
             queryClient,
+            // This purchase IS the meal's identity: the Hunger benefit already credited here
+            // is never credited again when the same food is eaten.
+            mealEventId: msg.id,
           }).catch(() => {});
           // The food that was just paid for is waiting to be eaten. The contextual Eat
           // activity offers it without charging again, and clears it once it is eaten.
@@ -242,6 +245,7 @@ export default function SceneProductCard({
             characterId: eaterId,
             label: msg.item_label,
             locationName: msg.locationName || location?.name || null,
+            mealEventId: msg.id,
           });
         }
       }

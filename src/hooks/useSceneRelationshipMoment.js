@@ -31,6 +31,9 @@ export function useSceneRelationshipMoment({ locationName }) {
         character_ids: ids,
         summary,
         location_name: locationName || null,
+        source: 'scene',
+        // One moment is one event: the same moment is never judged twice.
+        event_id: `scene:${ids.join('_')}:${Date.now()}`,
       })
       .catch(() => {})
       .finally(() => { busy.current = false; });

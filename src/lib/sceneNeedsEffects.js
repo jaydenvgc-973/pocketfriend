@@ -16,10 +16,19 @@
 import { base44 } from "@/api/base44Client";
 import { computeActionNeedUpdates } from "./actionExpirationEngine";
 import { EATING_ACTION_IDS } from "./sceneActionConfig";
+import { purchasedMealFor, consumeMealByEventId } from "./sceneMealAvailability";
 
 /** How long one established event is treated as the same event (purchase + its narrative). */
 const SAME_EVENT_WINDOW_MS = 10 * 60 * 1000;
 const recentWrites = new Map();
+
+/** A stable identity for a narrative sentence, so one recorded event is read once. */
+const hashOf = (text) => {
+  const value = String(text || "");
+  let hash = 0;
+  for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+  return Math.abs(hash).toString(36);
+};
 
 const alreadyApplied = (key, now) => {
   const at = recentWrites.get(key);
@@ -118,6 +127,8 @@ export async function applySceneNeedEvent({
   locationName = null,
   queryClient,
   ownerEmail,
+  mealEventId = null,
+  eventId = null,
 }) {
   if (!person?.id || isUser(person, ownerEmail)) return null;
   const now = Date.now();
@@ -126,22 +137,29 @@ export async function applySceneNeedEvent({
   // the world-service exclusion, the satiated cap and the memory of eating.
   const meal = mealSize || (action ? mealSizeForAction(action) : null);
   if (meal) {
-    // One MEAL is credited once — the purchase and the narrative describing that same meal.
-    // The key is the meal itself, never the person alone: a different legitimate meal later
-    // is a different event and still earns its Hunger benefit.
-    const mealIdentity = String(action?.id || action?.label || statement || meal).trim().toLowerCase().slice(0, 80);
-    const key = `eat:${person.id}:${meal}:${mealIdentity}:${String(locationName || '').toLowerCase()}`;
-    if (alreadyApplied(key, now)) return null;
-    recentWrites.set(key, now);
+    // The benefit belongs to the MEAL EVENT, never to the food name, the wording, the place
+    // or a clock. A prepared meal bought through the Buy modal carries the identity of that
+    // purchase; a narrative carries the identity of the message that recorded it. So the same
+    // meal is credited once, and two separate meals of identical food are two events.
+    const purchased = purchasedMealFor(person.id);
+    const resolvedMealEventId = mealEventId
+      || action?.meal_event_id
+      || (purchased ? purchased.meal_event_id : null)
+      || (eventId ? `narrative:${eventId}:${hashOf(statement || action?.label || meal)}` : null);
+
     try {
       const res = await base44.functions.invoke("recordEatingEvent", {
         characterId: person.id,
         mealSize: meal,
         foodDescription: action?.label || statement || null,
         locationName: locationName || null,
+        mealEventId: resolvedMealEventId,
       });
+      const data = (res?.data || res) || null;
+      // The purchased food has actually been eaten now: it is no longer available to consume.
+      if (resolvedMealEventId && !data?.skipped) consumeMealByEventId(resolvedMealEventId);
       await refresh(queryClient, person.id, ownerEmail);
-      return (res?.data || res) || null;
+      return data;
     } catch {
       return null;
     }
@@ -189,7 +207,7 @@ export function applySceneActionNeeds({ action, people = [], locationName, query
  * A scene narrative that records a completed event. Each sentence is read on its own, so
  * only the person the sentence is actually about receives its effect.
  */
-export function applySceneNarrativeNeeds({ text, people = [], locationName, queryClient, ownerEmail }) {
+export function applySceneNarrativeNeeds({ text, people = [], locationName, queryClient, ownerEmail, eventId = null }) {
   const body = String(text || "").trim();
   if (!body) return Promise.resolve([]);
   const sentences = body.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
@@ -207,7 +225,7 @@ export function applySceneNarrativeNeeds({ text, people = [], locationName, quer
         const drinkOnly = DRINK_ONLY_SENTENCE.test(sentence) && !FOOD_WORD.test(sentence);
         const coffee = COFFEE_SENTENCE.test(sentence);
         tasks.push((async () => {
-          const meal = await applySceneNeedEvent({ person, mealSize: drinkOnly ? "snack" : "meal", statement: sentence, locationName, queryClient, ownerEmail });
+          const meal = await applySceneNeedEvent({ person, mealSize: drinkOnly ? "snack" : "meal", statement: sentence, locationName, queryClient, ownerEmail, eventId });
           if (coffee) await applySceneNeedEvent({ person, statement: "drank coffee", locationName, queryClient, ownerEmail });
           return meal;
         })());

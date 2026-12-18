@@ -1430,6 +1430,24 @@ Reply as ${recipient.name} — casual, authentic, in your voice:`,
       ? `${sender.name}: ${memoryContent} | ${recipient.name}: "${recipientResponse}"`
       : `${sender.name}: ${memoryContent}`;
 
+    // ── ORDINARY CHARACTER WORLD PHONE EXCHANGE → RELATIONSHIP PROGRESSION ─────
+    // An ordinary conversation between two characters is what moves how each of them feels
+    // about the other. Each evaluates for themselves through the one existing progression
+    // pathway, whichever account owns them. Autonomous beats and overdue continuations run
+    // that progression themselves, so they are never judged a second time here.
+    if (!autonomy_marker && recipientResponse && recipientResponseMessageId) {
+      base44.functions.invoke('progressSceneRelationships', {
+        character_ids: [sender_character_id, recipient.id],
+        summary: `${sender.name} wrote to ${recipient.name} on World Phone: "${(memoryContent || '').slice(0, 200)}". ${recipient.name} answered: "${recipientResponse.slice(0, 200)}".`,
+        location_name: null,
+        source: 'world_phone',
+        message_id: savedMessage.id,
+        event_id: recipientResponseMessageId,
+      }).catch(err => {
+        warnings.push(`Relationship progression failed (non-fatal): ${err.message}`);
+      });
+    }
+
     base44.functions.invoke('syncWorldPhoneMemory', {
       senderCharacterId: sender_character_id,
       receiverCharacterId: recipient.id,
