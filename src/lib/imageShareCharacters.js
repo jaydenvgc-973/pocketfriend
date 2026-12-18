@@ -75,16 +75,39 @@ export function buildOtherAccountCharacters(characters, ownerEmail) {
  * on fictional_relationships), recovered through the existing
  * fetchCharactersByIds contact-graph resolver.
  */
+const SERVICIO_FAMILIAL_LABEL = /^(cousin|nephew|niece|uncle|aunt|family)$/i;
+
+function isServicioWorldService(character) {
+  return (character?.is_world_service === true || character?.character_type === "npc_world_service")
+    && /servicio$/i.test(String(character?.name || "").trim());
+}
+
+/**
+ * A Servicio hybrid's familial tie to the original Vick is a relationship between two
+ * Servicio characters. It must not become the user's own contact eligibility, and it must
+ * not grant access to the relative's account. Any other relationship — including one with a
+ * legitimate world-service character — still seeds normally.
+ */
+export function isServicioFamilialLink(sourceCharacter, entry) {
+  if (!isServicioWorldService(sourceCharacter)) return false;
+  const label = String(entry?.relationship_type || entry?.relationship || "").trim();
+  return SERVICIO_FAMILIAL_LABEL.test(label);
+}
+
 export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [] } = {}) {
   const knownIds = new Set();
   (characterRecords || []).forEach((character) => {
     (character?.fictional_relationships || []).forEach((rel) => {
-      if (rel?.related_character_id) knownIds.add(rel.related_character_id);
+      if (rel?.related_character_id && !isServicioFamilialLink(character, rel)) {
+        knownIds.add(rel.related_character_id);
+      }
     });
     // Family members linked to a real character record are part of the same
     // established contact graph the Media Grid generator uses.
     (character?.family_members || []).forEach((member) => {
-      if (member?.character_id) knownIds.add(member.character_id);
+      if (member?.character_id && !isServicioFamilialLink(character, member)) {
+        knownIds.add(member.character_id);
+      }
     });
   });
 

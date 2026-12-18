@@ -80,9 +80,19 @@ Deno.serve(async (req) => {
     // ── ELIGIBILITY ─────────────────────────────────────────────────────────
     if (!existingThread?.[0] && recipient.owner_email !== user.email) {
       const myChars = await sr.entities.Character.filter({ owner_email: user.email }, null, 200).catch(() => []);
+      // A Servicio hybrid's familial tie to the original Vick is a character-level
+      // relationship between two Servicio characters. It does not authorize the user's own
+      // World Phone and does not grant access to the relative's account. Every other
+      // established contact — including legitimate world-service characters — still counts.
+      const isServicioFamilialLink = (source, rel) => {
+        const sourceIsServicio = (source?.is_world_service === true || source?.character_type === 'npc_world_service')
+          && /servicio$/i.test(String(source?.name || '').trim());
+        const label = String(rel?.relationship_type || rel?.relationship || '').trim();
+        return sourceIsServicio && /^(cousin|nephew|niece|uncle|aunt|family)$/i.test(label);
+      };
       const known = (myChars || []).some((c) =>
-        (c.fictional_relationships || []).some((r) => r?.related_character_id === recipient.id) ||
-        (c.family_members || []).some((f) => f?.character_id === recipient.id)
+        (c.fictional_relationships || []).some((r) => r?.related_character_id === recipient.id && !isServicioFamilialLink(c, r)) ||
+        (c.family_members || []).some((f) => f?.character_id === recipient.id && !isServicioFamilialLink(c, f))
       );
       if (!known) {
         return Response.json({
