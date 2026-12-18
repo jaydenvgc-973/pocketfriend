@@ -1,5 +1,6 @@
 import ApartmentSwitcher from "@/components/scene/ApartmentSwitcher";
 import { communalSpaces } from "@/lib/communalSpaces";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * ScenePresenceStrip — who is in this scene, and the space switcher when the property has
@@ -59,8 +60,8 @@ export default function ScenePresenceStrip({
           className={`flex flex-col items-center gap-1 ${onCharacterClick ? "cursor-pointer" : "cursor-default"}`}
         >
           <div className="w-8 h-8 rounded-full bg-secondary border-2 border-border flex items-center justify-center overflow-hidden">
-            {char.avatar_url
-              ? <img src={char.avatar_url} alt={char.name} className="w-full h-full object-cover" />
+            {resolveAvatar(char)
+              ? <img src={resolveAvatar(char)} alt={char.name} className="w-full h-full object-cover" />
               : <span className="text-xs font-bold text-foreground">{char.name?.[0]}</span>}
           </div>
           <span className="text-[9px] text-muted-foreground truncate max-w-[40px]">{char.name.split(" ")[0]}</span>

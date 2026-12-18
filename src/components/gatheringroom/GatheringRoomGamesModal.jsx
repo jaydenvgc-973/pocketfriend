@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { Gamepad2, X, Users, ChevronRight, Trophy, Clock, Check, AlertCircle } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import Bowling from "@/components/games/Bowling";
@@ -340,7 +341,7 @@ export default function GatheringRoomGamesModal({
                       className="w-full flex items-center gap-3 px-3 py-3 rounded-2xl bg-secondary/50 hover:bg-secondary border border-border/40 hover:border-primary/40 transition-all text-left"
                     >
                       <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-border flex-shrink-0 bg-secondary">
-                        {p.avatar_url ? <img src={p.avatar_url} alt="" className="w-full h-full object-cover" /> : <Users className="w-1/2 h-1/2 text-muted-foreground m-auto mt-3" />}
+                        {resolveAvatar(p) ? <img src={resolveAvatar(p)} alt="" className="w-full h-full object-cover" /> : <Users className="w-1/2 h-1/2 text-muted-foreground m-auto mt-3" />}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-foreground truncate">{p.participant_name}</p>

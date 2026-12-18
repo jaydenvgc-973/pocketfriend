@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Loader2, Check, User, Search, PawPrint, Car } from "lucide-react";
@@ -490,8 +491,8 @@ export default function ProductPurchaseModal({
                         className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${active ? "border-primary bg-primary/10 text-primary" : "border-border bg-secondary text-foreground hover:bg-secondary/70"}`}
                       >
                         <span className="w-5 h-5 rounded-full overflow-hidden bg-background flex items-center justify-center flex-shrink-0">
-                          {char.avatar_url
-                            ? <img src={char.avatar_url} alt={char.name} className="w-full h-full object-cover" />
+                          {resolveAvatar(char)
+                            ? <img src={resolveAvatar(char)} alt={char.name} className="w-full h-full object-cover" />
                             : <span className="text-[9px] font-bold">{char.name?.[0]}</span>}
                         </span>
                         {char.name}

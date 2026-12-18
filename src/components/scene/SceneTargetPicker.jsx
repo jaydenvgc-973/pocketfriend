@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Users, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * SceneTargetPicker — chooses WHICH character a directed scene interaction is aimed at.
@@ -105,8 +106,8 @@ export default function SceneTargetPicker({
                       className={`flex-1 min-w-0 flex items-center gap-3 px-4 py-2.5 transition-colors text-left ${why ? "opacity-60 cursor-not-allowed" : ""}`}
                     >
                       <div className="w-9 h-9 rounded-full bg-secondary flex items-center justify-center overflow-hidden flex-shrink-0">
-                        {person.avatar_url
-                          ? <img src={person.avatar_url} alt={person.name} className="w-full h-full object-cover" />
+                        {resolveAvatar(person)
+                          ? <img src={resolveAvatar(person)} alt={person.name} className="w-full h-full object-cover" />
                           : <span className="text-xs font-bold text-foreground">{person.name?.[0]}</span>
                         }
                       </div>

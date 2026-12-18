@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Plus, Trash2, Users, DollarSign } from "lucide-react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 const PAY_TYPES = ["hourly", "monthly"];
 
@@ -19,8 +20,8 @@ function EmployeeRow({ emp, onRemove, onUpdate }) {
   return (
     <div className="bg-secondary/40 rounded-lg p-2.5 space-y-2">
       <div className="flex items-center gap-2">
-        {emp.avatar_url
-          ? <img src={emp.avatar_url} alt={emp.character_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
+        {resolveAvatar(emp)
+          ? <img src={resolveAvatar(emp)} alt={emp.character_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
           : <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
               <span className="text-[10px] font-bold text-primary">{emp.character_name?.[0]}</span>
             </div>
@@ -162,8 +163,8 @@ export default function BusinessEmployeePanel({ business, characterId, onBusines
               onClick={() => addEmployee(c)}
               className="w-full flex items-center gap-2 px-3 py-2 hover:bg-secondary transition-colors text-left"
             >
-              {c.avatar_url
-                ? <img src={c.avatar_url} alt={c.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
+              {resolveAvatar(c)
+                ? <img src={resolveAvatar(c)} alt={c.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
                 : <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
                     <span className="text-[10px] font-bold text-primary">{c.name?.[0]}</span>
                   </div>

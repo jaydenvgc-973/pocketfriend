@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Users, X, ChevronDown, UserCheck, Plus, MinusCircle } from 'lucide-react';
+import { resolveAvatar } from '@/lib/avatarRegistry';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
@@ -256,8 +257,8 @@ export default function NPCContactPanel() {
                     whileHover={{ x: 2 }}
                   >
                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                      {npc.avatar_url && npc.avatar_url.trim() ? (
-                        <img src={npc.avatar_url} alt={npc.name} className="w-8 h-8 rounded-full object-cover flex-shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+                      {resolveAvatar(npc) ? (
+                        <img src={resolveAvatar(npc)} alt={npc.name} className="w-8 h-8 rounded-full object-cover flex-shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
                           <span className="text-xs font-semibold text-primary">{npc.name?.[0]?.toUpperCase()}</span>

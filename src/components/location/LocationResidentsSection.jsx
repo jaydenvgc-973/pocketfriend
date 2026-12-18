@@ -3,6 +3,7 @@ import { Search, X, ChevronDown, ChevronRight } from "lucide-react";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import ResidentSleepingZoneSelect from "@/components/location/ResidentSleepingZoneSelect";
 import { describeCharacterResidence } from "@/lib/residenceDisplay";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * LocationResidentsSection — "Who lives/stays here?" for one location.
@@ -118,7 +119,12 @@ export default function LocationResidentsSection({
                 const matchedChar = [...activeChars, ...assignableNpcs].find(c =>
                   c.name?.trim().toLowerCase() === fam.name?.trim().toLowerCase()
                 );
-                const resolvedAvatar = matchedChar?.avatar_url || fam.photo_url || fam.avatar_url || null;
+                const resolvedAvatar = matchedChar?.avatar_url || resolveAvatar({
+                  id: fam.source_character_id,
+                  name: fam.name,
+                  avatar_url: fam.avatar_url,
+                  photo_url: fam.photo_url,
+                });
                 return (
                 <div key={`fam-${idx}`} className="flex items-center gap-2 p-2 rounded-lg bg-secondary border border-border">
                   {resolvedAvatar ? (

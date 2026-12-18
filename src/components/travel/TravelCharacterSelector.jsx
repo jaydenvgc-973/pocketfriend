@@ -1,4 +1,5 @@
 import { Check, User } from "lucide-react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { getCharacterTravelAvailability } from "@/lib/travelAvailability";
 import { getCharacterSleepState } from "@/lib/characterSleepState";
 import { Moon, Briefcase, BookOpen, AlertTriangle, Sparkles, Coffee } from "lucide-react";
@@ -205,8 +206,8 @@ export default function TravelCharacterSelector({ characters, currentUser, displ
         }`}
       >
         <div className={`relative w-10 h-10 rounded-full flex-shrink-0 overflow-hidden ${isUnavailable ? "grayscale opacity-60" : ""}`}>
-          {char.avatar_url
-            ? <img src={char.avatar_url} alt={char.name} className="w-full h-full object-cover" />
+          {resolveAvatar(char)
+            ? <img src={resolveAvatar(char)} alt={char.name} className="w-full h-full object-cover" />
             : <div className="w-full h-full bg-primary/20 flex items-center justify-center"><span className="text-sm font-bold text-primary">{char.name?.[0]}</span></div>
           }
         </div>

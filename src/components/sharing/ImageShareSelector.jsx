@@ -1,5 +1,6 @@
 import React from "react";
 import { Check, UserRound } from "lucide-react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * ImageShareSelector
@@ -14,8 +15,9 @@ import { Check, UserRound } from "lucide-react";
  */
 
 function PersonAvatar({ url, name, isUser }) {
-  if (url) {
-    return <img src={url} alt={name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />;
+  const resolved = url || resolveAvatar({ name });
+  if (resolved) {
+    return <img src={resolved} alt={name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />;
   }
   return (
     <div className="w-7 h-7 rounded-full bg-secondary border border-border flex items-center justify-center flex-shrink-0">

@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { X, MapPin, LogOut, DoorOpen } from "lucide-react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * LeaveLocationModal
@@ -55,8 +56,8 @@ export default function LeaveLocationModal({ isOpen, onClose, locationName, brou
                 {broughtCharacters.map(c => (
                   <div key={c.id} className="flex flex-col items-center gap-1">
                     <div className="w-9 h-9 rounded-full bg-secondary border border-border overflow-hidden flex items-center justify-center">
-                      {c.avatar_url
-                        ? <img src={c.avatar_url} alt={c.name} className="w-full h-full object-cover" />
+                      {resolveAvatar(c)
+                        ? <img src={resolveAvatar(c)} alt={c.name} className="w-full h-full object-cover" />
                         : <span className="text-xs font-bold text-foreground">{c.name?.[0]}</span>
                       }
                     </div>

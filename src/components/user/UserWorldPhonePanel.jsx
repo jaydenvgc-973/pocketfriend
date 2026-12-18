@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { Phone, Send, ChevronLeft, Image as ImageIcon, Loader2, Globe2 } from "lucide-react";
 import { loadCrossAccountContacts } from "@/lib/imageShareCharacters";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * UserWorldPhonePanel
@@ -24,10 +25,11 @@ function keyFor(userId, characterId) {
 }
 
 function Avatar({ url, name, size = "w-8 h-8" }) {
+  const resolved = url || resolveAvatar({ name });
   return (
     <div className={`${size} rounded-full bg-primary/20 overflow-hidden flex items-center justify-center flex-shrink-0`}>
-      {url
-        ? <img src={url} alt={name} className="w-full h-full object-cover" />
+      {resolved
+        ? <img src={resolved} alt={name} className="w-full h-full object-cover" />
         : <span className="text-[11px] font-bold text-primary">{(name || "?").trim().charAt(0).toUpperCase()}</span>}
     </div>
   );

@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { base44 } from "@/api/base44Client";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 // ── Bowling scoring (mirrors backend for local/character display) ────────────
 function frameScore(frames, i) {
@@ -724,8 +725,8 @@ export default function Bowling({
             return (
               <div key={pi} className={`flex flex-col rounded-xl border ${active ? "border-primary bg-primary/5" : "border-border bg-secondary/40"} px-2 py-1.5`}>
                 <div className="flex items-center gap-1.5 mb-1">
-                  {opponent?.avatar_url && !isMe && (
-                    <img src={opponent.avatar_url} alt="" className="w-4 h-4 rounded-full" />
+                  {resolveAvatar(opponent) && !isMe && (
+                    <img src={resolveAvatar(opponent)} alt="" className="w-4 h-4 rounded-full" />
                   )}
                   <span className={`text-[10px] font-bold ${isMe ? "text-primary" : "text-rose-400"}`}>{name}</span>
                   <span className="text-[10px] text-muted-foreground">{totals[pi]}</span>

@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { X, Clock, Briefcase, Moon, BookOpen, Dumbbell, Wine, AlertTriangle, Sparkles, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 const STATUS_ICONS = {
   sleep: Moon,
@@ -38,8 +39,8 @@ export default function CharacterAvailabilityPopup({ unavailable, onClose }) {
             return (
               <div key={character.id} className="flex items-start gap-3 p-3 rounded-xl bg-secondary/50 border border-border">
                 <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  {character.avatar_url
-                    ? <img src={character.avatar_url} alt={character.name} className="w-full h-full object-cover" />
+                  {resolveAvatar(character)
+                    ? <img src={resolveAvatar(character)} alt={character.name} className="w-full h-full object-cover" />
                     : <span className="text-sm font-bold text-primary">{character.name?.[0]}</span>
                   }
                 </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, X, Pencil, Trash2, UserPlus, ArrowRight, ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { residenceLockNotice } from "@/lib/residenceAssignmentLock";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import ResidenceSpacesEditor from "@/components/location/ResidenceSpacesEditor";
@@ -111,7 +112,7 @@ export default function ApartmentManager({
   const unassignedIds = (residentCharacterIds || []).filter(id => !assignedIds.has(id));
 
   const resolveChar = (id) => allCharacters.find(c => c.id === id)
-    || (peopleById[id] ? { id, name: peopleById[id].name, avatar_url: peopleById[id].avatar_url || null } : undefined);
+    || (peopleById[id] ? { id, name: peopleById[id].name, avatar_url: peopleById[id].avatar_url || resolveAvatar({ id, name: peopleById[id].name }) } : undefined);
   const resolveName = (id) => resolveChar(id)?.name || nameById[id] || UNKNOWN_NAME;
 
   const generateUnitId = () => {

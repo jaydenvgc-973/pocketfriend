@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X, Share2, Check, Loader2, Globe2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { resolveNarrativeShareRecipients } from "@/lib/narrativeShareRecipients";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 export default function ShareNarrativeModal({ message, onClose, channel = "direct" }) {
   const [ownCharacters, setOwnCharacters] = useState([]);
@@ -108,8 +109,8 @@ export default function ShareNarrativeModal({ message, onClose, channel = "direc
       }`}
     >
       <div className="w-8 h-8 rounded-full bg-primary/20 flex-shrink-0 overflow-hidden flex items-center justify-center">
-        {char.avatar_url
-          ? <img src={char.avatar_url} alt={char.name} className="w-full h-full object-cover" />
+        {resolveAvatar(char)
+          ? <img src={resolveAvatar(char)} alt={char.name} className="w-full h-full object-cover" />
           : <span className="text-xs font-bold text-primary">{char.name?.[0]}</span>
         }
       </div>

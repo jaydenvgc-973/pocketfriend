@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Moon, MapPin } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { calcLocationGravity } from "@/lib/locationGravity";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 // ─── Category metadata ────────────────────────────────────────────────────────
 const CATEGORY_LABELS = {
@@ -804,8 +805,8 @@ function TransitMarker({ session, originCoords, destCoords }) {
         overflow: "hidden", position: "relative",
         boxShadow: "0 0 0 2px #f59e0b44, 0 3px 10px rgba(0,0,0,0.3)",
       }}>
-        {session._avatarUrl ? (
-          <img src={session._avatarUrl} alt={session.character_name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        {(session._avatarUrl || resolveAvatar({ id: session.character_id, name: session.character_name })) ? (
+          <img src={session._avatarUrl || resolveAvatar({ id: session.character_id, name: session.character_name })} alt={session.character_name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           <span style={{ fontSize: 10, fontWeight: 700, color: "#f59e0b" }}>
             {(session.character_name || '?').slice(0, 1).toUpperCase()}

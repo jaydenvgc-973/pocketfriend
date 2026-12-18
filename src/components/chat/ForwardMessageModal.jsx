@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X, Forward, Check, Loader2, Globe2, User as UserIcon } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { analyzeImageForCharacterContext } from "@/lib/analyzeImageForCharacterContext";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { resolveOrCreateConversation } from "@/lib/conversationResolver";
 import { resolveNarrativeShareRecipients } from "@/lib/narrativeShareRecipients";
 
@@ -251,8 +252,8 @@ export default function ForwardMessageModal({ message, onClose, chatType = "dire
       }`}
     >
       <div className="w-8 h-8 rounded-full bg-primary/20 flex-shrink-0 overflow-hidden flex items-center justify-center">
-        {char.avatar_url || char.image_avatar_url
-          ? <img src={char.avatar_url || char.image_avatar_url} alt={char.name} className="w-full h-full object-cover" />
+        {resolveAvatar(char)
+          ? <img src={resolveAvatar(char)} alt={char.name} className="w-full h-full object-cover" />
           : <span className="text-xs font-bold text-primary">{char.name?.[0]}</span>
         }
       </div>

@@ -1,5 +1,6 @@
 import React from "react";
 import { Users } from "lucide-react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * ObserveCastPicker
@@ -30,8 +31,8 @@ export default function ObserveCastPicker({ candidates = [], castIds = [], onTog
             }`}
           >
             <span className="w-5 h-5 rounded-full bg-secondary overflow-hidden flex items-center justify-center flex-shrink-0">
-              {c.avatar_url
-                ? <img src={c.avatar_url} alt={c.name} className="w-full h-full object-cover" />
+              {resolveAvatar(c)
+                ? <img src={resolveAvatar(c)} alt={c.name} className="w-full h-full object-cover" />
                 : <span className="text-[9px] font-bold text-foreground">{c.name?.[0]}</span>}
             </span>
             <span className="text-[10px] font-medium truncate max-w-[70px]">{c.name?.split(" ")[0]}</span>

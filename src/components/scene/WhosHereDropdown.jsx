@@ -2,6 +2,7 @@ import React from "react";
 import { Users, ChevronDown, UserPlus } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import DwellingUnitGroups, { splitByDwellingUnit } from "@/components/scene/DwellingUnitGroups";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * WHO'S HERE DROPDOWN — UNIFIED PARTICIPANT SOURCE
@@ -93,7 +94,11 @@ export default function WhosHereDropdown({
         onClick={() => onToggleNpc(npc.id)}
         className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-secondary"
       >
-        <span className="w-4 h-4 rounded-full bg-secondary">{npc.name?.[0]}</span>
+        <span className="w-4 h-4 rounded-full bg-secondary overflow-hidden flex items-center justify-center flex-shrink-0">
+          {resolveAvatar(npc)
+            ? <img src={resolveAvatar(npc)} alt={npc.name} className="w-full h-full object-cover" />
+            : <span className="text-[9px] font-bold text-foreground">{npc.name?.[0]}</span>}
+        </span>
         <span className="flex-1">{npc.name}</span>
       </button>
     );

@@ -4,6 +4,14 @@ import { motion } from "framer-motion";
 import { ClipboardList, Check, X, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { resolveAvatar } from "@/lib/avatarRegistry";
+
+/** The applicant's own avatar, from the account that owns them. */
+const applicantAvatar = (app) => resolveAvatar({
+  id: app?.applicant_character_id,
+  name: app?.applicant_name,
+  avatar_url: app?.applicant_avatar_url,
+});
 import { base44 } from "@/api/base44Client";
 import { DAY_LABELS, formatTime, shiftLabel } from "@/lib/jobApplications";
 
@@ -126,8 +134,8 @@ export default function JobApplicationsReviewModal({ open, locationId = null, wo
                 className={`w-full text-left rounded-xl border p-2 transition-colors ${selectedId === app.id ? "border-primary/50 bg-primary/10" : "border-border bg-secondary hover:border-primary/30"}`}
               >
                 <div className="flex items-center gap-2">
-                  {app.applicant_avatar_url
-                    ? <img src={app.applicant_avatar_url} alt={app.applicant_name} className="w-7 h-7 rounded-full object-cover" />
+                  {applicantAvatar(app)
+                    ? <img src={applicantAvatar(app)} alt={app.applicant_name} className="w-7 h-7 rounded-full object-cover" />
                     : <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center text-[10px] text-muted-foreground">{app.applicant_name?.[0] || "?"}</div>}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-foreground truncate">{app.applicant_name}</p>

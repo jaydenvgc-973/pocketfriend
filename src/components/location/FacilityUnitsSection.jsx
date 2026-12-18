@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, DoorOpen, Plus, X } from "lucide-react";
 import { base44 } from "@/api/base44Client";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { getUnitKind, getUnitLabel, getActiveUnitOccupantIds, getResidentialUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
 
 /**
@@ -75,8 +76,8 @@ export default function FacilityUnitsSection({ location, characters = [], curren
     const char = characters.find((c) => c.id === id);
     if (char) return { id, name: char.name || char.display_name, avatar_url: char.avatar_url, isOwn: true };
     const inmate = (location?.inmates || []).find((i) => i.character_id === id);
-    if (inmate) return { id, name: inmate.character_name, avatar_url: null, isOwn: false };
-    if (roster[id]) return { id, name: roster[id].name, avatar_url: roster[id].avatar_url, isOwn: false };
+    if (inmate) return { id, name: inmate.character_name, avatar_url: resolveAvatar({ id, name: inmate.character_name }), isOwn: false };
+    if (roster[id]) return { id, name: roster[id].name, avatar_url: roster[id].avatar_url || resolveAvatar({ id, name: roster[id].name }), isOwn: false };
     return { id, name: "Unknown character", avatar_url: null, isOwn: false };
   };
 

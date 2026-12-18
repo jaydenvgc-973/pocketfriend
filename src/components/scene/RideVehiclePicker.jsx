@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { X, Car } from "lucide-react";
 import { carLabel, hasCar } from "@/lib/ownerBelongings";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { TRANSPORT_OPTIONS } from "@/lib/sceneTransport";
 
 /**
@@ -51,7 +52,7 @@ export default function RideVehiclePicker({ open, userPresent = true, currentUse
             return (
               <button key={`${row.type}_${row.id}`} onClick={() => onSelect(row)} className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-secondary transition-colors">
                 <div className="w-7 h-7 rounded-full bg-secondary overflow-hidden flex-shrink-0">
-                  {row.avatar_url ? <img src={row.avatar_url} alt={row.name} className="w-full h-full object-cover" /> : <span className="text-[10px] font-bold text-foreground flex items-center justify-center h-full">{row.name?.[0]}</span>}
+                  {resolveAvatar(row) ? <img src={resolveAvatar(row)} alt={row.name} className="w-full h-full object-cover" /> : <span className="text-[10px] font-bold text-foreground flex items-center justify-center h-full">{row.name?.[0]}</span>}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-foreground truncate">{row.name}</p>

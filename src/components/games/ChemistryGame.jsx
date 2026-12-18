@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { base44 } from "@/api/base44Client";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { X, Flame, Brain, Zap, Smile, Heart, Shield, TrendingUp } from "lucide-react";
 
 const CARDS = {
@@ -384,8 +385,8 @@ Write a short, in-character summary of how you feel after this game. 2-3 sentenc
                   {/* Dialogue bubble */}
                   <div className="flex items-start gap-2">
                     <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                      {character.avatar_url
-                        ? <img src={character.avatar_url} alt={character.name} className="w-full h-full object-cover" />
+                      {resolveAvatar(character)
+                        ? <img src={resolveAvatar(character)} alt={character.name} className="w-full h-full object-cover" />
                         : <span className="text-xs font-bold text-primary">{character.name?.[0]}</span>
                       }
                     </div>

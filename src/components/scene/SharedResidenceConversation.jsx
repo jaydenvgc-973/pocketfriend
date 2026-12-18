@@ -3,6 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send, X, Users, Home } from "lucide-react";
 import { useSharedResidenceParticipants } from "@/hooks/useSharedResidencePresence";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
  * SharedResidenceConversation
@@ -96,13 +97,16 @@ export default function SharedResidenceConversation({ location, currentUser, onC
     ? new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
     : "";
 
-  const Avatar = ({ url, name, size = "w-8 h-8" }) => (
-    <div className={`${size} rounded-full overflow-hidden border border-border flex-shrink-0 bg-secondary flex items-center justify-center`}>
-      {url
-        ? <img src={url} alt={name || "person"} className="w-full h-full object-cover" />
-        : <span className="text-[10px] font-bold text-foreground">{name?.[0] || "?"}</span>}
-    </div>
-  );
+  const Avatar = ({ url, name, size = "w-8 h-8" }) => {
+    const resolved = url || resolveAvatar({ name });
+    return (
+      <div className={`${size} rounded-full overflow-hidden border border-border flex-shrink-0 bg-secondary flex items-center justify-center`}>
+        {resolved
+          ? <img src={resolved} alt={name || "person"} className="w-full h-full object-cover" />
+          : <span className="text-[10px] font-bold text-foreground">{name?.[0] || "?"}</span>}
+      </div>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-[70] bg-background flex flex-col">

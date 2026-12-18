@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { X, Sparkles, Loader2, RefreshCw, Wand2, MapPin, ChevronDown, Users, Check, ImagePlus, Image as ImageIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { base44 } from "@/api/base44Client";
@@ -14,6 +15,7 @@ import { registerUserForegroundTask, clearUserForegroundTask, FOREGROUND_TASKS, 
 import { readCache, writeCache, isCacheStale, isValidLocationList } from "@/lib/mediaGridCache";
 
 function getInitial(name) { return name?.[0]?.toUpperCase() || '?'; }
+
 
 function toPublicCDN(url) {
   if (!url || typeof url !== 'string') return url;
@@ -1045,8 +1047,8 @@ export default function MediaGallery({ messages, onDeleteImage, character, conve
                             className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${selectedCharacterIds.includes(character.id) ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-secondary'}`}
                           >
                             {selectedCharacterIds.includes(character.id) && <Check className="w-3.5 h-3.5 text-primary" />}
-                            {character.avatar_url ? (
-                              <img src={character.avatar_url} alt={character.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
+                            {resolveAvatar(character) ? (
+                              <img src={resolveAvatar(character)} alt={character.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
                             ) : (
                               <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary flex-shrink-0">{getInitial(character.name)}</div>
                             )}
@@ -1099,8 +1101,8 @@ export default function MediaGallery({ messages, onDeleteImage, character, conve
                               className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left hover:bg-secondary transition-colors border-b border-border last:border-b-0 ${selectedCharacterIds.includes(char.id) ? 'bg-primary/10 text-primary' : 'text-foreground'}`}
                             >
                               {selectedCharacterIds.includes(char.id) && <Check className="w-3.5 h-3.5 text-primary" />}
-                              {char.avatar_url && char.avatar_url.trim() ? (
-                                <img src={char.avatar_url} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+                              {resolveAvatar(char) ? (
+                                <img src={resolveAvatar(char)} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
                               ) : (
                                 <div className={`w-6 h-6 rounded-full ${char.is_world_person ? 'bg-purple-500' : 'bg-primary/20'} flex items-center justify-center text-[10px] font-bold ${char.is_world_person ? 'text-white' : 'text-primary'} flex-shrink-0`}>{getInitial(char.name)}</div>
                               )}

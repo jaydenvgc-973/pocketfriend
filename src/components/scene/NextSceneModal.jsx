@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { X, MapPin, Search, Check, CornerDownRight } from "lucide-react";
@@ -269,7 +270,7 @@ export default function NextSceneModal({
               return (
                 <button key={p.id} onClick={() => toggle(p.id)} disabled={required || full} className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${picked ? "bg-primary/10" : full ? "opacity-40 cursor-not-allowed" : "hover:bg-secondary"}`}>
                   <div className="w-7 h-7 rounded-full bg-secondary overflow-hidden flex-shrink-0">
-                    {p.avatar_url ? <img src={p.avatar_url} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-[10px] font-bold text-foreground flex items-center justify-center h-full">{p.name?.[0]}</span>}
+                    {resolveAvatar(p) ? <img src={resolveAvatar(p)} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-[10px] font-bold text-foreground flex items-center justify-center h-full">{p.name?.[0]}</span>}
                   </div>
                   <span className={`flex-1 min-w-0 text-xs truncate ${picked ? "text-primary font-medium" : "text-foreground"}`}>{p.name}{required ? " · driving" : ""}</span>
                   <span className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${picked ? "bg-primary" : "border border-border"}`}>

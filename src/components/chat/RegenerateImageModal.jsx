@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, AlertTriangle, UserX, ThumbsDown, Loader2, PenLine, MapPin, Users, Check, RefreshCw, AlertCircle, Compass } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -707,8 +708,8 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
                             }`}
                           >
                             {isSelected && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                            {char.avatar_url ? (
-                              <img src={char.avatar_url} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={e => { e.target.style.display = 'none'; }} />
+                            {resolveAvatar(char) ? (
+                              <img src={resolveAvatar(char)} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={e => { e.target.style.display = 'none'; }} />
                             ) : (
                               <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary flex-shrink-0">{getInitial(char.name)}</div>
                             )}
@@ -740,8 +741,8 @@ export default function RegenerateImageModal({ isOpen, onClose, onSelect, isRege
                               }`}
                             >
                               {isSelected && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
-                              {char.avatar_url ? (
-                                <img src={char.avatar_url} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={e => { e.target.style.display = 'none'; }} />
+                              {resolveAvatar(char) ? (
+                                <img src={resolveAvatar(char)} alt={char.name} className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={e => { e.target.style.display = 'none'; }} />
                               ) : (
                                 <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary flex-shrink-0">{getInitial(char.name)}</div>
                               )}
