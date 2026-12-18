@@ -1,5 +1,6 @@
 import { base44 } from "@/api/base44Client";
 import { resolveCharacterContacts } from "@/lib/characterContactsResolver";
+import { loadLinkedCharacterRecords } from "@/lib/linkedCharacterRecords";
 
 /**
  * knownCrossAccountCharacters
@@ -27,11 +28,10 @@ export async function resolveKnownCrossAccountCharacters({ originCharacter, user
   )];
   if (candidateIds.length === 0) return [];
 
-  // Verified contact-graph fetch — returns full records, ownership included.
-  const res = await base44.functions
-    .invoke("fetchCharactersByIds", { ids: candidateIds })
-    .catch(() => null);
-  const records = res?.data?.characters || [];
+  // Verified contact-graph fetch — returns full records, ownership included. Batched:
+  // the lookup resolves at most 100 IDs per request, so a longer contact graph is asked
+  // for in several passes instead of losing everyone past the hundredth.
+  const records = await loadLinkedCharacterRecords(candidateIds);
 
   const myEmail = user.email.toLowerCase();
 

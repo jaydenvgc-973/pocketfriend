@@ -104,18 +104,31 @@ export function primeAvatars(ids = []) {
   setTimeout(flush, 0);
 }
 
+// The verified lookup resolves at most 100 IDs per request. Asking for more silently
+// drops everyone past the hundredth, so a long list would lose the tail of its people.
+const LOOKUP_BATCH = 100;
+
 async function flush() {
   try {
     while (queue.size > 0) {
-      const batch = [...queue].slice(0, 200);
+      const batch = [...queue].slice(0, LOOKUP_BATCH);
       batch.forEach((id) => queue.delete(id));
+      let ok = false;
       try {
         const res = await base44.functions.invoke("fetchCharactersByIds", { ids: batch });
         rememberCharacters(res?.data?.characters || []);
+        ok = true;
       } catch {
-        // A failed lookup is never presented as "this person has no avatar": the row
-        // keeps its own value and the next render may try again.
+        ok = false;
       }
+      if (!ok) {
+        // The lookup itself failed. Let these people be asked for again on a later render
+        // instead of leaving them as initials for the rest of the session.
+        batch.forEach((id) => requested.delete(id));
+        break;
+      }
+      // A successful lookup that did not return this person means they are not in the
+      // caller's contact graph: there is no avatar to be had, so they stay settled.
     }
   } finally {
     flushing = false;

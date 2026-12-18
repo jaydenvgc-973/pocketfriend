@@ -40,6 +40,7 @@
 
 import { base44 } from '@/api/base44Client';
 import { normalizeRelationshipType } from '@/lib/relationshipTypeDefinitions';
+import { loadLinkedCharacterRecords } from '@/lib/linkedCharacterRecords';
 
 function bestAvatar(rec) {
   return rec?.avatar_url || rec?.image_avatar_url || null;
@@ -310,10 +311,9 @@ export async function resolveCharacterContacts(character, ownerEmail, currentUse
     // It accepts conversation participants as valid proof of contact, so
     // npc_world_service characters (global, no owner_email) are recoverable here.
     try {
-      const supplementRes = await base44.functions.invoke('fetchCharactersByIds', {
-        ids: [...referencedContactIds],
-      });
-      const supplementChars = supplementRes?.data?.characters || [];
+      // Batched inside: the verified lookup resolves at most 100 IDs per request and
+      // ignores the rest, so a long contact graph is asked for in several passes.
+      const supplementChars = await loadLinkedCharacterRecords([...referencedContactIds]);
       for (const rec of supplementChars) {
         if (ownerIds.has(rec.id)) continue;
         allKnownChars.push(rec);

@@ -12,6 +12,7 @@ import { useWorldContactsUnread } from "@/hooks/useWorldContactsUnread";
 import { isCountableUnread } from "@/lib/canonicalUnreadResolver";
 import { analyzeImageForCharacterContext } from "@/lib/analyzeImageForCharacterContext";
 import { resolveCharacterContacts } from "@/lib/characterContactsResolver";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import { filterWorldPhoneHistory } from "@/lib/worldPhoneBoundaryGuard";
 import { callLLMWithRetry } from "@/lib/llmUtils";
 import { handleFallbackResponse } from "@/lib/chatFallbackIntegration";
@@ -1359,7 +1360,7 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
     if (imageGenPrompts.length > 0 && contactCharRecordRef.current) {
       const contactCharForImage = contactCharRecordRef.current;
       // AVATAR AUTHORITY: the contact's current avatar is the only identity reference.
-      const contactCharRefs = [contactCharForImage.avatar_url, contactCharForImage.image_avatar_url].filter(Boolean).slice(0, 1);
+      const contactCharRefs = [resolveAvatar(contactCharForImage)].filter(Boolean).slice(0, 1);
       for (let i = 0; i < imageGenPrompts.length; i++) {
         const imgPrompt = imageGenPrompts[i];
         try {
@@ -1633,8 +1634,8 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                      {/* Avatar with green unread count badge */}
                     <div className="relative w-10 h-10 flex-shrink-0">
                       <div className={`w-10 h-10 rounded-full flex items-center justify-center overflow-hidden ${contactUnread > 0 ? 'ring-2 ring-green-500/60' : 'bg-primary/15'}`}>
-                        {contact.avatar_url
-                          ? <img src={contact.avatar_url} alt={contact.person_name} className="w-full h-full object-cover" />
+                        {resolveAvatar(contact)
+                          ? <img src={resolveAvatar(contact)} alt={contact.person_name} className="w-full h-full object-cover" />
                           : <span className="text-sm font-semibold text-primary">{contact.person_name?.[0]?.toUpperCase() || "?"}</span>
                         }
                       </div>
@@ -1723,8 +1724,8 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                   <div className="flex justify-center mt-8">
                     <div className="flex flex-col items-center gap-2 text-center px-4">
                       <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center overflow-hidden">
-                        {selectedContact.avatar_url
-                          ? <img src={selectedContact.avatar_url} alt={selectedContact.person_name} className="w-full h-full object-cover" />
+                        {resolveAvatar(selectedContact)
+                          ? <img src={resolveAvatar(selectedContact)} alt={selectedContact.person_name} className="w-full h-full object-cover" />
                           : <User className="w-6 h-6 text-primary" />
                         }
                       </div>

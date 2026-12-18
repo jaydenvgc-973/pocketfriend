@@ -1,4 +1,5 @@
 import { base44 } from "@/api/base44Client";
+import { loadLinkedCharacterRecords } from "@/lib/linkedCharacterRecords";
 
 /**
  * governmentCrossAccountCharacters.js
@@ -30,8 +31,9 @@ export async function resolveGovernmentCrossAccountCharacters({ ownCharacters = 
   const ids = [...referenced].filter((id) => id && !ownIds.has(id));
   if (ids.length === 0) return [];
 
-  const res = await base44.functions.invoke("fetchCharactersByIds", { ids }).catch(() => null);
-  const records = res?.data?.characters || [];
+  // Batched: the verified lookup resolves at most 100 IDs per request, so a longer
+  // contact graph is asked for in several passes instead of losing the tail.
+  const records = await loadLinkedCharacterRecords(ids);
   const mine = userEmail.toLowerCase();
 
   return records

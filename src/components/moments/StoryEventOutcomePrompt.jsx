@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { base44 } from "@/api/base44Client";
+import { loadLinkedCharacterRecords } from "@/lib/linkedCharacterRecords";
 import { Loader2, Scale, Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MarriageConfirmationModal from "@/components/government/MarriageConfirmationModal";
@@ -49,7 +50,7 @@ export default function StoryEventOutcomePrompt({ event }) {
       try {
         const [charsRes, locsRes] = await Promise.all([
           participantIds.length > 0
-            ? base44.functions.invoke("fetchCharactersByIds", { ids: participantIds })
+            ? loadLinkedCharacterRecords(participantIds).then((chars) => ({ data: { characters: chars } }))
             : Promise.resolve(null),
           base44.functions.invoke("fetchAllLocationsForUser", {}).catch(() => null),
         ]);

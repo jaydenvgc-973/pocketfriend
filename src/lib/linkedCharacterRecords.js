@@ -19,14 +19,31 @@ import { base44 } from "@/api/base44Client";
 export async function loadLinkedCharacterRecords(ids = []) {
   const unique = [...new Set((ids || []).filter(Boolean))];
   if (unique.length === 0) return [];
-  try {
-    const res = await base44.functions.invoke("fetchCharactersByIds", { ids: unique });
-    return res?.data?.characters || [];
-  } catch {
-    // A failed lookup is never presented as "this person has no avatar": the list keeps
-    // what it already had rather than inventing or dropping anyone.
-    return [];
+
+  // The verified lookup resolves at most 100 IDs per request and silently ignores the
+  // rest. A character's contact graph is routinely longer than that, so the list is
+  // asked for in batches — otherwise everyone past the hundredth keeps their initials.
+  const batches = [];
+  for (let i = 0; i < unique.length; i += 100) batches.push(unique.slice(i, i + 100));
+
+  const results = await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const res = await base44.functions.invoke("fetchCharactersByIds", { ids: batch });
+        return res?.data?.characters || [];
+      } catch {
+        // A failed lookup is never presented as "this person has no avatar": the list
+        // keeps what it already had rather than inventing or dropping anyone.
+        return [];
+      }
+    })
+  );
+
+  const byId = new Map();
+  for (const record of results.flat()) {
+    if (record?.id) byId.set(record.id, record);
   }
+  return [...byId.values()];
 }
 
 /** A person's established avatar, in the app's existing resolution order. */

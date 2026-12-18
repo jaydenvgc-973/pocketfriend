@@ -10,6 +10,7 @@ import CollapsibleProfileSection from "@/components/character/CollapsibleProfile
 import { useNavigate } from "react-router-dom";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import { loadLinkedCharacterRecords, characterAvatarUrl } from "@/lib/linkedCharacterRecords";
+import { resolveAvatar } from "@/lib/avatarRegistry";
 import BottomNav from "@/components/BottomNav";
 import FamilyEditor from "@/components/character/FamilyEditor";
 import CharacterFeelingsCard from "@/components/character/CharacterFeelingsCard";
@@ -1232,7 +1233,12 @@ export default function CharacterProfile() {
                   return (
                     <div key={idx} className="pb-4 border-b border-border last:border-b-0">
                       <div className="flex items-center gap-3 mb-3">
-                        {linkedChar && <CharacterAvatar character={linkedChar} size="md" />}
+                        {linkedChar && (
+                          <CharacterAvatar
+                            character={{ ...linkedChar, avatar_url: resolveAvatar(linkedChar) }}
+                            size="md"
+                          />
+                        )}
                         <div>
                           <p className="text-sm font-medium text-foreground">{rel.person_name}</p>
                           <p className="text-xs text-primary font-medium capitalize">{relationshipDesignation(rel)}</p>
@@ -1307,6 +1313,7 @@ export default function CharacterProfile() {
                         : (rel.avatar_url
                           || rel.photo_url
                           || characterAvatarUrl(avatarLookupCharacters.find(c => c.id === rel.related_character_id))
+                          || resolveAvatar(rel)
                           || null);
                       return (
                       <div key={idx} className="pb-5 border-b border-border last:border-b-0 space-y-2">

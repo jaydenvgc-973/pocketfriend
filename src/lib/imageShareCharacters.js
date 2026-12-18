@@ -111,20 +111,31 @@ export async function loadCrossAccountContacts({ characterRecords = [], ownerEma
     });
   });
 
-  const requested = [...knownIds].filter((id) => !excludeIds.includes(id)).slice(0, 100);
+  const requested = [...knownIds].filter((id) => !excludeIds.includes(id));
   if (requested.length === 0) return [];
+
+  // The verified lookup resolves at most 100 IDs per request and ignores the rest, so a
+  // larger contact graph is asked for in batches — otherwise the people past the
+  // hundredth vanish from the list as if this account had never met them.
+  const batches = [];
+  for (let i = 0; i < requested.length; i += 100) batches.push(requested.slice(i, i + 100));
+  const fetchAll = async () => {
+    const results = await Promise.all(
+      batches.map((batch) => base44.functions.invoke("fetchCharactersByIds", { ids: batch }))
+    );
+    return results.flatMap((r) => r?.data?.characters || []);
+  };
 
   // A failed lookup must never be presented as "no contacts". One retry covers a
   // transient failure; a second failure is surfaced to the caller so the surface can
   // say the list could not load instead of claiming the account knows nobody.
-  let res;
+  let found;
   try {
-    res = await base44.functions.invoke("fetchCharactersByIds", { ids: requested });
+    found = await fetchAll();
   } catch {
     await new Promise((r) => setTimeout(r, 1200));
-    res = await base44.functions.invoke("fetchCharactersByIds", { ids: requested });
+    found = await fetchAll();
   }
 
-  const found = res?.data?.characters || [];
   return buildOtherAccountCharacters(found, ownerEmail);
 }
