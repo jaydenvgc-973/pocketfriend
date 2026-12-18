@@ -12,7 +12,7 @@ import { base44 } from '@/api/base44Client';
  * It never guesses: fewer than two real people means nothing to advance, and one moment is
  * never sent twice while the previous one is still being judged.
  */
-export function useSceneRelationshipMoment({ locationName }) {
+export function useSceneRelationshipMoment({ locationName, locationId }) {
   const busy = useRef(false);
 
   return useCallback(({ people, summary }) => {
@@ -31,11 +31,13 @@ export function useSceneRelationshipMoment({ locationName }) {
         character_ids: ids,
         summary,
         location_name: locationName || null,
+        // The place the moment happened in: what makes the interaction a real one.
+        location_id: locationId || null,
         source: 'scene',
         // One moment is one event: the same moment is never judged twice.
         event_id: `scene:${ids.join('_')}:${Date.now()}`,
       })
       .catch(() => {})
       .finally(() => { busy.current = false; });
-  }, [locationName]);
+  }, [locationName, locationId]);
 }

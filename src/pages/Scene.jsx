@@ -265,7 +265,7 @@ export default function Scene() {
 
   const location = locationsData.find((l) => l.id === locationId) || directLocation || null;
   // A moment two people actually shared here is what moves their relationship meters.
-  const noteRelationshipMoment = useSceneRelationshipMoment({ locationName: location?.name });
+  const noteRelationshipMoment = useSceneRelationshipMoment({ locationName: location?.name, locationId: location?.id });
 
   // Regular NPCs are present in the world like anyone else, so they appear in Who's Here.
   // They are never auto-added to the cast: being here is not being selected. The

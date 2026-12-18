@@ -1,0 +1,73 @@
+{
+  "name": "RelationshipEvaluationLedger",
+  "type": "object",
+  "description": "One record per relationship direction per evaluated interaction. It is the authority for duplicate prevention: an interaction that has already been judged for one person's direction is found here forever, however many later interactions have been evaluated since. It is a ledger of what was judged, never a relationship system \u2014 the relationship itself stays in Character.fictional_relationships. Written and read only by the relationship progression pathway (service role); no app user reads or edits it.",
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "source_character_id": {
+      "type": "string",
+      "description": "The person whose own reaction this interaction was judged for."
+    },
+    "target_character_id": {
+      "type": "string",
+      "description": "The person that reaction was about."
+    },
+    "event_id": {
+      "type": "string",
+      "description": "Identity of the interaction that was judged. The same originating interaction always carries the same identity, so a retry can never be credited twice."
+    },
+    "interaction_source": {
+      "type": "string",
+      "description": "Which established pathway the interaction came from (scene, world_phone, social_beat, overdue_reply). Informational."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "changed",
+        "unchanged"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "gray"
+      ],
+      "default": "pending",
+      "description": "changed = the judgement moved at least one meter. unchanged = the interaction was judged and moved nothing. Both outcomes are recorded so neither can be credited again later. pending = the claim was made but the write did not finish; the interaction is still treated as evaluated."
+    },
+    "claim_token": {
+      "type": "string",
+      "description": "Identifies the run that claimed this evaluation, so overlapping runs resolve to one winner."
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "source_character_id",
+    "target_character_id",
+    "event_id"
+  ]
+}

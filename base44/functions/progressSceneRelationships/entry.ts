@@ -3,10 +3,11 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 /**
  * progressSceneRelationships
  *
- * What two people actually did together — in a Scene or on Character World Phone — is what
- * moves their relationship. This advances the EXISTING character-to-character relationship
- * meters (the same fictional_relationships entries the world list, profiles and scene prompts
- * already read). It never replaces them, never invents a connection that is not there.
+ * What two people actually did together — in a Scene (joined or observed) or on Character
+ * World Phone — is what moves their relationship. This advances the EXISTING character-to-
+ * character relationship meters (the same fictional_relationships entries the world list,
+ * profiles and scene prompts already read). It never replaces them, never invents a connection
+ * that is not there.
  *
  * EACH PERSON JUDGES FOR THEMSELVES. A moment is evaluated once per direction: what A felt
  * toward B is A's own reaction, formed from A's personality, established relationship,
@@ -21,39 +22,44 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  *     Pull is never a gate on romantic development.
  *   • Sexual orientation is never evaluated, changed or inferred unless Social Pull toward
  *     that person has already reached 85. Reaching 85 only PERMITS that evaluation; it never
- *     requires an orientation change, a romantic change or a designation change. Orientation
- *     itself carries only a very small influence on how Social Pull develops.
+ *     requires an orientation change, a romantic change or a designation change.
  *
  * ESTABLISHED DESIGNATIONS ARE NEVER REPLACED BY FRIENDSHIP. Family, coworker, classmate,
  * romantic and every other independently established relationship type is preserved. Only a
  * purely friendship-derived label follows the Friendship meter.
  *
- * ACCOUNT OWNERSHIP NEVER LIMITS AUTONOMOUS REACTION. Every participant's own record is
- * written, whichever account owns them. This grants no manual editing access to another
- * account's character — only that character's own bounded reaction to what actually happened.
+ * ── AUTHORIZATION: THE INTERACTION IS WHAT IS VERIFIED ────────────────────────
+ * Account ownership decides who may MANUALLY edit a character record. It does not decide
+ * whether two characters may develop a relationship through something that actually happened.
+ * This function therefore validates the originating interaction, never the caller's ownership
+ * of the people in it and never whether they appear in a World Phone contact graph.
  *
- * AUTHORIZATION. A request must originate from an interaction that actually happened, and from
- * a caller entitled to advance it.
- *   • An established autonomous process (social beat, ordinary World Phone exchange, resumed
- *     conversation) has no session. It must name the message it just created; that message must
- *     be a real two-person exchange whose pair is exactly the requested pair, and it must still
- *     be the conversation's most recent interaction. A message id alone is therefore not
- *     authorization — an old or unrelated exchange fails.
- *   • A signed-in account may only advance a moment it is a party to: it must own at least one
- *     participant, or at least one participant must already be a contact in that account's own
- *     World Phone graph. A signed-in caller may never change how two unrelated characters —
- *     characters that are not theirs — stand with each other.
+ *   • A NAMED INTERACTION. A message id is accepted from any caller — session or autonomous
+ *     process — but only after the message itself is verified: real, not excluded from canon,
+ *     a two-person exchange of exactly this pair, and (for an autonomous process, which has no
+ *     session to appeal to) still the conversation's current interaction. A stale or unrelated
+ *     exchange therefore fails.
  *
- * ONE INTERACTION IS EVALUATED ONCE. Every evaluated interaction id is kept on the pair's
- * relationship entry, so the same exchange passing through several connected functions is never
- * judged twice, and an interaction judged earlier is never credited again merely because later
- * interactions have been evaluated since.
+ *   • A LIVE SCENE, JOINED OR OBSERVED. A signed-in account may advance a moment it took part
+ *     in or watched, whoever owns the characters. What is checked is that the moment was real:
+ *     the pathway is an established scene pathway, any declared place is a real location, and
+ *     the named people were actually in one place together. A participant whose presence was
+ *     never recorded is treated as unknown, never as absent — legacy records are not evidence
+ *     that someone was elsewhere.
+ *
+ *   • AN AUTONOMOUS PROCESS with no session must name the interaction it just created. A bare
+ *     request with neither a session nor an interaction is refused.
+ *
+ * ── ONE INTERACTION IS EVALUATED ONCE, FOREVER ───────────────────────────────
+ * Duplicate prevention does not live in a bounded list on the character record. Each evaluated
+ * direction is recorded in the relationship evaluation ledger, keyed by the interaction's own
+ * identity, so an interaction judged long ago is still found after any number of later ones —
+ * and a judgement that moved nothing is recorded too, so a retry can never come back later and
+ * claim credit. Overlapping runs resolve to a single winner through a claim record.
  */
 
 const BOUND = 6;
 const SOCIAL_PULL_ORIENTATION_THRESHOLD = 85;
-/** How many evaluated interaction ids each direction remembers. */
-const EVALUATED_EVENT_LIMIT = 40;
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(value)));
 const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
@@ -140,59 +146,138 @@ async function verifyMessage(db, { messageId, ids, requireCurrent }) {
   return { ok: true };
 }
 
+/** A stable identity for an interaction that did not bring its own. */
+function stableIdentity(text) {
+  let hash = 5381;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i += 1) hash = (((hash * 33) ^ s.charCodeAt(i)) >>> 0);
+  return hash.toString(16).padStart(8, '0');
+}
+
+/** The established scene pathways a live interaction can arrive from. */
+const SCENE_SOURCES = new Set(['scene', 'observe', 'scene_moment']);
+
 /**
- * AUTHORIZATION — see the header. Nothing here infers authority from an id alone: an internal
- * caller must point at the live exchange it created, and a signed-in account must be a party to
- * the moment it is advancing.
+ * AUTHORIZATION — see the header. Ownership is never the question. The interaction is.
+ * `participants` are the loaded character records, used only to confirm that the people named
+ * were actually in one place together.
  */
-async function authorize({ db, user, ids, messageId, source }) {
-  // ── ESTABLISHED AUTONOMOUS PROCESS (no user session) ────────────────────────
-  if (!user) {
-    if (!messageId) {
-      return { ok: false, reason: 'unverified_internal_call', detail: 'An internal call must name the message it is advancing.' };
-    }
-    const verified = await verifyMessage(db, { messageId, ids, requireCurrent: true });
+async function authorize({ db, user, ids, messageId, source, locationId, participants }) {
+  // ── A NAMED INTERACTION ─────────────────────────────────────────────────────
+  // Accepted from any caller, but only when the message itself holds up.
+  if (messageId) {
+    const verified = await verifyMessage(db, { messageId, ids, requireCurrent: !user });
     if (!verified.ok) return verified;
-    return { ok: true, basis: `verified_interaction:${source || 'internal'}` };
+    return { ok: true, basis: `${user ? 'account' : 'autonomous'}_verified_interaction:${source || 'unspecified'}` };
   }
 
-  // ── SIGNED-IN ACCOUNT ───────────────────────────────────────────────────────
-  if (!user.email) return { ok: false, reason: 'caller_has_no_account' };
+  // ── AN AUTONOMOUS PROCESS WITH NO SESSION ───────────────────────────────────
+  if (!user) {
+    return {
+      ok: false,
+      reason: 'unverified_internal_call',
+      detail: 'An internal call must name the message it is advancing.',
+    };
+  }
 
-  // (a) The caller is a party to the moment: they own one of the people in it.
-  const owned = await db.entities.Character
-    .filter({ owner_email: user.email, id: { $in: ids.slice(0, 6) } }, null, 6)
-    .catch(() => []);
-  if ((owned || []).length > 0) return { ok: true, basis: 'account_party' };
+  // ── A LIVE SCENE, JOINED OR OBSERVED ────────────────────────────────────────
+  const pathway = String(source || '').trim().toLowerCase();
+  if (!SCENE_SOURCES.has(pathway)) {
+    return {
+      ok: false,
+      reason: 'unrecognized_interaction_source',
+      detail: 'A signed-in call without an interaction must come from an established scene pathway.',
+    };
+  }
 
-  // (b) The pair belongs to the caller's own world: at least one of them is already a contact
-  // in this account's World Phone graph. This lets an account advance a moment it actually
-  // watched between people it knows — it never reaches a pair of unrelated strangers.
-  const convos = await db.entities.Conversation
-    .filter({ owner_email: user.email, participant_character_ids: { $in: ids.slice(0, 6) } }, null, 5)
-    .catch(() => []);
-  if ((convos || []).length > 0) return { ok: true, basis: 'account_contact_graph' };
+  const declaredPlace = String(locationId || '').trim();
+  if (declaredPlace) {
+    const place = await db.entities.LocationReference.filter({ id: declaredPlace }, null, 1).catch(() => null);
+    if (place === null) return { ok: false, reason: 'interaction_place_unverifiable' };
+    if (!Array.isArray(place) || place.length === 0) return { ok: false, reason: 'interaction_place_not_found' };
+  }
 
-  return { ok: false, reason: 'caller_is_not_a_party_to_this_interaction' };
+  const resolvedPlaces = (participants || [])
+    .map((c) => String(c?.resolved_current_location_id || '').trim())
+    .filter(Boolean);
+
+  // A participant whose presence was never recorded is unknown, never absent. Legacy records
+  // are grandfathered: missing presence metadata is not evidence that someone was elsewhere.
+  const unknownPresence = resolvedPlaces.length < (participants || []).length;
+
+  let together;
+  if (declaredPlace) {
+    together = resolvedPlaces.includes(declaredPlace) || unknownPresence;
+  } else {
+    const counts = new Map();
+    for (const place of resolvedPlaces) counts.set(place, (counts.get(place) || 0) + 1);
+    together = [...counts.values()].some((n) => n >= 2) || unknownPresence;
+  }
+
+  if (!together) {
+    return {
+      ok: false,
+      reason: 'participants_were_not_together',
+      detail: 'The named people were not in one place together, so there was no interaction to advance.',
+    };
+  }
+
+  return { ok: true, basis: declaredPlace ? 'scene_presence' : 'shared_presence' };
 }
 
-/** Has this interaction already been judged for this direction? */
-function alreadyEvaluated(entry, eventId) {
-  if (!eventId || !entry) return false;
-  if (entry.last_evaluated_event_id === eventId) return true;
-  return Array.isArray(entry.evaluated_event_ids) && entry.evaluated_event_ids.includes(eventId);
+// ── DUPLICATE EVALUATION LEDGER ───────────────────────────────────────────────
+// The ledger, not a bounded list, is the authority. One record per direction per interaction,
+// kept forever, so an interaction judged long ago is still found after any number of later
+// ones. It grows by one small record per judgement and never touches the character record.
+const LEDGER = 'RelationshipEvaluationLedger';
+
+async function findEvaluation(db, sourceId, targetId, eventId) {
+  try {
+    const rows = await db.entities.RelationshipEvaluationLedger.filter({
+      source_character_id: sourceId,
+      target_character_id: targetId,
+      event_id: eventId,
+    }, null, 1);
+    return { ok: true, evaluated: (rows || []).length > 0 };
+  } catch (err) {
+    return { ok: false, error: err?.message };
+  }
 }
 
-/** Remember this interaction on the direction it was judged for. */
-function withEvaluatedEvent(entry, eventId) {
-  if (!eventId) return entry;
-  const list = Array.isArray(entry.evaluated_event_ids) ? [...entry.evaluated_event_ids] : [];
-  if (!list.includes(eventId)) list.push(eventId);
-  return {
-    ...entry,
-    last_evaluated_event_id: eventId,
-    evaluated_event_ids: list.slice(-EVALUATED_EVENT_LIMIT),
-  };
+/**
+ * Claim the right to judge this direction of this interaction. Two overlapping runs both claim;
+ * only the record that the ledger lists first may proceed, so the same interaction can never be
+ * credited twice by concurrent processing.
+ */
+async function claimEvaluation(db, { sourceId, targetId, eventId, source }) {
+  try {
+    const claim = await db.entities.RelationshipEvaluationLedger.create({
+      source_character_id: sourceId,
+      target_character_id: targetId,
+      event_id: eventId,
+      interaction_source: source || '',
+      outcome: 'pending',
+      claim_token: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      evaluated_at: new Date().toISOString(),
+    });
+    const rows = await db.entities.RelationshipEvaluationLedger.filter({
+      source_character_id: sourceId,
+      target_character_id: targetId,
+      event_id: eventId,
+    }, 'created_date', 5);
+    const winner = (rows || [])[0];
+    if (!winner || winner.id !== claim.id) return { ok: true, claimed: false };
+    return { ok: true, claimed: true, claimId: claim.id };
+  } catch (err) {
+    return { ok: false, error: err?.message };
+  }
+}
+
+async function recordEvaluationOutcome(db, claimId, outcome) {
+  if (!claimId) return;
+  await db.entities.RelationshipEvaluationLedger
+    .update(claimId, { outcome })
+    .catch((err) => console.warn('[progressSceneRelationships] ledger outcome write failed:', err?.message));
 }
 
 Deno.serve(async (req) => {
@@ -207,26 +292,34 @@ Deno.serve(async (req) => {
     const summary = String(body?.summary || '').trim();
     const source = String(body?.source || '').trim();
     const messageId = String(body?.message_id || '').trim();
-    const eventId = String(body?.event_id || messageId || '').trim();
+    const locationId = String(body?.location_id || '').trim();
     if (ids.length < 2 || !summary) {
       return Response.json({ success: true, updated: [], reason: 'nothing_to_advance' });
     }
 
+    // One interaction keeps one identity. A caller that supplies one is honoured; otherwise the
+    // identity is derived from the moment itself, so a retry of the same moment is recognised
+    // as the same interaction instead of being credited again.
+    const eventId = String(body?.event_id || '').trim()
+      || messageId
+      || `interaction:${[...ids].sort().join('_')}:${locationId}:${stableIdentity(summary)}`;
+
     const db = base44.asServiceRole;
 
-    // ── AUTHORIZATION ─────────────────────────────────────────────────────────
-    const auth = await authorize({ db, user, ids, messageId, source });
-    if (!auth.ok) {
-      console.warn(`[progressSceneRelationships] DENIED | ${auth.reason} | ids=${ids.join(',')}`);
-      return Response.json({ success: false, error: 'Not authorized to advance this interaction.', reason: auth.reason }, { status: 403 });
-    }
-
+    // ── PARTICIPANTS ──────────────────────────────────────────────────────────
     const loaded = [];
     for (const id of ids.slice(0, 6)) {
       const found = await db.entities.Character.filter({ id }, null, 1).catch(() => []);
       if (found?.[0]) loaded.push(found[0]);
     }
     if (loaded.length < 2) return Response.json({ success: true, updated: [], reason: 'not_enough_participants' });
+
+    // ── AUTHORIZATION ─────────────────────────────────────────────────────────
+    const auth = await authorize({ db, user, ids, messageId, source, locationId, participants: loaded });
+    if (!auth.ok) {
+      console.warn(`[progressSceneRelationships] DENIED | ${auth.reason} | ids=${ids.join(',')}`);
+      return Response.json({ success: false, error: 'Not authorized to advance this interaction.', reason: auth.reason }, { status: 403 });
+    }
 
     // Every unordered pair of people who were actually in this moment.
     const pairs = [];
@@ -325,10 +418,31 @@ Return one entry for each person, about the other person.`,
         });
         if (!entry) continue;
 
+        // ── THIS INTERACTION, THIS DIRECTION, ONCE ──────────────────────────────
+        // The ledger holds every evaluated interaction forever, so an interaction judged long
+        // ago is found even after any number of later ones.
+        const prior = await findEvaluation(db, self.id, other.id, eventId);
+        if (!prior.ok) {
+          console.warn(`[progressSceneRelationships] ledger unavailable — ${self.name} not advanced:`, prior.error);
+          continue;
+        }
+        if (prior.evaluated) continue;
+
+        // Overlapping runs both claim; only the ledger's first record may write.
+        const claim = await claimEvaluation(db, { sourceId: self.id, targetId: other.id, eventId, source });
+        if (!claim.ok) {
+          console.warn(`[progressSceneRelationships] ledger claim failed — ${self.name} not advanced:`, claim.error);
+          continue;
+        }
+        if (!claim.claimed) continue;
+
         // Re-read immediately before writing so nothing written meanwhile is lost.
         const freshArr = await db.entities.Character.filter({ id: self.id }, null, 1).catch(() => []);
         const fresh = freshArr?.[0];
-        if (!fresh) continue;
+        if (!fresh) {
+          await recordEvaluationOutcome(db, claim.claimId, 'pending');
+          continue;
+        }
 
         const rels = fresh.fictional_relationships || [];
         const index = rels.findIndex((r) => r.related_character_id === other.id);
@@ -351,10 +465,6 @@ Return one entry for each person, about the other person.`,
             }
           : rels[index];
 
-        // THIS interaction is judged once, however many functions it passed through — and an
-        // interaction judged earlier is never credited again just because later ones were.
-        if (alreadyEvaluated(base, eventId)) continue;
-
         const deltas = {
           friendship: bounded(entry.friendship),
           trust: bounded(entry.trust),
@@ -368,23 +478,18 @@ Return one entry for each person, about the other person.`,
         const romanticDelta = bounded(entry.romantic);
 
         const currentSocialPull = num(base.attraction_level, 0);
-
         const changed = [...Object.values(deltas), romanticDelta].some((d) => d !== 0);
+
         if (!changed) {
-          // Nothing moved, but this interaction HAS been judged. Recording that means a retry
-          // can never come back later and credit the same exchange. An entry that does not
-          // exist is not created merely to hold a marker.
-          if (index !== -1) {
-            const marked = rels.map((r, i) => (i === index ? withEvaluatedEvent(r, eventId) : r));
-            await db.entities.Character.update(self.id, { fictional_relationships: marked })
-              .catch((err) => console.warn('[progressSceneRelationships] marker write failed:', self.name, err?.message));
-          }
+          // The interaction WAS judged and moved nothing. Recording that is what stops a retry
+          // from coming back later and claiming credit for it.
+          await recordEvaluationOutcome(db, claim.claimId, 'unchanged');
           continue;
         }
 
         const note = String(entry.what_changed || '').trim();
 
-        const next = withEvaluatedEvent({
+        const next = {
           ...base,
           friendship_level: clamp(num(base.friendship_level, 25) + deltas.friendship),
           trust_level: clamp(num(base.trust_level, 25) + deltas.trust),
@@ -395,7 +500,8 @@ Return one entry for each person, about the other person.`,
           familiarity_level: clamp(num(base.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0)),
           last_interaction_summary: note || String(body?.location_name || '') || base.last_interaction_summary || '',
           last_interaction_at: now,
-        }, eventId);
+          last_evaluated_event_id: eventId,
+        };
 
         // A designation that was independently established (family, coworker, classmate,
         // romantic, and every other type) is preserved. Only a purely friendship-derived
@@ -419,6 +525,8 @@ Return one entry for each person, about the other person.`,
         await db.entities.Character.update(self.id, { fictional_relationships: nextRels })
           .catch((err) => console.warn('[progressSceneRelationships] write failed:', self.name, err?.message));
 
+        await recordEvaluationOutcome(db, claim.claimId, 'changed');
+
         updated.push({
           character: self.name,
           with: other.name,
@@ -434,7 +542,7 @@ Return one entry for each person, about the other person.`,
       success: true,
       updated,
       authorization: auth.basis,
-      event_id: eventId || null,
+      event_id: eventId,
       requested_by: user?.email || 'system',
     });
   } catch (error) {
