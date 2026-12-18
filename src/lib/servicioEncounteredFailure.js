@@ -97,6 +97,72 @@ export async function investigateEncounteredFailure({
   };
 }
 
+/**
+ * THE OPERATIONAL ENTRY POINT.
+ *
+ * A failure the character personally met through an operation it was performing — a send that
+ * failed, a flow that broke, a repair that did not hold — goes here. The backend records the
+ * observed failure as implementation history and runs the same multi-source engine, so the
+ * character does not need a diagnostic function to fail first.
+ *
+ * Returns the same shape the formatter below reads, so either entry point speaks from retrieved
+ * findings only.
+ */
+export async function investigateOperationalFailure({
+  character,
+  kind = 'failed_operation',
+  operation,
+  error,
+  detail,
+  subject,
+  sourceSurface,
+} = {}) {
+  if (!mayInvestigateEncounteredFailure(character)) return { investigated: false, notEligible: true };
+
+  const observed = `${operation || 'operation'} failed: ${detail || error?.message || String(error || 'no error detail')}`;
+
+  const res = await base44.functions.invoke('servicioOperationalFailure', {
+    character_id: character?.id,
+    operation,
+    error: detail || error?.message || String(error || ''),
+    kind,
+    subject: String(subject || '').trim() || observed,
+    source_surface: sourceSurface,
+  });
+  const data = res?.data || {};
+
+  if (data?.notEligible) return { investigated: false, notEligible: true };
+  if (!data?.success || data?.investigated === false) {
+    return {
+      investigated: false,
+      kind,
+      operation,
+      observed,
+      failure: data?.investigation_error || data?.error || 'the investigative engine returned no report',
+      unavailable_sources: data?.unavailable_sources || [],
+    };
+  }
+
+  return {
+    investigated: true,
+    kind,
+    operation,
+    observed: data.observed || observed,
+    subject: data.subject,
+    generated_at: data.generated_at,
+    counts: data.counts,
+    failure_continues: data.failure_continues,
+    failure_continues_reason: data.failure_continues_reason,
+    intended_functionality_restored: data.intended_functionality_restored,
+    contradictions: (data.contradictions || []).slice(0, 6),
+    dependency_findings: (data.dependency_findings || []).slice(0, 6),
+    additional_findings: (data.additional_findings || []).slice(0, 6),
+    linked_implementation_history: (data.linked_implementation_history || []).slice(0, 6),
+    unavailable_sources: data.unavailable_sources || [],
+    report_text: data.report_text || '',
+  };
+}
+
 /** The retrieved findings as prompt context the character can speak from. */
 export function formatEncounteredFailureFindings(result) {
   if (!result) return '';

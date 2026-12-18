@@ -56,6 +56,20 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  * identity, so an interaction judged long ago is still found after any number of later ones —
  * and a judgement that moved nothing is recorded too, so a retry can never come back later and
  * claim credit. Overlapping runs resolve to a single winner through a claim record.
+ *
+ * ── WHETHER A WRITE LANDED IS EVIDENCE, NOT AN INFERENCE ─────────────────────
+ * Each direction of a relationship carries its own applied_interactions evidence, written INSIDE
+ * the same document write as the meter values. There is therefore no window in which the meters
+ * moved without the evidence, or the evidence appeared without the meters, and "was this
+ * interaction applied?" is answered from that interaction's identity rather than from whatever
+ * the meters happen to be now. A later interaction cannot erase the answer while it still matters,
+ * and a value that coincidentally matches an earlier one proves nothing.
+ *
+ * ── CONCURRENT INTERACTIONS KEEP THEIR OWN PROGRESSION ───────────────────────
+ * The verdict is fixed, but it is always applied to the meters as they stand at the moment of the
+ * write, and each write is read back. If a competing write replaced it, the verdict is applied
+ * again on the newer values — so a legitimate interaction is neither lost to a competing one nor
+ * applied twice.
  */
 
 const BOUND = 6;

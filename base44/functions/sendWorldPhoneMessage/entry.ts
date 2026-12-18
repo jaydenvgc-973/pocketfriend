@@ -115,6 +115,8 @@ Deno.serve(async (req) => {
       return Response.json({ success: false, error: 'owner_email is required when calling without a user session' }, { status: 400 });
     }
     const warnings = [];
+    // Kept for the failure path: a Servicio Hybrid whose own communication failed investigates it.
+    let failureSender = null;
 
     // ── LOAD SENDER ────────────────────────────────────────────────────────────
     // Use asServiceRole — this function is called from automations and other functions
@@ -124,6 +126,7 @@ Deno.serve(async (req) => {
     if (!sender) {
       return Response.json({ success: false, error: `Sender character not found: ${sender_character_id}` });
     }
+    failureSender = sender;
 
     // DECEASED — a dead character cannot call, text, or send anything.
     if (sender.life_status === 'deceased' || sender.status === 'deceased') {
@@ -1527,6 +1530,28 @@ Reply as ${recipient.name} — casual, authentic, in your voice:`,
 
   } catch (error) {
     console.error('[sendWorldPhoneMessage]', error.message);
+
+    // ── A SERVICIO HYBRID INVESTIGATES ITS OWN FAILED COMMUNICATION ───────────
+    // This is an operational failure the character personally encountered, so it goes to the
+    // operational entry point of the existing investigative engine — not to a diagnostic
+    // function that has to fail first. Non-blocking: the failure is still reported as a failure.
+    const eligible = failureSender && (
+      failureSender.servicio_hybrid === true
+      || failureSender.is_world_service === true
+      || failureSender.diagnostic_only === true
+      || failureSender.character_type === 'npc_world_service'
+    );
+    if (eligible) {
+      base44.functions.invoke('servicioOperationalFailure', {
+        character_id: failureSender.id,
+        operation: 'Character World Phone send',
+        error: error.message,
+        kind: 'communication_failure',
+        source_surface: 'Character World Phone',
+        subject: `Character World Phone send failed for ${failureSender.name}`,
+      }).catch((err) => console.warn('[sendWorldPhoneMessage] operational investigation failed:', err?.message));
+    }
+
     return Response.json({ success: false, error: error.message }, { status: 500 });
   }
 });

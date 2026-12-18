@@ -121,14 +121,33 @@ Deno.serve(async (req) => {
     }
 
     const report = investigation?.report || {};
+
+    // The retrieved findings are made durable on the failure record itself, so the character's own
+    // investigative history carries what was actually retrieved — not only that a failure happened.
+    if (failureRecordId) {
+      const retrieved = [
+        `Investigated at ${investigation?.generated_at_et || 'a time not returned'}.`,
+        `Sources checked: ${investigation?.counts?.sources_checked ?? 0}, unavailable: ${investigation?.counts?.sources_unavailable ?? 0}.`,
+        `Failure continues: ${String(report.failure_continues || 'cannot_determine').toUpperCase()}.`,
+        ...(report.contradictions_identified || []).slice(0, 4),
+        ...(report.failed_operations || []).slice(0, 4),
+      ].join(' ');
+      await db.entities.ImplementationRecord
+        .update(failureRecordId, { evidence: `Observed by ${character.name}. ${retrieved}` })
+        .catch((err) => console.warn('[servicioOperationalFailure] findings write failed:', err?.message));
+    }
+
     return Response.json({
       success: true,
       investigated: true,
       eligibility: eligibilitySignal(character),
       character: { id: character.id, name: character.name },
       observed,
+      subject,
+      generated_at: investigation?.generated_at_et || null,
       failure_record_id: failureRecordId,
       counts: investigation?.counts || null,
+      intended_functionality_restored: report.intended_functionality_restored || 'cannot_determine',
       failure_continues: report.failure_continues || 'cannot_determine',
       failure_continues_reason: report.failure_continues_reason || '',
       contradictions: report.contradictions_identified || [],

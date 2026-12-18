@@ -1,7 +1,7 @@
 {
   "name": "RelationshipEvaluationLedger",
   "type": "object",
-  "description": "One record per relationship direction per evaluated interaction. It is the authority for duplicate prevention and for durable recovery: the association between an originating interaction, its applicable relationship direction, its processing state and the outcome actually applied to the relationship lives here. An interaction that has already been judged for one person's direction is found here forever, however many later interactions have been evaluated since, and an interrupted run is resolved from what this record says was applied rather than from the most recent marker on the relationship. It is a ledger of what was judged and applied, never a relationship system \u2014 the relationship itself stays in Character.fictional_relationships. Written and read only by the relationship progression pathway (service role); no app user reads or edits it.",
+  "description": "One record per relationship direction per evaluated interaction. It is the authority for duplicate prevention: the association between an originating interaction, its applicable relationship direction, its processing state and its outcome lives here. An interaction already judged for one person's direction is found here forever, however many later interactions have been evaluated since. It is a ledger of what was judged, never a relationship system \u2014 the relationship itself stays in Character.fictional_relationships, and whether a write actually landed is decided by that direction's own applied_interactions evidence, written in the same operation as the meter values. Written and read only by the relationship progression pathway (service role); no app user reads or edits it.",
   "rls": {
     "create": {
       "user_condition": {
@@ -35,7 +35,7 @@
     },
     "event_id": {
       "type": "string",
-      "description": "Persistent identity of the originating interaction that was judged \u2014 the actual record's own identifier where one exists (a World Phone or scene message id), never a processing timestamp, a participant combination, a location or a summary. The same originating interaction always carries the same identity, so a retry, a refresh, an interrupted run or a reprocessing can never be credited twice."
+      "description": "Persistent identity of the originating interaction that was judged \u2014 the actual record's own identifier (a World Phone or scene message id, or a SceneInteraction record id), never a processing timestamp, a participant combination, a location or a summary. The same originating interaction always carries the same identity, so a retry, a refresh, an interrupted run or a reprocessing can never be credited twice."
     },
     "interaction_source": {
       "type": "string",
@@ -54,7 +54,7 @@
         "gray"
       ],
       "default": "pending",
-      "description": "changed = the judgement moved at least one meter. unchanged = the interaction was judged and moved nothing. Both outcomes are recorded so neither can be credited again later. pending = the claim was made but the write did not finish; the interaction is still treated as evaluated."
+      "description": "changed = the judgement moved at least one meter. unchanged = the interaction was judged and moved nothing. Both outcomes are recorded so neither can be credited again later. pending = the claim was made but the write was not confirmed; the interaction is still treated as completable, never as done."
     },
     "claim_token": {
       "type": "string",
@@ -66,23 +66,19 @@
     },
     "apply_intent": {
       "type": "object",
-      "description": "Written BEFORE the relationship write, so an interrupted run leaves behind what it was about to apply and what the meters were expected to become. This is what makes recovery decidable after later legitimate interactions have already moved the same meters \u2014 the intent is compared with the relationship as it stands, not with a single most-recent marker.",
+      "description": "AUDIT ONLY. What the claiming run decided to apply. It is never used to decide whether the write landed \u2014 that is established by the direction's own applied_interactions evidence, written in the same operation as the meter values. Kept so an investigation can read what a run intended.",
       "properties": {
         "event_id": {
-          "type": "string",
-          "description": "The interaction this intent belongs to. Never applied to a different one."
+          "type": "string"
         },
         "deltas": {
-          "type": "object",
-          "description": "The bounded meter changes this interaction judged, per dimension (friendship, trust, respect, social_pull, romantic, tension)."
+          "type": "object"
         },
         "expected_before": {
-          "type": "object",
-          "description": "The relationship's meter values immediately before the write."
+          "type": "object"
         },
         "expected_after": {
-          "type": "object",
-          "description": "The meter values the write was expected to produce."
+          "type": "object"
         },
         "decided_at": {
           "type": "string",
@@ -93,20 +89,22 @@
     "applied_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When the relationship write for this direction was actually applied. Set only after a successful write, so a crash before the write never appears as applied."
+      "description": "When the relationship write for this direction was confirmed by its own write evidence. Set only after that confirmation, so a crash before the write never appears as applied."
     },
     "applied_snapshot": {
       "type": "object",
-      "description": "The meter values actually written for this direction, so the applied outcome is durable even if a later interaction changes the same relationship."
+      "description": "The meter values read back after the confirmed write, so the applied outcome is durable even if a later interaction changes the same relationship."
     },
     "completed_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When this direction's evaluation reached its final outcome. A pending record with no completed_at is an interrupted evaluation that recovery may resolve."
+      "description": "When this direction's evaluation reached its final outcome. A pending record with no completed_at is an interrupted evaluation that recovery may complete \u2014 without applying a second time, because the direction's own evidence already says whether the write landed."
     },
     "recovery_resolution": {
       "type": "string",
       "enum": [
+        "applied_confirmed_by_write_evidence",
+        "clobbered_and_reapplied",
         "applied_matches_expected_after",
         "applied_superseded_by_later_interaction",
         "not_applied_retried",
@@ -115,10 +113,12 @@
       "enumColors": [
         "green",
         "green",
+        "green",
+        "green",
         "yellow",
         "gray"
       ],
-      "description": "How an interrupted evaluation was resolved, recorded so the decision is auditable rather than implied."
+      "description": "How an interrupted evaluation was resolved, recorded so the decision is auditable. applied_confirmed_by_write_evidence = the direction's own applied_interactions already held this interaction, so the ledger was completed without applying again. clobbered_and_reapplied = a competing write replaced this one, so its verdict was applied again on the newer values. The remaining values are historical resolutions from earlier versions of the pathway."
     }
   },
   "required": [
