@@ -20,6 +20,7 @@
  */
 
 import { isVickServicioCharacter } from '@/lib/vickDiagnosticIntentCheck';
+import { investigateEncounteredFailure, formatEncounteredFailureFindings } from '@/lib/servicioEncounteredFailure';
 import { base44 } from '@/api/base44Client';
 import { resolveCoPresence } from '@/lib/coPresenceResolver';
 
@@ -1165,6 +1166,22 @@ export async function handleVickMessage({ text, conversationId, ownerEmail, char
       // A diagnostic failure IS evidence. Vick must see it and report it.
       console.warn(`[VICK_BRIDGE] Diagnostic failed: ${err.message}`);
       diagContext = buildFailureContext(err, 'userAccountDiagnostic');
+
+      // The character just met a real failure, so it investigates it instead of only describing
+      // it. The multi-source engine runs here and the retrieved findings are handed to it. A
+      // failure of the investigation is reported as such — never as "no evidence".
+      try {
+        const encountered = await investigateEncounteredFailure({
+          character,
+          kind: 'failed_operation',
+          operation: 'userAccountDiagnostic',
+          error: err,
+        });
+        const findings = formatEncounteredFailureFindings(encountered);
+        if (findings) diagContext += `\n\n${findings}`;
+      } catch (investigationErr) {
+        diagContext += `\n\n[ENCOUNTERED FAILURE — INVESTIGATION COULD NOT RUN] The investigation itself failed: ${investigationErr?.message || 'no reason returned'}. Say what could not be examined; do not present this as "nothing is wrong".`;
+      }
     }
 
     // ── VICK INVESTIGATION BRIDGE — evidence-labeled findings ──────────────

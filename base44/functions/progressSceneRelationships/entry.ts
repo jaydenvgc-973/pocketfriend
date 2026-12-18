@@ -286,7 +286,9 @@ async function claimEvaluation(db, { sourceId, targetId, eventId, source }) {
       const after = await ledgerRows(db, sourceId, targetId, eventId);
       const rows = after.length ? after : [created];
       const won = winnerOf(rows, token);
-      return won ? { ok: true, claimed: true, claimId: won.id } : { ok: true, claimed: false, busy: true };
+      return won
+        ? { ok: true, claimed: true, claimId: won.id, row: won, sourceId, targetId, eventId, takeover: false }
+        : { ok: true, claimed: false, busy: true };
     }
 
     // Pending claims only: take over the oldest one that has gone stale.
@@ -298,17 +300,86 @@ async function claimEvaluation(db, { sourceId, targetId, eventId, source }) {
     await db.entities.RelationshipEvaluationLedger.update(stale[0].id, { claim_token: token, evaluated_at: now });
     const after = await ledgerRows(db, sourceId, targetId, eventId);
     const won = winnerOf(after, token);
-    return won ? { ok: true, claimed: true, claimId: won.id, takeover: true } : { ok: true, claimed: false, busy: true };
+    // A takeover is a recovery: the row may carry an intent left by the run that died, and that
+    // intent is what decides whether its write already happened.
+    return won
+      ? { ok: true, claimed: true, claimId: won.id, row: won, sourceId, targetId, eventId, takeover: true }
+      : { ok: true, claimed: false, busy: true };
   } catch (err) {
     return { ok: false, error: err?.message };
   }
 }
 
-async function recordEvaluationOutcome(db, claimId, outcome) {
-  if (!claimId) return;
+// ── APPLIED-OUTCOME STATE ─────────────────────────────────────────────────────
+// The meters of one direction, in the shape they are stored, so an intent and the relationship
+// can be compared exactly.
+function metersOf(rel) {
+  const r = rel || {};
+  return {
+    friendship: num(r.friendship_level, 25),
+    trust: num(r.trust_level, 25),
+    respect: num(r.respect_level, 50),
+    social_pull: num(r.attraction_level, 0),
+    romantic: num(r.romantic_level, 0),
+    tension: num(r.tension_level, 0),
+    familiarity: num(r.familiarity_level, 20),
+  };
+}
+
+function sameMeters(a, b) {
+  if (!a || !b) return false;
+  return Object.keys(a).every((k) => Math.abs(num(a[k], 0) - num(b[k], 0)) < 0.0001);
+}
+
+/**
+ * Was the interrupted run's write actually applied?
+ *
+ *   applied    — the meters are exactly what that write was expected to produce
+ *   not_applied— the meters are still exactly what they were before the write
+ *   superseded — the meters have moved since, which only a later write can do, so the
+ *                interrupted update was applied and then legitimately progressed further
+ *
+ * This is why recovery does not depend on a single most-recent marker: the intent records what
+ * the meters were and what they were to become, so the decision survives any number of later
+ * interactions on the same relationship.
+ */
+function appliedStateOf(currentRel, intent) {
+  const nowMeters = metersOf(currentRel || {});
+  if (sameMeters(nowMeters, intent?.expected_after)) return 'applied';
+  if (sameMeters(nowMeters, intent?.expected_before)) return 'not_applied';
+  return 'superseded';
+}
+
+/**
+ * Record the direction's final outcome and close every other pending claim for the same
+ * interaction and direction, so a completed evaluation leaves no stale claim behind for a later
+ * run to take over. `applied_at` is written only when the relationship write actually succeeded.
+ */
+async function completeEvaluation(db, { claim, outcome, applied, snapshot, resolution }) {
+  if (!claim?.claimId) return;
+  const now = new Date().toISOString();
+  const patch = {
+    outcome,
+    ...(outcome === 'pending' ? {} : { completed_at: now }),
+    ...(applied ? { applied_at: now, applied_snapshot: snapshot || null } : {}),
+    ...(resolution ? { recovery_resolution: resolution } : {}),
+  };
   await db.entities.RelationshipEvaluationLedger
-    .update(claimId, { outcome })
+    .update(claim.claimId, patch)
     .catch((err) => console.warn('[progressSceneRelationships] ledger outcome write failed:', err?.message));
+
+  if (outcome === 'pending') return;
+  try {
+    const rows = await ledgerRows(db, claim.sourceId, claim.targetId, claim.eventId);
+    for (const row of rows) {
+      if (row.id === claim.claimId || row.outcome !== 'pending') continue;
+      await db.entities.RelationshipEvaluationLedger
+        .update(row.id, { outcome, completed_at: now })
+        .catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[progressSceneRelationships] sibling claim closure failed:', err?.message);
+  }
 }
 
 Deno.serve(async (req) => {
@@ -474,7 +545,9 @@ Return one entry for each person, about the other person.`,
         const freshArr = await db.entities.Character.filter({ id: self.id }, null, 1).catch(() => []);
         const fresh = freshArr?.[0];
         if (!fresh) {
-          await recordEvaluationOutcome(db, claim.claimId, 'pending');
+          // The record could not be read. The claim stays pending, so the evaluation remains
+          // completable rather than being silently treated as done.
+          await completeEvaluation(db, { claim, outcome: 'pending' });
           continue;
         }
 
@@ -499,12 +572,39 @@ Return one entry for each person, about the other person.`,
             }
           : rels[index];
 
-        // COMPLETION MARKER. If this interaction has already been applied to this direction, it
-        // is never applied again — even when a claim was recovered after an interrupted run. The
-        // marker lives on the relationship itself, where the write actually happened, so it
-        // cannot disagree with the meters.
+        // ── DURABLE RECOVERY ────────────────────────────────────────────────────
+        // A recovered claim may carry the intent of the run that died. The intent records what
+        // the meters were and what the write was to produce, so the decision is made from the
+        // relationship as it stands now — not from a single most-recent marker, which a later
+        // legitimate interaction would have overwritten.
+        const priorIntent = claim.row?.apply_intent;
+        if (claim.takeover && priorIntent && priorIntent.event_id === eventId) {
+          const state = appliedStateOf(base, priorIntent);
+          if (state !== 'not_applied') {
+            await completeEvaluation(db, {
+              claim,
+              outcome: 'changed',
+              applied: true,
+              snapshot: metersOf(base),
+              resolution: state === 'applied'
+                ? 'applied_matches_expected_after'
+                : 'applied_superseded_by_later_interaction',
+            });
+            continue;
+          }
+          // not_applied — the write never happened, so it is applied now under this claim.
+        }
+
+        // CORROBORATING MARKER. The ledger above is the authority; this marker on the
+        // relationship is corroboration when the two agree, and is never the sole evidence.
         if (base.last_evaluated_event_id === eventId) {
-          await recordEvaluationOutcome(db, claim.claimId, 'changed');
+          await completeEvaluation(db, {
+            claim,
+            outcome: 'changed',
+            applied: true,
+            snapshot: metersOf(base),
+            resolution: 'recovered_from_relationship_marker',
+          });
           continue;
         }
 
@@ -526,7 +626,7 @@ Return one entry for each person, about the other person.`,
         if (!changed) {
           // The interaction WAS judged and moved nothing. Recording that is what stops a retry
           // from coming back later and claiming credit for it.
-          await recordEvaluationOutcome(db, claim.claimId, 'unchanged');
+          await completeEvaluation(db, { claim, outcome: 'unchanged' });
           continue;
         }
 
@@ -565,6 +665,22 @@ Return one entry for each person, about the other person.`,
           ? [...rels, next]
           : rels.map((r, i) => (i === index ? next : r));
 
+        // ── APPLY INTENT, WRITTEN BEFORE THE WRITE ──────────────────────────────
+        // Durable proof of what this run was about to apply and what the meters were to become.
+        // If this run dies between here and the outcome write, the next one resolves it from
+        // this record instead of guessing.
+        const expectedBefore = metersOf(base);
+        const expectedAfter = metersOf(next);
+        await db.entities.RelationshipEvaluationLedger.update(claim.claimId, {
+          apply_intent: {
+            event_id: eventId,
+            deltas: { ...deltas, romantic: romanticDelta },
+            expected_before: expectedBefore,
+            expected_after: expectedAfter,
+            decided_at: now,
+          },
+        }).catch((err) => console.warn('[progressSceneRelationships] intent write failed:', err?.message));
+
         let wrote = true;
         try {
           await db.entities.Character.update(self.id, { fictional_relationships: nextRels });
@@ -574,8 +690,14 @@ Return one entry for each person, about the other person.`,
         }
 
         // A failed write leaves the claim PENDING, never changed: the evaluation stays
-        // completable, and the completion marker stops it from ever being applied twice.
-        await recordEvaluationOutcome(db, claim.claimId, wrote ? 'changed' : 'pending');
+        // completable, and the intent above is what lets a later run tell applied from unapplied.
+        await completeEvaluation(db, {
+          claim,
+          outcome: wrote ? 'changed' : 'pending',
+          applied: wrote,
+          snapshot: wrote ? expectedAfter : null,
+          resolution: claim.takeover ? 'not_applied_retried' : null,
+        });
         if (!wrote) continue;
 
         updated.push({

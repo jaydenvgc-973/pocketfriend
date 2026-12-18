@@ -239,6 +239,29 @@ export const HISTORICAL_ALLOWANCE_STATUS = {
 export const DEVELOPMENT_ENGINE_NOTE = `The Development Engine (Base44) develops, modifies and maintains this application. It is an implementation tool, not an authority on what the application is supposed to do. It can misinterpret an instruction, introduce an unauthorised restriction, regress working functionality, create two sources for the same truth, perform a partial repair and report it as complete, and report success while the user-visible failure continues. A completion report is a claim to be verified against an observation, never a verified outcome.`;
 
 /** Systems named by free text, used to select the relevant registry and requirements. */
+/**
+ * Which system each investigative source actually evidences.
+ *
+ * This is what lets a report separate evidence about the investigated functionality from
+ * evidence about a dependency, and from an unrelated discovery — without suppressing any of it.
+ * A source that evidences several systems names all of them.
+ */
+export const SOURCE_SYSTEM_MAP = {
+  account_characters: ['Character identity and presence'],
+  cross_account_contacts: ['Character World Phone (character to character)', 'Relationships'],
+  world_phone_connectivity: ['Character World Phone (character to character)'],
+  relationship_records: ['Relationships'],
+  presence_and_location: ['Character identity and presence'],
+  employment_and_education: ['Employment and education'],
+  scheduling_and_automation: ['Scheduling and autonomous processing'],
+  failed_operations: ['Implementation history', 'Scheduling and autonomous processing'],
+  previous_investigations: ['Implementation history'],
+  implementation_records: ['Implementation history'],
+  evaluation_ledger: ['Relationships'],
+  world_state: ['Scheduling and autonomous processing'],
+  account_help_and_repair: ['Implementation history'],
+};
+
 export function selectRelevantKnowledge(subject) {
   const text = String(subject || '').toLowerCase();
   const requirements = ESTABLISHED_REQUIREMENTS.filter((r) => r.keywords.some((k) => text.includes(k)));

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { Phone, Send, ChevronLeft, Image as ImageIcon, Loader2, Globe2 } from "lucide-react";
 import { loadCrossAccountContacts } from "@/lib/imageShareCharacters";
+import { isUserWorldPhoneEligible } from "@/lib/userWorldPhoneEligibility";
 import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
@@ -73,9 +74,9 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
           chars = await base44.entities.Character.filter({ owner_email: me.email }, "name", 300);
         }
         // Every owned character seeds the contact graph, including world-service characters.
-        // The Servicio familial exception is applied inside the eligibility pathway itself
-        // (loadCrossAccountContacts and sendUserWorldPhoneMessage), so a legitimate
-        // world-service contact is never excluded merely for its classification.
+        // THIS surface applies its own eligibility decision (isUserWorldPhoneEligible); the
+        // shared retrieval carries no rule of its own, so the Media Gallery, Scene Photo Modal
+        // and Regenerate Image Modal keep recognizing the full established contact graph.
         const ownedSeeds = (chars || []).filter(
           (c) =>
             !c.is_user &&
@@ -87,6 +88,7 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
           characterRecords: ownedSeeds,
           ownerEmail: me.email,
           excludeIds: ownIds,
+          eligibility: isUserWorldPhoneEligible,
         });
         if (cancelled) return;
         setCrossAccountCharacters(cross || []);

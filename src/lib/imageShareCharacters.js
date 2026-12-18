@@ -1,5 +1,4 @@
 import { base44 } from "@/api/base44Client";
-import { isServicioHybrid } from "@/lib/servicioHybridClassification";
 
 /**
  * Shared helpers for image sharing on Scenes and Gathering Rooms.
@@ -77,19 +76,19 @@ export function buildOtherAccountCharacters(characters, ownerEmail) {
  * fetchCharactersByIds contact-graph resolver.
  */
 /**
- * USER WORLD PHONE CONTACT ELIGIBILITY
+ * SHARED CROSS-ACCOUNT CONTACT RETRIEVAL
  *
- * A connection between two Servicio Hybrid characters — including their familial
- * connections — is a character-level relationship. It does not establish that the two
- * accounts know or communicate with each other, so it must not expand the user's own
- * User World Phone contacts.
+ * This function answers one question only: which characters on other accounts are
+ * established contacts of the given characters? It is shared by the Media Gallery, the
+ * Scene Photo Modal, the Regenerate Image Modal and the User World Phone, so it carries NO
+ * surface-specific eligibility rule of its own.
  *
- * The classification is read from the persisted designations on the resolved character
- * records (servicioHybridClassification), never from a name, a surname, a familial label
- * or a residence. A Hybrid's connection to any other eligible character still qualifies,
- * and no relationship is removed or altered by this rule.
+ * A caller whose own eligibility differs passes it as `eligibility(targetRecord, linkingSources)`,
+ * which receives the resolved contact record and the account characters that link to it. Every
+ * other caller passes nothing and receives the full established contact graph. Deciding
+ * eligibility here instead would make one surface's rule a restriction on all of them.
  */
-export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [] } = {}) {
+export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [], eligibility = null } = {}) {
   // Which of the user's own characters reference each known contact. Eligibility is decided
   // once the contact's own record is known, because the classification lives on that record.
   const sourcesByTarget = new Map();
@@ -132,14 +131,12 @@ export async function loadCrossAccountContacts({ characterRecords = [], ownerEma
     found = await fetchAll();
   }
 
-  // A Hybrid-to-Hybrid connection does not qualify. Any connection to a character that is
-  // not a Servicio Hybrid still qualifies, so legitimate cross-account contacts and
-  // independently established connections are preserved.
-  const eligible = (found || []).filter((target) => {
-    if (!isServicioHybrid(target)) return true;
-    const sources = sourcesByTarget.get(target.id) || [];
-    return sources.some((source) => !isServicioHybrid(source));
-  });
+  // Retrieval stays neutral. Only a caller that supplied its own eligibility rule narrows the
+  // result, and it decides per resolved contact — so a rule written for one surface can never
+  // silently restrict the others.
+  const eligible = typeof eligibility === "function"
+    ? (found || []).filter((target) => eligibility(target, sourcesByTarget.get(target.id) || []))
+    : (found || []);
 
   return buildOtherAccountCharacters(eligible, ownerEmail);
 }

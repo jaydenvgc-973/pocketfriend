@@ -477,7 +477,21 @@ const implementationRecords = {
       findings: findings,
       contradictions: contradictions,
       restrictions: restrictions,
-      evidence: { count: (rows || []).length, claimedButUnverified: claimedButUnverified.length },
+      evidence: {
+        count: (rows || []).length,
+        claimedButUnverified: claimedButUnverified.length,
+        // The records themselves, so a report can link an implementation to the systems and
+        // functions it actually touched instead of only quoting its title.
+        records: (rows || []).slice(0, 25).map((r) => ({
+          title: r.title,
+          record_type: r.record_type,
+          reported_status: r.reported_status || 'unknown',
+          verified_status: r.verified_status || 'unverified',
+          affected_systems: r.affected_systems || [],
+          affected_function_names: r.affected_function_names || [],
+          recorded_at: r.recorded_at || r.created_date || null,
+        })),
+      },
     };
   },
 };
