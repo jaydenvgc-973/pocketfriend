@@ -37,6 +37,7 @@ import CharacterDeathModal from "@/components/character/CharacterDeathModal.jsx"
 import { isDeletionCompleted } from "@/lib/characterDeletionState";
 import HomeLocationField from "@/components/character/HomeLocationField.jsx";
 import HousingStatusField from "@/components/character/HousingStatusField.jsx";
+import MainIdentityBlock from "@/components/character/MainIdentityBlock.jsx";
 import CharacterExpenseManager from "@/components/finance/CharacterExpenseManager";
 import MonthlyStatementPanel from "@/components/finance/MonthlyStatementPanel";
 import CharacterNeedsPanel from "@/components/character/CharacterNeedsPanel";
@@ -663,6 +664,18 @@ export default function CharacterProfile() {
               </div>
             </div>
 
+            {/* Main Identity — directly below the evolving short description and above the
+                financial information. A character without a description simply has it here,
+                under their avatar, name and id. */}
+            <MainIdentityBlock
+              character={character}
+              currentUser={currentUser}
+              avatarLookupCharacters={avatarLookupCharacters}
+              ageLabel={ageLabel}
+              zodiacData={zodiacData}
+              zodiacSign={zodiacSign}
+            />
+
             {/* Financial Summary — passes pre-fetched data from React Query cache. */}
             <CharacterFinancialSummary
               characterId={characterId}
@@ -737,65 +750,6 @@ export default function CharacterProfile() {
               </div>
             </div>
 
-            {/* Row 2: Main Identity / Profile Information */}
-            <div className="bg-card border border-border rounded-2xl p-4">
-              <div className="flex items-center gap-2 mb-4">
-                <User className="w-4 h-4 text-primary" />
-                <p className="text-xs text-primary font-semibold uppercase tracking-wider">Main Identity</p>
-              </div>
-
-              {/* Age is a field of Main Identity itself, beside the other identity facts: the
-                  exact age when it is known (a recorded birthday or the character's saved age),
-                  the recorded age range when that is all the record holds, and an honest dash
-                  when the record carries no age at all. */}
-              <div className="mb-4 text-xs">
-                <p className="text-muted-foreground uppercase tracking-wider mb-1">Age</p>
-                <p className="text-foreground font-medium">{ageLabel || "—"}</p>
-              </div>
-
-              <div className="grid grid-cols-5 gap-4 text-xs">
-                <div>
-                  <p className="text-muted-foreground uppercase tracking-wider mb-1">City</p>
-                  <p className="text-foreground font-medium">{character.city || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground uppercase tracking-wider mb-1">State</p>
-                  <p className="text-foreground font-medium">{character.state || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground uppercase tracking-wider mb-1">Gender</p>
-                  <p className="text-foreground font-medium">{character.gender || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground uppercase tracking-wider mb-1">Ethnicity</p>
-                  <p className="text-foreground font-medium">{(character.ethnicities || []).join(", ") || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground uppercase tracking-wider mb-1">Orientation</p>
-                  <p className="text-foreground font-medium">{character.sexual_orientation || "—"}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-border text-xs">
-                <div className="space-y-3">
-                  <div>
-                    <p className="text-muted-foreground uppercase tracking-wider mb-1">Birthday & Zodiac</p>
-                    {character.birthday ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-foreground font-medium">{format(new Date(character.birthday), "MMM d")}</span>
-                        {zodiacData && <span className="text-lg">{zodiacData.emoji}</span>}
-                      </div>
-                    ) : (
-                      <p className="text-muted-foreground italic">Not set</p>
-                    )}
-                  </div>
-                  <HousingStatusField character={character} />
-                </div>
-                <div>
-                  <HomeLocationField character={character} currentUser={currentUser} />
-                </div>
-              </div>
-            </div>
           </div>
 
         {/* ══ SCROLLABLE COLLAPSIBLE GROUPS ══ */}

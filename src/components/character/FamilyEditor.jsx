@@ -48,7 +48,7 @@ const RELATIONSHIP_TYPES = [
   "mother-in-law", "father-in-law", "sister-in-law", "brother-in-law",
   "sister", "brother", "half-sister", "half-brother",
   "step-mother", "step-father", "step-sister", "step-brother",
-  "cousin", "niece", "nephew", "daughter", "son", "spouse",
+  "cousin", "niece", "nephew", "daughter", "son", "spouse", "ex-spouse",
   "engaged", "significant other", "romantic interest", "other",
   // A family connection that exists, without a determined relationship. Never a title.
   "unknown connection",

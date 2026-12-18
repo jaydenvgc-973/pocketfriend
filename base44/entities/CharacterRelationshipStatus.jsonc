@@ -1,0 +1,119 @@
+{
+  "name": "CharacterRelationshipStatus",
+  "type": "object",
+  "description": "One character's overall romantic standing \u2014 the established Relationship Status shown in the Character Profile's Main Identity block. It is NOT a relationship system and it never replaces the individual bilateral relationships: those stay in Character.fictional_relationships and the Family Member list, and they remain the authority for who a character is actually connected to. This record only holds the status that was deliberately established (by the account holder, or by a character's own development) plus its history, so a status survives even when a character currently has no associated person (Single Dating, Divorced / Separated). When no record exists, the status is read from the character's own existing relationship and family records, and defaults to Single.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "data.owner_email": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "character_id": {
+      "type": "string",
+      "description": "The character whose romantic standing this is. Identity, never a name."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account that owns the character. Only that account reads or changes this record."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "single",
+        "single_dating",
+        "dating",
+        "dating_exclusive",
+        "engaged",
+        "married",
+        "divorced_separated"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "blue",
+        "purple",
+        "pink",
+        "pink",
+        "yellow"
+      ],
+      "description": "single = not in an established dating, exclusive, engaged or married relationship. single_dating = open to exploring romantic possibilities, with or without an associated person. dating = an established mutual romantic relationship. dating_exclusive = an established exclusive relationship. engaged = an established commitment to marry. married = an established marriage. divorced_separated = a previously established committed relationship that ended or entered an established separation."
+    },
+    "associated_character_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Canonical character ids of the people this status is about. For Single and Single Dating this may be empty: those statuses do not require a person, and the people shown there are the character's own romantic interests read from their existing records."
+    },
+    "status_source": {
+      "type": "string",
+      "enum": [
+        "user",
+        "character"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "description": "user = the account holder established this status. character = the character established it through their own development."
+    },
+    "set_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this status was established."
+    },
+    "history": {
+      "type": "array",
+      "default": [],
+      "description": "Every previous status this character held, newest last, with the people it concerned and when it was replaced. Relationship history is preserved here \u2014 a status change never erases what came before.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "associated_character_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          },
+          "changed_by": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "character_id",
+    "owner_email",
+    "status"
+  ]
+}
