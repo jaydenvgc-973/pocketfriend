@@ -1,0 +1,109 @@
+{
+  "name": "SceneInteraction",
+  "type": "object",
+  "description": "The authoritative record of one interaction that actually happened in a Scene, written BEFORE any relationship evaluation relies on it. Its id is the persistent identity of that interaction: retries, refreshes, restarts, reprocessing and recovery all carry the same id, so one interaction can never be judged twice and two identical-looking interactions can never be merged into one. It is not a relationship system and not a narrative record \u2014 the relationship stays in Character.fictional_relationships and the narrative stays in the scene's own messages.",
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account whose scene this interaction happened in."
+    },
+    "client_key": {
+      "type": "string",
+      "description": "The identity the originator minted once for this interaction. A retry of the same interaction carries the same key, so the record is created once and reused instead of duplicated."
+    },
+    "interaction_source": {
+      "type": "string",
+      "description": "Which established scene pathway produced it (scene, observe, scene_moment)."
+    },
+    "location_id": {
+      "type": "string",
+      "description": "The place the interaction happened in, when one was established."
+    },
+    "location_name": {
+      "type": "string"
+    },
+    "activity": {
+      "type": "string",
+      "description": "The activity the people were engaged in, as the scene named it."
+    },
+    "summary": {
+      "type": "string",
+      "description": "What actually happened, in the words of the interaction. Recorded once, at origin."
+    },
+    "participant_character_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Canonical character ids of the people who were actually in this interaction."
+    },
+    "participant_names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the interaction happened. Informational: identity is the record id, never this timestamp."
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When relationship evaluation was handed this interaction. Written only after the record exists."
+    }
+  },
+  "required": [
+    "owner_email",
+    "client_key",
+    "summary"
+  ]
+}

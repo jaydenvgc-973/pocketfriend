@@ -310,9 +310,8 @@ async function claimEvaluation(db, { sourceId, targetId, eventId, source }) {
   }
 }
 
-// ── APPLIED-OUTCOME STATE ─────────────────────────────────────────────────────
-// The meters of one direction, in the shape they are stored, so an intent and the relationship
-// can be compared exactly.
+// ── DURABLE APPLICATION EVIDENCE ──────────────────────────────────────────────
+// The meters of one direction, in the shape they are stored, kept for the audit snapshot.
 function metersOf(rel) {
   const r = rel || {};
   return {
@@ -326,28 +325,32 @@ function metersOf(rel) {
   };
 }
 
-function sameMeters(a, b) {
-  if (!a || !b) return false;
-  return Object.keys(a).every((k) => Math.abs(num(a[k], 0) - num(b[k], 0)) < 0.0001);
-}
+// How many applied interactions one direction keeps as proof. Bounded on purpose: the evidence
+// never grows without limit, and recovery never depends on a value that a later interaction
+// could coincidentally reproduce.
+const EVIDENCE_RING = 12;
 
 /**
- * Was the interrupted run's write actually applied?
+ * The applied-interaction evidence carried by one direction of a relationship.
  *
- *   applied    — the meters are exactly what that write was expected to produce
- *   not_applied— the meters are still exactly what they were before the write
- *   superseded — the meters have moved since, which only a later write can do, so the
- *                interrupted update was applied and then legitimately progressed further
- *
- * This is why recovery does not depend on a single most-recent marker: the intent records what
- * the meters were and what they were to become, so the decision survives any number of later
- * interactions on the same relationship.
+ * These entries are written INSIDE the same document write as the meter values. There is
+ * therefore no window in which the meters moved without the evidence, or the evidence appeared
+ * without the meters — which is what makes "was this specific interaction applied?" answerable
+ * after an interruption instead of inferred from whatever the meters happen to be now.
  */
-function appliedStateOf(currentRel, intent) {
-  const nowMeters = metersOf(currentRel || {});
-  if (sameMeters(nowMeters, intent?.expected_after)) return 'applied';
-  if (sameMeters(nowMeters, intent?.expected_before)) return 'not_applied';
-  return 'superseded';
+function appliedEvidenceOf(rel) {
+  return Array.isArray(rel?.applied_interactions) ? rel.applied_interactions.filter(Boolean) : [];
+}
+
+/** Was THIS interaction applied to THIS direction? Answered from identity, never from values. */
+function wasApplied(rel, eventId) {
+  return appliedEvidenceOf(rel).some((e) => e.event_id === eventId);
+}
+
+/** The evidence ring with this interaction at its head, bounded. */
+function withAppliedEvidence(rel, entry) {
+  return [entry, ...appliedEvidenceOf(rel).filter((e) => e.event_id !== entry.event_id)]
+    .slice(0, EVIDENCE_RING);
 }
 
 /**
@@ -572,38 +575,23 @@ Return one entry for each person, about the other person.`,
             }
           : rels[index];
 
-        // ── DURABLE RECOVERY ────────────────────────────────────────────────────
-        // A recovered claim may carry the intent of the run that died. The intent records what
-        // the meters were and what the write was to produce, so the decision is made from the
-        // relationship as it stands now — not from a single most-recent marker, which a later
-        // legitimate interaction would have overwritten.
-        const priorIntent = claim.row?.apply_intent;
-        if (claim.takeover && priorIntent && priorIntent.event_id === eventId) {
-          const state = appliedStateOf(base, priorIntent);
-          if (state !== 'not_applied') {
-            await completeEvaluation(db, {
-              claim,
-              outcome: 'changed',
-              applied: true,
-              snapshot: metersOf(base),
-              resolution: state === 'applied'
-                ? 'applied_matches_expected_after'
-                : 'applied_superseded_by_later_interaction',
-            });
-            continue;
-          }
-          // not_applied — the write never happened, so it is applied now under this claim.
-        }
-
-        // CORROBORATING MARKER. The ledger above is the authority; this marker on the
-        // relationship is corroboration when the two agree, and is never the sole evidence.
-        if (base.last_evaluated_event_id === eventId) {
+        // ── WAS THIS INTERACTION ALREADY APPLIED? ───────────────────────────────
+        // Answered from this direction's own record of applied interactions — identity, never
+        // meter values. This covers every interruption point:
+        //   • before the write      → no evidence, so it is applied now, once;
+        //   • during the write      → the document write is atomic, so it landed with its
+        //                             evidence or it did not land at all;
+        //   • after the write, before the ledger was completed → evidence present, so the
+        //                             ledger is completed without applying a second time;
+        //   • after later legitimate interactions → the evidence ring still holds this
+        //                             interaction, so it is neither re-applied nor lost.
+        if (wasApplied(base, eventId)) {
           await completeEvaluation(db, {
             claim,
             outcome: 'changed',
             applied: true,
             snapshot: metersOf(base),
-            resolution: 'recovered_from_relationship_marker',
+            resolution: 'applied_confirmed_by_write_evidence',
           });
           continue;
         }
@@ -620,7 +608,6 @@ Return one entry for each person, about the other person.`,
         // circumstances — never gated by, and never created by, a Social Pull value.
         const romanticDelta = bounded(entry.romantic);
 
-        const currentSocialPull = num(base.attraction_level, 0);
         const changed = [...Object.values(deltas), romanticDelta].some((d) => d !== 0);
 
         if (!changed) {
@@ -632,80 +619,143 @@ Return one entry for each person, about the other person.`,
 
         const note = String(entry.what_changed || '').trim();
 
-        const next = {
-          ...base,
-          friendship_level: clamp(num(base.friendship_level, 25) + deltas.friendship),
-          trust_level: clamp(num(base.trust_level, 25) + deltas.trust),
-          respect_level: clamp(num(base.respect_level, 50) + deltas.respect),
-          attraction_level: clamp(currentSocialPull + deltas.social_pull),
-          romantic_level: clamp(num(base.romantic_level, 0) + romanticDelta),
-          tension_level: clamp(num(base.tension_level, 0) + deltas.tension),
-          familiarity_level: clamp(num(base.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0)),
-          last_interaction_summary: note || String(body?.location_name || '') || base.last_interaction_summary || '',
-          last_interaction_at: now,
-          last_evaluated_event_id: eventId,
+        /**
+         * Build the next state of this direction from a FRESH read.
+         *
+         * The verdict for this interaction is fixed, but the meters it is added to are always the
+         * current ones — so a competing legitimate interaction is never overwritten by a stale
+         * base, and this interaction's own progression is never lost to one either.
+         */
+        const buildNext = (from, isNew) => {
+          const at = new Date().toISOString();
+          const source = isNew ? base : from;
+          const friendship = clamp(num(source.friendship_level, 25) + deltas.friendship);
+          const trust = clamp(num(source.trust_level, 25) + deltas.trust);
+          const respect = clamp(num(source.respect_level, 50) + deltas.respect);
+          const socialPull = clamp(num(source.attraction_level, 0) + deltas.social_pull);
+          const romantic = clamp(num(source.romantic_level, 0) + romanticDelta);
+          const tension = clamp(num(source.tension_level, 0) + deltas.tension);
+          const familiarity = clamp(num(source.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0));
+
+          const next = {
+            ...source,
+            friendship_level: friendship,
+            trust_level: trust,
+            respect_level: respect,
+            attraction_level: socialPull,
+            romantic_level: romantic,
+            tension_level: tension,
+            familiarity_level: familiarity,
+            last_interaction_summary: note || String(body?.location_name || '') || source.last_interaction_summary || '',
+            last_interaction_at: at,
+            last_evaluated_event_id: eventId,
+            write_revision: num(source.write_revision, 0) + 1,
+            // The durable evidence, written in the same operation as the values above.
+            applied_interactions: withAppliedEvidence(source, {
+              event_id: eventId,
+              at,
+              deltas: { ...deltas, romantic: romanticDelta },
+              meters_after: {
+                friendship,
+                trust,
+                respect,
+                social_pull: socialPull,
+                romantic,
+                tension,
+                familiarity,
+              },
+            }),
+          };
+
+          // A designation that was independently established (family, coworker, classmate,
+          // romantic, and every other type) is preserved. Only a purely friendship-derived
+          // label follows the Friendship meter.
+          const establishedType = String(source.relationship_type || '').trim().toLowerCase();
+          const establishedDesignation = String(source.designation || '').trim().toLowerCase();
+          const followsFriendship = !source.designation
+            || FRIENDSHIP_DERIVED.has(establishedType)
+            || FRIENDSHIP_DERIVED.has(establishedDesignation);
+          next.designation = followsFriendship ? designationFor(friendship) : source.designation;
+
+          if (isFamily(next.relationship_type)) {
+            next.label_from_target_perspective = reciprocalLabel(next.relationship_type, other.gender);
+            next.is_family = true;
+          }
+          return next;
         };
 
-        // A designation that was independently established (family, coworker, classmate,
-        // romantic, and every other type) is preserved. Only a purely friendship-derived
-        // label follows the Friendship meter.
-        const establishedType = String(base.relationship_type || '').trim().toLowerCase();
-        const establishedDesignation = String(base.designation || '').trim().toLowerCase();
-        const followsFriendship = !base.designation
-          || FRIENDSHIP_DERIVED.has(establishedType)
-          || FRIENDSHIP_DERIVED.has(establishedDesignation);
-        next.designation = followsFriendship ? designationFor(next.friendship_level) : base.designation;
+        // ── COORDINATED WRITE ───────────────────────────────────────────────────
+        // Separate legitimate interactions each keep their own progression. A write is accepted
+        // only once this direction's own record shows it survived: if a competing write replaced
+        // it, this interaction's verdict is applied again on top of the newer values, so nothing
+        // is lost and nothing is applied twice.
+        let applied = false;
+        let clobbered = false;
+        let finalNext = null;
 
-        if (isFamily(next.relationship_type)) {
-          next.label_from_target_perspective = reciprocalLabel(next.relationship_type, other.gender);
-          next.is_family = true;
+        for (let attempt = 0; attempt < 3 && !applied; attempt += 1) {
+          const read = attempt === 0
+            ? [fresh]
+            : await db.entities.Character.filter({ id: self.id }, null, 1).catch(() => []);
+          const current = read?.[0];
+          if (!current) break;
+
+          const currentRels = current.fictional_relationships || [];
+          const currentIndex = currentRels.findIndex((r) => r.related_character_id === other.id);
+          const currentBase = currentIndex === -1 ? base : currentRels[currentIndex];
+
+          // Already applied by a competing attempt or an earlier run: nothing to add.
+          if (wasApplied(currentBase, eventId)) {
+            applied = true;
+            finalNext = currentBase;
+            break;
+          }
+
+          const nextEntry = buildNext(currentBase, currentIndex === -1);
+          const nextRels = currentIndex === -1
+            ? [...currentRels, nextEntry]
+            : currentRels.map((r, i) => (i === currentIndex ? nextEntry : r));
+
+          try {
+            await db.entities.Character.update(self.id, { fictional_relationships: nextRels });
+          } catch (err) {
+            console.warn('[progressSceneRelationships] write failed:', self.name, err?.message);
+            break;
+          }
+
+          // Read back: did THIS write survive, and is its evidence present?
+          const verify = await db.entities.Character.filter({ id: self.id }, null, 1).catch(() => []);
+          const verifyRel = (verify?.[0]?.fictional_relationships || [])
+            .find((r) => r.related_character_id === other.id);
+
+          if (wasApplied(verifyRel, eventId)) {
+            applied = true;
+            finalNext = verifyRel;
+          } else {
+            // A competing write replaced this one, so its meters were built without it. The
+            // verdict is applied again on the newer values rather than being dropped.
+            clobbered = true;
+          }
         }
 
-        const nextRels = index === -1
-          ? [...rels, next]
-          : rels.map((r, i) => (i === index ? next : r));
-
-        // ── APPLY INTENT, WRITTEN BEFORE THE WRITE ──────────────────────────────
-        // Durable proof of what this run was about to apply and what the meters were to become.
-        // If this run dies between here and the outcome write, the next one resolves it from
-        // this record instead of guessing.
-        const expectedBefore = metersOf(base);
-        const expectedAfter = metersOf(next);
-        await db.entities.RelationshipEvaluationLedger.update(claim.claimId, {
-          apply_intent: {
-            event_id: eventId,
-            deltas: { ...deltas, romantic: romanticDelta },
-            expected_before: expectedBefore,
-            expected_after: expectedAfter,
-            decided_at: now,
-          },
-        }).catch((err) => console.warn('[progressSceneRelationships] intent write failed:', err?.message));
-
-        let wrote = true;
-        try {
-          await db.entities.Character.update(self.id, { fictional_relationships: nextRels });
-        } catch (err) {
-          wrote = false;
-          console.warn('[progressSceneRelationships] write failed:', self.name, err?.message);
-        }
-
-        // A failed write leaves the claim PENDING, never changed: the evaluation stays
-        // completable, and the intent above is what lets a later run tell applied from unapplied.
+        // A write that could not be confirmed leaves the claim PENDING, never changed: the
+        // evaluation stays completable, and the evidence ring decides on the next attempt
+        // whether it needs applying at all.
         await completeEvaluation(db, {
           claim,
-          outcome: wrote ? 'changed' : 'pending',
-          applied: wrote,
-          snapshot: wrote ? expectedAfter : null,
-          resolution: claim.takeover ? 'not_applied_retried' : null,
+          outcome: applied ? 'changed' : 'pending',
+          applied,
+          snapshot: applied ? metersOf(finalNext) : null,
+          resolution: applied && clobbered ? 'clobbered_and_reapplied' : null,
         });
-        if (!wrote) continue;
+        if (!applied) continue;
 
         updated.push({
           character: self.name,
           with: other.name,
-          designation: next.designation,
-          social_pull: next.attraction_level,
-          romantic: next.romantic_level,
+          designation: finalNext?.designation,
+          social_pull: finalNext?.attraction_level,
+          romantic: finalNext?.romantic_level,
           deltas: { ...deltas, romantic: romanticDelta },
         });
       }
