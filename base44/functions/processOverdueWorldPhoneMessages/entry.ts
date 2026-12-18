@@ -696,11 +696,18 @@ You're just now getting around to responding. Write a short, natural reply in yo
 
     let nextPosition = previousCursor;
     if (!onlyConversationId && !retrievalFailed) {
-      if (atSetEnd && reached >= scanWindow.length) {
+      // The position may only move past conversations that were actually EXAMINED. When the
+      // response limit stops the run, the conversation it stopped on was entered but never
+      // finished, so it stays at the cursor and is picked up first next run. Advancing past it
+      // would permanently exclude a conversation that was retrieved and never processed.
+      const interruptedByLimit = responsesGenerated >= MAX_RESPONSES_PER_RUN && reached > 0;
+      const examined = interruptedByLimit ? reached - 1 : reached;
+
+      if (atSetEnd && !interruptedByLimit && reached >= scanWindow.length) {
         // The whole set has been covered — start over from the beginning next run.
         nextPosition = { date: null, skip: 0 };
-      } else if (reached > 0) {
-        nextPosition = positionAfter(scanWindow, reached);
+      } else if (examined > 0) {
+        nextPosition = positionAfter(scanWindow, examined);
       } else if (scanWindow.length > 0) {
         // Nothing was examined at all: move past the retrieved window so the next run makes
         // progress instead of stalling on the same records forever.

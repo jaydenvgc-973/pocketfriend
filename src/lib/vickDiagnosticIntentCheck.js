@@ -1,3 +1,5 @@
+import { isServicioHybrid } from '@/lib/servicioHybridClassification';
+
 /**
  * vickDiagnosticIntentCheck.js
  *
@@ -36,12 +38,8 @@ export function hasVickDiagnosticIntent(text) {
  * Uses all five reliable identification signals — never a single-field check.
  */
 export function isVickServicioCharacter(character) {
-  if (!character) return false;
-  if (character.character_type === 'npc_world_service') return true;
-  if (character.is_world_service === true) return true;
-  if (character.diagnostic_only === true) return true;
-  const names = [character.name, character.display_name, character.primary_name]
-    .filter(Boolean)
-    .map(n => n.toLowerCase());
-  return names.some(n => n.includes('vick servicio'));
+  // Every Servicio Hybrid routes through the same investigative bridge. The classification is
+  // shared (see servicioHybridClassification.js), so Vincent Servicio and Vickiel Hammer — who
+  // does not carry the surname — are covered, and any later hybrid inherits it.
+  return isServicioHybrid(character);
 }

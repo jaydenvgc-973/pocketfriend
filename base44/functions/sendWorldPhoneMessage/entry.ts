@@ -239,6 +239,40 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
       }
     }
 
+    // 3b. The sender's ESTABLISHED CONTACTS, across accounts.
+    // Character World Phone is not limited to characters who share an owner_email. An established
+    // contact — one the sender already carries in their relationships or family — may belong to a
+    // different account, and those records are invisible to an owner-scoped query. Resolving from
+    // the contact graph first restores that communication globally without opening a pathway to
+    // anyone the sender has no established connection with.
+    if (!recipient) {
+      const nameLower = effectiveRecipientIdentifier.toLowerCase().trim();
+      const contactIds = [...new Set([
+        ...(sender.fictional_relationships || []).map((r) => r.related_character_id),
+        ...(sender.family_members || []).map((f) => f.character_id),
+      ].filter(Boolean))];
+
+      const contactRecords = [];
+      for (let i = 0; i < contactIds.length; i += 100) {
+        const batch = contactIds.slice(i, i + 100);
+        const found = await base44.asServiceRole.entities.Character
+          .filter({ id: { $in: batch } }, null, 100)
+          .catch(() => []);
+        if (Array.isArray(found)) contactRecords.push(...found);
+      }
+
+      const contactMatch = contactRecords.find((c) =>
+        c.id === effectiveRecipientIdentifier
+        || String(c.name || '').toLowerCase() === nameLower
+        || String(c.display_name || '').toLowerCase() === nameLower
+        || String(c.primary_name || '').toLowerCase() === nameLower
+      );
+      if (contactMatch) {
+        recipient = contactMatch;
+        recipientResolutionPath = 'established_contact_cross_account';
+      }
+    }
+
     // 4. Account-wide name search — exact match only; partial match requires unique result
     // CRITICAL: Must include ALL characters accessible to this account, including:
     //   - npc_world_service characters (e.g. Vick Servicio) which have owner_email = null
@@ -327,8 +361,8 @@ Return ONLY the person's name or "UNKNOWN" — nothing else.`,
     if (!recipient) {
       return Response.json({
         success: false,
-        error: `Recipient not found: "${effectiveRecipientIdentifier}". Character must exist in the app with owner_email=${ownerEmail}.`,
-        resolution_paths_tried: ['direct_id', 'fictional_relationships', 'family_members', 'account_exact_name', 'account_partial_name'],
+        error: `Recipient not found: "${effectiveRecipientIdentifier}". The sender has no established contact by that name or ID, and no character on owner_email=${ownerEmail} matches it.`,
+        resolution_paths_tried: ['direct_id', 'fictional_relationships', 'family_members', 'established_contact_cross_account', 'account_exact_name', 'account_partial_name'],
       });
     }
 

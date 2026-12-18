@@ -34,8 +34,10 @@ export function useSceneRelationshipMoment({ locationName, locationId }) {
         // The place the moment happened in: what makes the interaction a real one.
         location_id: locationId || null,
         source: 'scene',
-        // One moment is one event: the same moment is never judged twice.
-        event_id: `scene:${ids.join('_')}:${Date.now()}`,
+        // One moment is one event. The identity is derived by the service from what the moment
+        // actually is (its people, its place, its content) — never from a processing timestamp,
+        // so re-sending the same moment after a failure is recognised as the same moment and
+        // cannot be credited a second time.
       })
       .catch(() => {})
       .finally(() => { busy.current = false; });

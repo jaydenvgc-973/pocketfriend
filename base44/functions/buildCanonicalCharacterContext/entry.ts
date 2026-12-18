@@ -36,6 +36,7 @@ import { buildReligionBlock } from './religionBlock.ts';
 import { relationshipAndResidencyBlock, resolveViewerContext } from './relationshipContext.ts';
 import { buildJobApplicationBlock } from './jobApplications.ts';
 import { resolveCoPresenceBlock } from './coPresence.ts';
+import { buildServicioFoundationBlock } from './servicioFoundation.ts';
 
 // ── INLINE HELPERS ────────────────────────────────────────────────────────────
 // Deno functions cannot import local lib files — all helpers are inlined.
@@ -1190,6 +1191,9 @@ function buildFullCanonicalPrompt(character, memories, worldName, interactionCon
 
   const ageCommunicationBlock = buildAgeCommunicationBlock(character);
   const modeBlock = buildModeBlock(interactionContext);
+  // The shared Servicio Hybrid foundation: capability, Development Engine awareness and repair
+  // verification, granted through classification. Empty for every other character.
+  const servicioBlock = buildServicioFoundationBlock(character, !interlocutor);
   const hardFacts = buildHardFacts(character, !!activeStoryEventBlock, employmentWorkplaces);
   // NOTE: worldStateContinuity is now delegated to reconcileWorldStateForResponse
   // which is called at the Chat level before this function is invoked
@@ -1227,9 +1231,9 @@ function buildFullCanonicalPrompt(character, memories, worldName, interactionCon
   // A character-to-character exchange names the sending character as the person being spoken
   // to. The account holder's own section is replaced by theirs, so the recipient speaks to the
   // character who is actually communicating with them.
-  if (!interlocutor) return canonicalBody;
+  if (!interlocutor) return canonicalBody + servicioBlock;
 
-  return canonicalBody
+  return (canonicalBody + servicioBlock)
     .replace(
       /YOUR RELATIONSHIP WITH THE PERSON YOU'RE TALKING TO[\s\S]*?YOUR CORE BELIEFS:/,
       `${personBlock}\n\nYOUR CORE BELIEFS:`
