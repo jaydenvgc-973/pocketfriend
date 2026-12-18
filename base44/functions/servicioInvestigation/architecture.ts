@@ -124,7 +124,53 @@ export const FUNCTION_REGISTRY = [
   { name: 'runScopedInvestigation', responsibility: 'Inspects sensitive records for one character within an investigation scope.' },
   { name: 'readCharacterStateSnapshot', responsibility: 'Returns page-facing and database state for one character, for cross-reference.' },
   { name: 'userAccountDiagnostic', responsibility: 'Runs the account health checks used by Account Help & Repair.' },
+  { name: 'servicioInvestigation', responsibility: 'Also retrieves the findings of Settings → Account Help & Repair (userAccountDiagnostic) as one isolated source.' },
+  { name: 'recordImplementationRecord', responsibility: 'Writes one prospective implementation record at the moment a change, repair, completion report, regression, restriction, conflicting rule or verification is observed.' },
 ];
+
+/**
+ * WHAT THE REGISTRY IS, AND WHAT IT IS NOT.
+ *
+ * The registry and the map are MAINTAINED DESCRIPTIONS. They are not live inspection of a
+ * function's current code, and an entry here is never evidence that the function still behaves
+ * as described. Reading a function's source, its deployment history and its configuration is
+ * not available to the application, so an investigation compares a description with what the
+ * records and operations actually show, and says which of the two it used.
+ */
+export const ARCHITECTURE_STATUS = {
+  registry_kind: 'maintained_description',
+  live_introspection_available: false,
+  unavailable_sources: [
+    'Function source code as currently deployed',
+    'Source control history and diffs',
+    'Deployment and release history',
+    'Environment configuration values',
+  ],
+  available_sources: [
+    'ImplementationRecord entries, written at the time of a change',
+    'VickInvestigation entries, written when an investigation actually ran',
+    'The records and operations each system writes, read directly',
+  ],
+  maintenance_rule:
+    'An implementation record carries the systems and function names it affected, so a change is linked to the architecture it touched. A recorded change never overwrites an established requirement: the requirement is compared against the record, and a current restriction is reported as a current restriction until it is shown to be authorised.',
+};
+
+/**
+ * How implementation history is actually recorded.
+ *
+ * There is no observer inside the application that can see the Development Engine edit a file,
+ * and claiming otherwise would be false. What exists is a recording pathway that is called at
+ * the moment a change, repair or verification happens, by the party performing it, and by the
+ * repair pathway that executes an account repair. Records written that way are durable and are
+ * read back by the implementation_records source.
+ */
+export const IMPLEMENTATION_RECORDING = {
+  pathway: 'recordImplementationRecord (administrator), called at the time of the change; also called by the account repair pathway (userAccountDiagnostic) each time it executes a repair action.',
+  retrievable_through: 'servicioInvestigation source implementation_records, and vickRunDiagnostic diagnosticType=servicio_investigation',
+  limitation:
+    'Code edits made by the Development Engine cannot be observed by the application itself. Recording therefore depends on the recorder being called at edit time; a change made without calling it leaves no record, and an empty history means nothing was recorded, never that nothing happened.',
+  not_claimed: 'Automatic observation of code changes does not exist and is not claimed.',
+};
 
 /** Established requirements a current behaviour is compared against. */
 export const ESTABLISHED_REQUIREMENTS = [
@@ -167,8 +213,8 @@ export const ESTABLISHED_REQUIREMENTS = [
   {
     id: 'R7',
     functionality: 'Time authority',
-    requirement: 'All application reasoning, scheduling and diagnosis is performed in Eastern Time. UTC is infrastructure metadata only.',
-    keywords: ['time', 'utc', 'eastern', 'schedule', 'timeline'],
+    requirement: 'Application time is the account\'s own selected time zone, set through Settings and Profile. A World follows its administrator-established world time, and the places inside it follow that World. A real place follows its own time zone, resolved from its actual position. Eastern Time is the established fallback for a location with no applicable assigned zone. UTC is retained for infrastructure timestamps, storage and chronological arithmetic, and is never the authority for a schedule, a presence window or an explanation.',
+    keywords: ['time', 'utc', 'eastern', 'timezone', 'time zone', 'schedule', 'timeline', 'operating hours'],
   },
 ];
 

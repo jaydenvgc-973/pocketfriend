@@ -13,21 +13,14 @@
 
 const BATCH = 100;
 
-/** Eastern Time is the authoritative application time. UTC is never used for reasoning. */
-export function etNow() {
-  return new Date().toLocaleString('en-US', {
-    timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short',
-  }) + ' Eastern';
-}
-
-export function et(iso) {
-  if (!iso) return 'not recorded';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'unreadable timestamp';
-  return d.toLocaleString('en-US', {
-    timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short',
-  }) + ' Eastern';
-}
+/**
+ * Every timestamp below is shown in the authority that governs the record it belongs to —
+ * application time, world time, or the real place's own zone — with the raw infrastructure
+ * value kept beside it so a time-related failure stays investigable. Eastern Time is only ever
+ * the established fallback for a location with no applicable assigned zone.
+ */
+const et = (authority, iso, opts) => describe(authority, iso, opts || { withRaw: true });
+const etNow = (authority) => stamp(authority);
 
 function hoursSince(iso) {
   if (!iso) return null;
@@ -256,7 +249,7 @@ const relationshipRecords = {
 const presenceAndLocation = {
   id: 'presence_and_location',
   label: 'Presence and authoritative location',
-  run: async ({ db, ownerEmail, focusCharacterId }) => {
+  run: async ({ db, ownerEmail, focusCharacterId, authority }) => {
     const query = focusCharacterId ? { id: focusCharacterId } : { owner_email: ownerEmail };
     const chars = await db.entities.Character.filter(query, '-created_date', focusCharacterId ? 1 : 300);
     const byPresence = {};
