@@ -33,7 +33,9 @@ const REL_LEVELS = [
   { key: "chosen_family_level", label: "Chosen Family", color: "text-purple-400" },
 ];
 
-const TABS = ["Occupation", "Education", "Relationships", "Voice"];
+// Relationships are managed in Settings → Edit Relationship Levels, which carries the
+// complete designation options and the cross-account relationship retrieval.
+const TABS = ["Occupation", "Education", "Voice"];
 
 export default function EditCharacterProfile() {
   const queryClient = useQueryClient();
@@ -283,11 +285,9 @@ export default function EditCharacterProfile() {
         company: form.job_training_company,
         position_title: form.job_training_position,
       },
-      // Merge char_relationships into fictional_relationships (keep non-character ones too)
-      fictional_relationships: [
-        ...(selectedChar.fictional_relationships || []).filter(r => !r.related_character_id),
-        ...(form.char_relationships || []),
-      ],
+      // Relationships are managed in Edit Relationship Levels. This page preserves the
+      // character's own established relationship records exactly as they are.
+      fictional_relationships: selectedChar.fictional_relationships || [],
       // Voice
       voice_enabled: form.voice_enabled,
       voice_name: form.voice_name,
@@ -667,87 +667,6 @@ export default function EditCharacterProfile() {
                   hasApiKey={hasApiKey}
                   character={selectedChar}
                 />
-              </div>
-            )}
-
-            {/* RELATIONSHIPS TAB */}
-            {activeTab === "Relationships" && (
-              <div className="space-y-4">
-                <p className="text-xs text-muted-foreground">Define how {selectedChar.name} relates to other characters. Both characters will be updated.</p>
-                {/* Linked characters */}
-                {filteredCharRelationships.map(rel => {
-                  const otherChar = characters.find(c => c.id === rel.related_character_id);
-                  if (!otherChar) return null;
-                  const isExpanded = expandedRelId === rel.related_character_id;
-                  return (
-                    <div key={rel.related_character_id} className="border border-border rounded-xl overflow-hidden">
-                      <div className="flex items-center gap-3 p-3">
-                        <CharacterAvatar character={otherChar} size="sm" />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-foreground">{otherChar.name}</p>
-                          <p className="text-xs text-muted-foreground">{rel.relationship_type}</p>
-                        </div>
-                        <button onClick={() => setExpandedRelId(isExpanded ? null : rel.related_character_id)} className="text-xs text-primary px-2 py-1 rounded-lg hover:bg-primary/10">
-                          {isExpanded ? "Collapse" : "Edit"}
-                        </button>
-                        <button onClick={() => removeCharRelationship(rel.related_character_id)} className="text-muted-foreground hover:text-destructive transition-colors">
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                      {isExpanded && (
-                        <div className="px-3 pb-3 space-y-3 border-t border-border pt-3">
-                          <div className="space-y-3">
-                            {Object.entries(RELATIONSHIP_CATEGORIES).filter(([_, def]) => def).map(([category, categoryDef]) => {
-                              const typesInCat = Object.entries(RELATIONSHIP_TYPES).filter(([_, def]) => def.category === category);
-                              return (
-                                <div key={category} className="space-y-1.5">
-                                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{categoryDef.label}</p>
-                                  <div className="flex flex-wrap gap-2">
-                                    {typesInCat.map(([key, type]) => (
-                                      <button key={key} onClick={() => updateCharRel(rel.related_character_id, "relationship_type", key)}
-                                        className={`px-3 py-1 rounded-full text-xs border transition-colors ${rel.relationship_type === key ? `bg-primary text-primary-foreground border-primary` : "bg-card border-border text-muted-foreground hover:border-primary/40"}`}
-                                        title={type.description}>
-                                        {type.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          {REL_LEVELS.map(({ key, label, color }) => (
-                            <div key={key} className="space-y-1">
-                              <div className="flex justify-between">
-                                <span className={`text-xs font-medium ${color}`}>{label}</span>
-                                <span className="text-xs text-muted-foreground">{rel[key] ?? 0}</span>
-                              </div>
-                              <Slider min={0} max={100} step={1} value={[rel[key] ?? 0]} onValueChange={([v]) => updateCharRel(rel.related_character_id, key, v)} />
-                            </div>
-                          ))}
-                          <div>
-                            <label className="text-xs text-muted-foreground">Relationship note (optional)</label>
-                            <Textarea value={rel.description || ""} onChange={e => updateCharRel(rel.related_character_id, "description", e.target.value)} placeholder="How they know each other, history, current status..." className="rounded-xl min-h-[60px] text-sm resize-none mt-1" />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Add relationship */}
-                <div className="border border-dashed border-border rounded-xl p-3 space-y-2">
-                  <p className="text-xs text-muted-foreground font-medium">Add relationship with:</p>
-                  {otherChars.filter(c => !(form.char_relationships || []).some(r => r.related_character_id === c.id)).map(c => (
-                    <button key={c.id} onClick={() => addCharRelationship(c)} className="w-full flex items-center gap-2 p-2 rounded-lg hover:bg-secondary transition-colors text-left">
-                      <CharacterAvatar character={c} size="sm" />
-                      <span className="text-sm text-foreground">{c.name}</span>
-                      <Plus className="w-3.5 h-3.5 text-primary ml-auto" />
-                    </button>
-                  ))}
-                  {otherChars.filter(c => !(form.char_relationships || []).some(r => r.related_character_id === c.id)).length === 0 && (
-                    <p className="text-xs text-muted-foreground text-center py-2">All characters are linked.</p>
-                  )}
-                </div>
               </div>
             )}
 

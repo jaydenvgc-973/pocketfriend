@@ -61,6 +61,10 @@ Deno.serve(async (req) => {
       ...(fields.scholarship_enabled !== undefined ? { scholarship_enabled: !!fields.scholarship_enabled } : {}),
       ...(fields.tuition_amount !== undefined ? { tuition_amount: fields.tuition_amount } : {}),
       ...(fields.lives_on_campus !== undefined ? { lives_on_campus: !!fields.lives_on_campus } : {}),
+      // The actual residential space this student lives in, never the institution in place of it.
+      ...(fields.residential_unit_id !== undefined
+        ? { residential_unit_id: fields.lives_on_campus === false ? null : (fields.residential_unit_id || null) }
+        : {}),
       // The school keeps this student's class days as its own record of them, so they stay
       // readable to every account that can see the school — a student's own profile cannot
       // be read from another account.
@@ -71,6 +75,33 @@ Deno.serve(async (req) => {
     //    anyone into the property. A non-residential student is never a resident.
     const livesOnCampus = enrolled_students
       .find((s) => s && s.character_id === character_id)?.lives_on_campus === true;
+
+    // ── THE ACTUAL RESIDENTIAL SPACE ────────────────────────────────────────────
+    // A residential student lives in a specific existing dorm or studio of the institution.
+    // The institution is the property, never a substitute for the space the student lives in,
+    // and no space is ever created here to complete an assignment.
+    const units = Array.isArray(school.residential_units) ? school.residential_units : [];
+    const requestedUnitId = fields.residential_unit_id !== undefined ? (fields.residential_unit_id || null) : null;
+    const currentUnit = units.find((u) => (u.occupant_character_ids || []).includes(character_id)) || null;
+    const chosenUnit = requestedUnitId
+      ? (units.find((u) => u.unit_id === requestedUnitId) || null)
+      : (livesOnCampus ? currentUnit : null);
+    if (requestedUnitId && !chosenUnit) {
+      return Response.json({ error: 'That residential space does not exist at this institution' }, { status: 400 });
+    }
+    const nextUnits = units.map((u) => {
+      const has = (u.occupant_character_ids || []).includes(character_id);
+      const shouldHave = livesOnCampus && chosenUnit && u.unit_id === chosenUnit.unit_id;
+      if (shouldHave && !has) {
+        return { ...u, occupant_character_ids: [...(u.occupant_character_ids || []), character_id] };
+      }
+      if (!shouldHave && has) {
+        return { ...u, occupant_character_ids: (u.occupant_character_ids || []).filter((id) => id !== character_id) };
+      }
+      return u;
+    });
+    const unitsChanged = JSON.stringify(nextUnits) !== JSON.stringify(units);
+
     const residents = Array.isArray(school.residents) ? school.residents : [];
     const wasResident = residents.some((r) => r && r.character_id === character_id);
     let nextResidents = residents;
@@ -95,6 +126,7 @@ Deno.serve(async (req) => {
       enrolled_students,
       resident_character_ids: nextResidentIds,
       ...(residentsChanged ? { residents: nextResidents } : {}),
+      ...(unitsChanged ? { residential_units: nextUnits } : {}),
     });
 
     // 3. The student's own enrollment entry — the active one, which the roster reads.
@@ -111,6 +143,13 @@ Deno.serve(async (req) => {
       ...(fields.scholarship_enabled !== undefined ? { scholarship_enabled: !!fields.scholarship_enabled } : {}),
       ...(fields.tuition_amount !== undefined ? { tuition_amount: fields.tuition_amount } : {}),
       ...(fields.lives_on_campus !== undefined ? { lives_on_campus: !!fields.lives_on_campus } : {}),
+      // The same space on the student's own record, so the profile, occupancy, movement and
+      // sleeping all read one residence rather than two versions of it.
+      ...(fields.residential_unit_id !== undefined || fields.lives_on_campus !== undefined
+        ? { residential_unit_id: livesOnCampus ? (requestedUnitId || chosenUnit?.unit_id || null) : null }
+        : {}),
+      institution: school.name,
+      location_name: school.name,
       ...(academicSchedule ? { academic_schedule: academicSchedule } : {}),
       status: 'active',
     };
@@ -123,6 +162,18 @@ Deno.serve(async (req) => {
       characterUpdate.current_home_location_id = location_id;
     } else if (fields.lives_on_campus === false && character.current_home_location_id === location_id) {
       characterUpdate.current_home_location_id = null;
+    }
+    // The profile's education summary and the academic scheduler point at this institution.
+    // An established primary institution is never replaced by editing a second enrollment.
+    if (!character.education_location_id || character.education_location_id === location_id) {
+      characterUpdate.education_location_id = location_id;
+      characterUpdate.education_location_name = school.name;
+    }
+    if (!character.current_school_location_id) {
+      characterUpdate.current_school_location_id = location_id;
+    }
+    if (character.student_status !== 'enrolled') {
+      characterUpdate.student_status = 'enrolled';
     }
     await svc.Character.update(character_id, characterUpdate);
 

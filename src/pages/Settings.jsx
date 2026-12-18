@@ -872,8 +872,8 @@ export default function Settings() {
                 <Briefcase className="w-4 h-4 text-primary" />
               </div>
               <div className="flex-1">
-                <p className="text-sm font-medium text-foreground">Edit Occupation, Education & Relationships</p>
-                <p className="text-xs text-muted-foreground">Job, education, inter-character relationships with bi-directional sync</p>
+                <p className="text-sm font-medium text-foreground">Edit Occupation, Education & Voice</p>
+                <p className="text-xs text-muted-foreground">Job, education and voice settings. Relationships are managed in Edit Relationship Levels</p>
               </div>
             </button>
           </Link>

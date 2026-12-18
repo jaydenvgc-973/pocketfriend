@@ -208,8 +208,22 @@ Deno.serve(async (req) => {
       const lastMsgTime = lastMsg.timestamp || lastMsg.created_date;
       if (!lastMsgTime) continue;
 
-      const ageHours = (Date.now() - new Date(lastMsgTime).getTime()) / 3600000;
-      if (ageHours < overdueHours) continue; // not yet overdue
+      // ── BEAT ALLOWANCE → TWO-DAY CONTINUATION ────────────────────────────────
+      // The established conversation beat allowance is the autonomous beat cycle
+      // (autonomousCharacterSocialBeats: one beat per pair per cooldown), recorded as an
+      // [autonomous_beat] memory. The two-day continuation clock starts when that allowance
+      // was EXHAUSTED — not when the last message arrived — so a newer unread message never
+      // restarts the wait, and a pair whose two days already passed is eligible immediately.
+      const beatMemories = await base44.asServiceRole.entities.CharacterMemory.filter({
+        character_id: lastMsg.sender_character_id,
+        related_character_id: lastMsg.receiver_character_id,
+      }, '-created_date', 20).catch(() => []);
+      const lastBeat = (beatMemories || [])
+        .find(m => String(m?.memory_summary || '').includes('[autonomous_beat]'));
+      const allowanceExhaustedAt = lastBeat?.created_date ? new Date(lastBeat.created_date) : null;
+      const clockStart = allowanceExhaustedAt || new Date(lastMsgTime);
+      const ageHours = (Date.now() - clockStart.getTime()) / 3600000;
+      if (ageHours < overdueHours) continue; // the beat allowance has not yet lapsed
 
       const senderId = lastMsg.sender_character_id;
       const receiverId = lastMsg.receiver_character_id;
@@ -451,6 +465,15 @@ You're just now getting around to responding. Write a short, natural reply in yo
           permanence: 'long_term',
         }).catch(() => null),
       ]);
+
+      // ── RELATIONSHIP PROGRESSION (the same pathway Scenes and World Phone use) ──
+      // The resumed exchange is judged by each character for themselves, through the one
+      // existing progression pathway. Cross-account pairs are supported there.
+      await base44.functions.invoke('progressSceneRelationships', {
+        character_ids: [senderId, receiverId],
+        summary: `${receiver.name} replied to ${sender.name} on World Phone after a pause in the conversation. ${sender.name} had written: "${(lastMsg.content || '').slice(0, 200)}". ${receiver.name} answered: "${replyText.slice(0, 200)}".`,
+        location_name: null,
+      }).catch((err) => console.warn('[processOverdueWorldPhoneMessages] progression failed:', err?.message));
 
       responsesGenerated++;
       processed.push({

@@ -3,6 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { RefreshCw, Check, X, ShoppingBag, Shirt, PawPrint, Car } from "lucide-react";
 import { pickMerchandise, PET_TYPE_OPTIONS } from "@/lib/venueMerchandise.js";
 import { applySceneNeedEvent } from "@/lib/sceneNeedsEffects";
+import { markPurchasedMeal } from "@/lib/sceneMealAvailability";
 
 // A consumable offer that is a meal, in the categories a restaurant actually sells.
 // Groceries are bought to keep — they never restore Hunger by being purchased.
@@ -235,6 +236,13 @@ export default function SceneProductCard({
             locationName: msg.locationName || location?.name || null,
             queryClient,
           }).catch(() => {});
+          // The food that was just paid for is waiting to be eaten. The contextual Eat
+          // activity offers it without charging again, and clears it once it is eaten.
+          markPurchasedMeal({
+            characterId: eaterId,
+            label: msg.item_label,
+            locationName: msg.locationName || location?.name || null,
+          });
         }
       }
       setMessages(prev => prev.map(m =>

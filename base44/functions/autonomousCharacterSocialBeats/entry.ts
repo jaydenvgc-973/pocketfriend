@@ -598,6 +598,15 @@ Deno.serve(async (req) => {
           }).catch(() => null),
         ]);
 
+        // ── RELATIONSHIP PROGRESSION ────────────────────────────────────────────
+        // A World Phone exchange advances the same relationship meters a Scene does, judged
+        // by each character for themselves through the one existing progression pathway.
+        await base44.functions.invoke('progressSceneRelationships', {
+          character_ids: [pair.senderId, pair.receiverId],
+          summary: `${sender.name || sender.display_name} reached out to ${receiver.name || receiver.display_name} on World Phone (${beatType.replace(/_/g, ' ')}): "${messageText.substring(0, 240)}"`,
+          location_name: null,
+        }).catch((err) => console.warn(`[autonomousSocialBeats] progression failed: ${err.message}`));
+
         // Small emotional nudge for meaningful beats
         if (beatType === 'supportive_checkin') {
           await base44.asServiceRole.entities.Character.update(pair.senderId, {

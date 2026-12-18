@@ -12,6 +12,7 @@ import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import BottomNav from "@/components/BottomNav";
 import VoiceSettings from "@/components/character/VoiceSettings";
 import NPCRelationshipEditor from "@/components/character/NPCRelationshipEditor";
+import RelationshipDesignationPicker from "@/components/character/RelationshipDesignationPicker";
 import { resolveRelationshipAvatar } from "@/lib/relationshipAvatarResolver";
 
 const LEVELS = [
@@ -28,6 +29,8 @@ export default function EditCharacterRelationships() {
   const queryClient = useQueryClient();
   const [selectedChar, setSelectedChar] = useState(null);
   const [editingNPC, setEditingNPC] = useState(null);
+  // The complete designation options for one relationship, opened in place.
+  const [designationRel, setDesignationRel] = useState(null);
   const [levels, setLevels] = useState({});
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -158,34 +161,56 @@ export default function EditCharacterRelationships() {
              <div className="space-y-3">
                <div className="flex items-center justify-between">
                  <h3 className="text-sm font-semibold text-foreground">World People</h3>
-                 <Button size="sm" variant="ghost" className="h-8 gap-1 text-xs">
-                   <Plus className="w-3.5 h-3.5" /> Add NPC
-                 </Button>
                </div>
+               <p className="text-[11px] text-muted-foreground">
+                 Every established relationship designation — social, romantic, employment, mentorship, conflict, familial and educational — is managed here. Open a person to edit their levels, or use Type for the full designation list.
+               </p>
                {(selectedChar.fictional_relationships || []).length > 0 ? (
                  <div className="space-y-2">
                    {selectedChar.fictional_relationships.map((npc, idx) => {
                      // Their established avatar, from the same identity references used everywhere else.
                      const { avatarUrl } = resolveRelationshipAvatar(npc, avatarLookupCharacters);
+                     const relKey = npc.related_character_id || `${npc.person_name}_${idx}`;
+                     const designationOpen = designationRel === relKey;
                      return (
-                       <button
-                         key={npc.related_character_id || `${npc.person_name}_${idx}`}
-                         onClick={() => setEditingNPC(npc)}
-                         className="w-full flex items-center gap-3 p-3 rounded-lg bg-secondary/50 border border-border hover:border-primary/40 transition-colors text-left"
-                       >
-                         {avatarUrl ? (
-                           <img src={avatarUrl} alt={npc.person_name} className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
-                         ) : (
-                           <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center flex-shrink-0 text-xs font-semibold text-primary">
-                             {npc.person_name?.[0]?.toUpperCase() || "?"}
+                       <div key={relKey} className="rounded-lg bg-secondary/50 border border-border">
+                         <div className="w-full flex items-center gap-3 p-3">
+                           <button onClick={() => setEditingNPC(npc)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                             {avatarUrl ? (
+                               <img src={avatarUrl} alt={npc.person_name} className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                             ) : (
+                               <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center flex-shrink-0 text-xs font-semibold text-primary">
+                                 {npc.person_name?.[0]?.toUpperCase() || "?"}
+                               </div>
+                             )}
+                             <div className="flex-1 min-w-0">
+                               <p className="text-sm font-medium text-foreground">{npc.person_name}</p>
+                               <p className="text-xs text-muted-foreground">{npc.relationship_type}</p>
+                             </div>
+                           </button>
+                           <button
+                             onClick={() => setDesignationRel(designationOpen ? null : relKey)}
+                             className="text-[11px] text-primary px-2 py-1 rounded-lg hover:bg-primary/10 flex-shrink-0"
+                           >
+                             {designationOpen ? "Close" : "Type"}
+                           </button>
+                           <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                         </div>
+                         {designationOpen && (
+                           <div className="px-3 pb-3">
+                             <RelationshipDesignationPicker
+                               character={selectedChar}
+                               relationship={npc}
+                               onSaved={async () => {
+                                 await queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
+                                 const fresh = await base44.entities.Character.filter({ id: selectedChar.id }).catch(() => []);
+                                 if (fresh?.[0]) setSelectedChar(fresh[0]);
+                               }}
+                               onClose={() => setDesignationRel(null)}
+                             />
                            </div>
                          )}
-                         <div className="flex-1 min-w-0">
-                           <p className="text-sm font-medium text-foreground">{npc.person_name}</p>
-                           <p className="text-xs text-muted-foreground">{npc.relationship_type}</p>
-                         </div>
-                         <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                       </button>
+                       </div>
                      );
                    })}
                  </div>

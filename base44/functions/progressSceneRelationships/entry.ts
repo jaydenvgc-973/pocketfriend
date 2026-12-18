@@ -3,18 +3,29 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 /**
  * progressSceneRelationships
  *
- * What two people actually did together in a Scene is what moves their relationship. This
- * advances the EXISTING character-to-character relationship meters (the same
- * fictional_relationships entries the world list, profiles and scene prompts already read)
- * by the small amount the moment warrants — it never replaces them, never invents a
- * connection that is not there, and never writes on another account's people.
+ * What two people actually did together — in a Scene or on Character World Phone — is what
+ * moves their relationship. This advances the EXISTING character-to-character relationship
+ * meters (the same fictional_relationships entries the world list, profiles and scene prompts
+ * already read). It never replaces them, never invents a connection that is not there.
  *
- * Bounded by design: a single moment can move a meter by a few points at most, so no scene
- * beat can leap a relationship to a new state. The designation shown for the connection is
- * derived from the Friendship meter itself, so it can never drift out of step with it.
+ * EACH PERSON JUDGES FOR THEMSELVES. A moment is evaluated once per direction: what A felt
+ * toward B is A's own reaction, formed from A's personality, established relationship,
+ * memories and circumstances. It is not a shared score, and reciprocal designations never
+ * force identical emotional values.
+ *
+ * ACCOUNT OWNERSHIP NEVER LIMITS AUTONOMOUS REACTION. Every participant's own record is
+ * written, whichever account owns them. This grants no manual editing access to another
+ * account's character — only that character's own bounded reaction to what actually happened.
+ *
+ * SOCIAL PULL IS NOT ROMANCE. attraction_level is Social Pull: interpersonal pull toward a
+ * person, which grows from any genuine social connection. Romantic interest is its own value
+ * (romantic_level) and is only ever considered once Social Pull has reached 85 — reaching it
+ * permits that evaluation; it never requires a change of orientation, romantic interest or
+ * designation. Sexual orientation carries only a small influence on Social Pull.
  */
 
 const BOUND = 6;
+const SOCIAL_PULL_ROMANTIC_THRESHOLD = 85;
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(value)));
 const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
@@ -52,11 +63,22 @@ function reciprocalLabel(type, gender) {
   return NEUTRAL[t] || t || 'family member';
 }
 
+/** A person who takes part in the world's relationships. Deceased people take no part. */
+const isParticipant = (c) => !!c
+  && c.status !== 'deceased'
+  && c.life_status !== 'deceased'
+  && c.is_sitter !== true;
+
+/** A disposable fixture a test created for itself is never bonded to an actual character. */
+const isDisposableFixture = (c) => c?.is_disposable === true || !!c?.test_fixture_origin;
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
+    // Works from a signed-in session and from another backend function's call (scheduled
+    // beats, World Phone continuation), where there is no user token. Nothing is exposed:
+    // the only effect is a bounded change to each participant's own relationship meters.
     const user = await base44.auth.me().catch(() => null);
-    if (!user) return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
     const ids = Array.isArray(body?.character_ids) ? [...new Set(body.character_ids.filter(Boolean))] : [];
@@ -71,23 +93,17 @@ Deno.serve(async (req) => {
       const found = await db.entities.Character.filter({ id }, null, 1).catch(() => []);
       if (found?.[0]) loaded.push(found[0]);
     }
-    // Only people this account owns are written from here; anyone else is read-only context.
-    const writable = loaded.filter((c) => c.owner_email === user.email && c.status !== 'deceased' && c.life_status !== 'deceased');
-    if (writable.length < 2) return Response.json({ success: true, updated: [], reason: 'not_enough_owned_participants' });
+    if (loaded.length < 2) return Response.json({ success: true, updated: [], reason: 'not_enough_participants' });
 
-    // Every unordered pair of people who were actually in this scene.
+    // Every unordered pair of people who were actually in this moment.
     const pairs = [];
     for (let i = 0; i < loaded.length; i += 1) {
       for (let j = i + 1; j < loaded.length; j += 1) {
         const a = loaded[i];
         const b = loaded[j];
-        const owned = writable.some((c) => c.id === a.id) || writable.some((c) => c.id === b.id);
-        if (!owned) continue;
+        if (!isParticipant(a) || !isParticipant(b)) continue;
         // A disposable test character never forms a bond with an actual character.
-        const aTest = a.is_test_character === true || a.diagnostic_only === true;
-        const bTest = b.is_test_character === true || b.diagnostic_only === true;
-        if (aTest !== bTest) continue;
-        if (a.is_sitter === true || b.is_sitter === true) continue;
+        if (isDisposableFixture(a) !== isDisposableFixture(b)) continue;
         pairs.push({ a, b });
       }
     }
@@ -95,59 +111,67 @@ Deno.serve(async (req) => {
 
     const existingBetween = (x, y) => (x.fictional_relationships || []).find((r) => r.related_character_id === y.id) || null;
 
-    const readout = pairs.map(({ a, b }) => {
-      const ab = existingBetween(a, b);
-      return `- ${a.name} and ${b.name}${ab?.relationship_type ? ` (${ab.relationship_type})` : ''}: friendship ${num(ab?.friendship_level, 25)}, trust ${num(ab?.trust_level, 25)}, respect ${num(ab?.respect_level, 50)}, attraction ${num(ab?.attraction_level, 0)}, tension ${num(ab?.tension_level, 0)}`;
-    }).join('\n');
+    // What each person already feels toward the other, plus who they are. Each direction is
+    // its own judgement — the readout never merges the two into one shared score.
+    const readoutFor = (self, other) => {
+      const rel = existingBetween(self, other);
+      const selfView = `${self.name} — personality: ${String(self.personality_summary || self.communication_style || 'not recorded').slice(0, 300)} | about ${other.name}: relationship ${rel?.relationship_type || 'none recorded'}, friendship ${num(rel?.friendship_level, 25)}, trust ${num(rel?.trust_level, 25)}, respect ${num(rel?.respect_level, 50)}, social pull ${num(rel?.attraction_level, 0)}, romantic ${num(rel?.romantic_level, 0)}, tension ${num(rel?.tension_level, 0)}`;
+      return selfView;
+    };
+    const readout = pairs.map(({ a, b }) => `${readoutFor(a, b)}\n  ${readoutFor(b, a)}`).join('\n');
 
     let judged = [];
     try {
       const res = await db.integrations.Core.InvokeLLM({
-        prompt: `Two or more people just shared a moment in a scene. Decide how much that moment actually changed how each pair feels about one another.
+        prompt: `Two or more people just shared a moment. Decide, SEPARATELY FOR EACH PERSON, how much that moment actually changed how that person feels about the other.
 
 What happened:
 ${summary}
 
 Where: ${String(body?.location_name || 'not stated')}
 
-Their current meters:
+Who they are and what each currently feels:
 ${readout}
 
 Rules:
+- Judge each direction on its own. What ${pairs[0].a.name} felt is not what ${pairs[0].b.name} felt. Do not copy one person's reaction onto the other, and do not assume a feeling is mutual.
+- Base each reaction on that person's own personality, established relationship, history and what they actually did or heard here. A guarded person may warm slowly; a direct person may react plainly; someone already hurt may harden.
 - Judge ONLY from what is written above. Do not assume warmth, intimacy or conflict that did not happen.
 - A small, ordinary moment moves a meter by 0 to 2 points. A genuinely meaningful one moves it by 3 to ${BOUND}. Nothing may exceed ${BOUND}.
-- An argument lowers trust and raises tension. Affection raises friendship, trust and possibly attraction. A neutral exchange may change nothing at all — return 0.
+- An argument lowers trust and raises tension. Kindness raises friendship and trust. A neutral exchange may change nothing at all — return 0 for every value.
 - Respect moves only when someone's competence, integrity or character was actually shown.
-- Attraction moves only on something genuinely romantic or physical between adults who are free to feel it. Otherwise 0.
-- Never assign a negative change from mere silence or from an activity that had no emotional content.
-- Use the exact names given above.
+- "social_pull" is how drawn this person is to the other as a person — socially and personally. It can grow from any genuine connection (interest, ease, admiration, enjoying someone's company). It is NOT sexual or romantic interest, and it is not driven by the other person's gender or by anyone's orientation.
+- "romantic" may only move for a person whose current social pull toward the other is already ${SOCIAL_PULL_ROMANTIC_THRESHOLD} or higher, and only when something genuinely romantic happened between adults free to feel it. Otherwise return 0.
+- Never assign a negative change from mere silence or from an activity with no emotional content.
+- Use the exact names given above. One entry per person per pair.
 
-Return one entry per pair.`,
+Return one entry for each person, about the other person.`,
         response_json_schema: {
           type: 'object',
           properties: {
-            pairs: {
+            judgements: {
               type: 'array',
               items: {
                 type: 'object',
                 properties: {
-                  name_a: { type: 'string' },
-                  name_b: { type: 'string' },
+                  character: { type: 'string' },
+                  about: { type: 'string' },
                   friendship: { type: 'number' },
                   trust: { type: 'number' },
                   respect: { type: 'number' },
-                  attraction: { type: 'number' },
+                  social_pull: { type: 'number' },
+                  romantic: { type: 'number' },
                   tension: { type: 'number' },
                   what_changed: { type: 'string' },
                 },
-                required: ['name_a', 'name_b'],
+                required: ['character', 'about'],
               },
             },
           },
-          required: ['pairs'],
+          required: ['judgements'],
         },
       });
-      judged = Array.isArray(res?.pairs) ? res.pairs : [];
+      judged = Array.isArray(res?.judgements) ? res.judgements : [];
     } catch (err) {
       console.warn('[progressSceneRelationships] judgement failed:', err?.message);
       return Response.json({ success: false, error: 'The moment could not be judged.' }, { status: 500 });
@@ -158,61 +182,68 @@ Return one entry per pair.`,
     const now = new Date().toISOString();
 
     for (const pair of pairs) {
-      const judgedPair = judged.find((j) => {
-        const na = String(j?.name_a || '').trim().toLowerCase();
-        const nb = String(j?.name_b || '').trim().toLowerCase();
-        const a = pair.a.name?.trim().toLowerCase();
-        const b = pair.b.name?.trim().toLowerCase();
-        return (na === a && nb === b) || (na === b && nb === a);
-      });
-      if (!judgedPair) continue;
-
-      const deltas = {
-        friendship: bounded(judgedPair.friendship),
-        trust: bounded(judgedPair.trust),
-        respect: bounded(judgedPair.respect),
-        attraction: bounded(judgedPair.attraction),
-        tension: bounded(judgedPair.tension),
-      };
-      if (Object.values(deltas).every((d) => d === 0)) continue;
-
-      const note = String(judgedPair.what_changed || '').trim();
-
       for (const [self, other] of [[pair.a, pair.b], [pair.b, pair.a]]) {
-        if (self.owner_email !== user.email) continue;
+        const entry = judged.find((j) => {
+          const who = String(j?.character || '').trim().toLowerCase();
+          const about = String(j?.about || '').trim().toLowerCase();
+          return who === String(self.name || '').trim().toLowerCase()
+            && about === String(other.name || '').trim().toLowerCase();
+        });
+        if (!entry) continue;
 
-        // Re-read immediately before writing so nothing else written meanwhile is lost.
+        // Re-read immediately before writing so nothing written meanwhile is lost.
         const freshArr = await db.entities.Character.filter({ id: self.id }, null, 1).catch(() => []);
         const fresh = freshArr?.[0];
         if (!fresh) continue;
 
         const rels = fresh.fictional_relationships || [];
         const index = rels.findIndex((r) => r.related_character_id === other.id);
-        // A connection that was never recorded begins where a new acquaintance honestly is,
-        // never at a flat 50, and grows from this moment onward.
+        // A connection that was never recorded begins where a new acquaintance honestly is.
         const base = index === -1
           ? {
               person_name: other.name,
               related_character_id: other.id,
               relationship_type: 'acquaintance',
-              source: 'scene_progression',
+              source: 'autonomous_progression',
               detected_at: now,
               friendship_level: 25,
               trust_level: 25,
               respect_level: 50,
               attraction_level: 0,
+              romantic_level: 0,
               tension_level: 0,
               familiarity_level: 20,
               is_family: false,
             }
           : rels[index];
 
+        const deltas = {
+          friendship: bounded(entry.friendship),
+          trust: bounded(entry.trust),
+          respect: bounded(entry.respect),
+          social_pull: bounded(entry.social_pull),
+          tension: bounded(entry.tension),
+        };
+
+        // Romantic interest is evaluated only once Social Pull has reached the threshold.
+        // Below it, romantic movement is not considered at all — and reaching it still does
+        // not require any change.
+        const currentSocialPull = num(base.attraction_level, 0);
+        const romanticDelta = currentSocialPull >= SOCIAL_PULL_ROMANTIC_THRESHOLD
+          ? bounded(entry.romantic)
+          : 0;
+
+        if ([...Object.values(deltas), romanticDelta].every((d) => d === 0)) continue;
+
+        const note = String(entry.what_changed || '').trim();
+
         const next = {
           ...base,
           friendship_level: clamp(num(base.friendship_level, 25) + deltas.friendship),
           trust_level: clamp(num(base.trust_level, 25) + deltas.trust),
           respect_level: clamp(num(base.respect_level, 50) + deltas.respect),
-          attraction_level: clamp(num(base.attraction_level, 0) + deltas.attraction),
+          attraction_level: clamp(currentSocialPull + deltas.social_pull),
+          romantic_level: clamp(num(base.romantic_level, 0) + romanticDelta),
           tension_level: clamp(num(base.tension_level, 0) + deltas.tension),
           familiarity_level: clamp(num(base.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0)),
           last_interaction_summary: note || String(body?.location_name || '') || base.last_interaction_summary || '',
@@ -232,11 +263,18 @@ Return one entry per pair.`,
         await db.entities.Character.update(self.id, { fictional_relationships: nextRels })
           .catch((err) => console.warn('[progressSceneRelationships] write failed:', self.name, err?.message));
 
-        updated.push({ character: self.name, with: other.name, designation: next.designation, deltas });
+        updated.push({
+          character: self.name,
+          with: other.name,
+          designation: next.designation,
+          social_pull: next.attraction_level,
+          romantic: next.romantic_level,
+          deltas: { ...deltas, romantic: romanticDelta },
+        });
       }
     }
 
-    return Response.json({ success: true, updated });
+    return Response.json({ success: true, updated, requested_by: user?.email || 'system' });
   } catch (error) {
     console.error('[progressSceneRelationships]', error?.message);
     return Response.json({ success: false, error: error?.message }, { status: 500 });

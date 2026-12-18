@@ -126,7 +126,11 @@ export async function applySceneNeedEvent({
   // the world-service exclusion, the satiated cap and the memory of eating.
   const meal = mealSize || (action ? mealSizeForAction(action) : null);
   if (meal) {
-    const key = `eat:${person.id}`;
+    // One MEAL is credited once — the purchase and the narrative describing that same meal.
+    // The key is the meal itself, never the person alone: a different legitimate meal later
+    // is a different event and still earns its Hunger benefit.
+    const mealIdentity = String(action?.id || action?.label || statement || meal).trim().toLowerCase().slice(0, 80);
+    const key = `eat:${person.id}:${meal}:${mealIdentity}:${String(locationName || '').toLowerCase()}`;
     if (alreadyApplied(key, now)) return null;
     recentWrites.set(key, now);
     try {

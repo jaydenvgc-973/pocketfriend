@@ -354,6 +354,14 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
       end_date: student.end_date ? new Date(student.end_date).toISOString().slice(0, 10) : '',
       scholarship_enabled: student.scholarship_enabled || false,
       lives_on_campus: student.lives_on_campus || false,
+      // The actual space this student lives in, so an established enrollment can be
+      // completed or corrected without withdrawing and re-enrolling.
+      residential_unit_id: student.residential_unit_id || '',
+      residence_kind: (() => {
+        const unit = (location?.residential_units || []).find(u => u.unit_id === student.residential_unit_id);
+        const text = `${unit?.residence_type || ''} ${unit?.unit_name || ''}`.toLowerCase();
+        return /studio/.test(text) ? 'studio' : 'dorm';
+      })(),
       // Read from this student's own enrollment record — the location roster does not keep it.
       academic_schedule: scheduleToDayMap(
         studentAcademicSchedule(resolvePerson(student.character_id), location, student)
@@ -371,6 +379,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
     const newScholarship = editFields.scholarship_enabled;
     const newLivesOnCampus = editFields.lives_on_campus || false;
     const prevLivesOnCampus = student.lives_on_campus || false;
+    const newResidentialUnitId = newLivesOnCampus ? (editFields.residential_unit_id || null) : null;
 
     // One write, server-side: the school's roster row, this student's enrollment record and
     // any campus residency change. A school shared across accounts belongs to its own owner,
@@ -386,6 +395,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
             scholarship_enabled: newScholarship,
             tuition_amount: newScholarship ? 0 : (location.tuition_cost || 0),
             lives_on_campus: newLivesOnCampus,
+            residential_unit_id: newResidentialUnitId,
           }
         : s
     );
@@ -402,6 +412,7 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
           scholarship_enabled: newScholarship,
           tuition_amount: newScholarship ? 0 : (location.tuition_cost || 0),
           lives_on_campus: newLivesOnCampus,
+          residential_unit_id: newResidentialUnitId,
           ...(academicScheduling ? { academic_schedule: dayMapToSchedule(editFields.academic_schedule) } : {}),
         },
       });
@@ -989,10 +1000,61 @@ export default function SchoolEnrollmentSection({ location, onUpdate, peopleById
                             </button>
                           </div>
                           {editFields.lives_on_campus && (
-                            <p className="text-xs text-blue-400/80">Character's home will be set to this campus.</p>
+                            <p className="text-xs text-blue-400/80">Choose the actual space they live in. Their home becomes this campus and that residence.</p>
                           )}
                         </div>
                       )}
+                      {/* The specific residential space — Dorm or Studio — for an existing
+                          residential enrollment. Read from the institution's own residences;
+                          nothing is created here. */}
+                      {residencyMode !== 'non_residential' && (editFields.lives_on_campus || residencyMode === 'always_residential') && (() => {
+                        const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+                        const kindOf = (u) => {
+                          const text = `${u?.residence_type || ''} ${u?.unit_name || ''}`.toLowerCase();
+                          if (/studio/.test(text)) return 'studio';
+                          if (/dorm|residence hall|student housing|shared room|suite/.test(text)) return 'dorm';
+                          return null;
+                        };
+                        const kind = editFields.residence_kind || 'dorm';
+                        const kindUnits = units.filter(u => kindOf(u) === kind);
+                        return (
+                          <div className="space-y-1">
+                            <label className="text-xs text-muted-foreground uppercase tracking-wider block">Where they live</label>
+                            <div className="flex gap-2">
+                              {['dorm', 'studio'].map(k => (
+                                <button
+                                  key={k}
+                                  type="button"
+                                  onClick={() => setEditFields(p => ({ ...p, residence_kind: k, residential_unit_id: '' }))}
+                                  className={`flex-1 py-1.5 rounded-lg text-xs border capitalize transition-colors ${
+                                    kind === k
+                                      ? 'bg-primary/10 border-primary/50 text-primary'
+                                      : 'bg-card border-border text-muted-foreground hover:border-primary/30'
+                                  }`}
+                                >
+                                  {k}
+                                </button>
+                              ))}
+                            </div>
+                            {kindUnits.length === 0 ? (
+                              <p className="text-xs text-amber-500">
+                                No {kind}s exist at this institution. Nothing is created automatically — the space has to exist here first.
+                              </p>
+                            ) : (
+                              <select
+                                value={editFields.residential_unit_id || ''}
+                                onChange={e => setEditFields(p => ({ ...p, residential_unit_id: e.target.value }))}
+                                className="w-full h-8 px-2 rounded-lg bg-background border border-border text-xs text-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                              >
+                                <option value="">Choose a {kind}</option>
+                                {kindUnits.map(u => (
+                                  <option key={u.unit_id} value={u.unit_id}>{u.unit_name}</option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {residencyMode === 'always_residential' && (
                         <div className="flex items-center gap-2 p-2 rounded-lg bg-blue-500/5 border border-blue-500/30">
                           <Home className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
