@@ -41,7 +41,7 @@ export function buildOwnShareCharacters(characters, ownerEmail) {
     collected.push({
       id: character.id,
       name: displayNameOf(character),
-      avatar_url: character.avatar_url || null,
+      avatar_url: character.avatar_url || character.image_avatar_url || null,
       is_other_account: false,
     });
   });
@@ -62,7 +62,7 @@ export function buildOtherAccountCharacters(characters, ownerEmail) {
     collected.push({
       id: character.id,
       name: displayNameOf(character),
-      avatar_url: character.avatar_url || null,
+      avatar_url: character.avatar_url || character.image_avatar_url || null,
       is_other_account: true,
     });
   });

@@ -14,6 +14,7 @@ import VoiceSettings from "@/components/character/VoiceSettings";
 import NPCRelationshipEditor from "@/components/character/NPCRelationshipEditor";
 import RelationshipDesignationPicker from "@/components/character/RelationshipDesignationPicker";
 import { resolveRelationshipAvatar } from "@/lib/relationshipAvatarResolver";
+import { loadLinkedCharacterRecords } from "@/lib/linkedCharacterRecords";
 
 const LEVELS = [
   { key: "user_respect_level", label: "Respect", color: "text-blue-400" },
@@ -54,11 +55,11 @@ export default function EditCharacterRelationships() {
 
   const { data: extraLinkedCharacters = [] } = useQuery({
     queryKey: ["relationshipLinkedCharacters", missingLinkedIds.join(",")],
-    queryFn: async () => {
-      if (missingLinkedIds.length === 0) return [];
-      const res = await base44.entities.Character.filter({ id: { $in: missingLinkedIds } }).catch(() => []);
-      return Array.isArray(res) ? res : (res?.items || []);
-    },
+    // A character on another account is invisible to a user-scoped Character query, so a
+    // linked cross-account person would otherwise be shown with initials. The verified
+    // contact-graph pathway returns the records this character's own relationships already
+    // point at — nothing outside that graph.
+    queryFn: () => loadLinkedCharacterRecords(missingLinkedIds),
     enabled: missingLinkedIds.length > 0,
   });
 

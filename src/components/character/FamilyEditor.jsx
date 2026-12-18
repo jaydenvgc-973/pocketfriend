@@ -7,6 +7,7 @@ import { resolveCanonicalPerson } from "@/lib/canonicalPersonResolver";
 import { syncReciprocalFamilyEntries } from "@/lib/familyReciprocity";
 import { familyConnectionDescription, familyDesignationLabel } from "@/lib/familyDesignations";
 import ImageLightbox from "@/components/ui/ImageLightbox";
+import { characterAvatarUrl } from "@/lib/linkedCharacterRecords";
 
 /**
  * Calculate the current age of a family member.
@@ -247,7 +248,11 @@ async function syncFamilyToRelationships(character, familyMembers, currentUser) 
   return [...deduplicatedNonFamily, ...familyEntries];
 }
 
-export default function FamilyEditor({ character, readOnly = false, allCharacters = [], currentUser = null, userSettings = null }) {
+export default function FamilyEditor({ character, readOnly = false, allCharacters = [], currentUser = null, userSettings = null, avatarLookupCharacters = null }) {
+  // Display lookup only: it also holds the records behind people on other accounts, whose
+  // established avatars a user-scoped roster list cannot see. Adding, linking and age logic
+  // keep using allCharacters.
+  const avatarLookup = avatarLookupCharacters || allCharacters;
   // currentUser is passed from parent (CharacterProfile) and used for Character record creation
   const queryClient = useQueryClient();
   const [members, setMembers] = useState(() => withStableIds(character.family_members || []));
@@ -296,7 +301,13 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
     const activeChar = allCharacters.find(c =>
       c.name?.trim().toLowerCase() === memberName?.trim().toLowerCase()
     );
-    return activeChar?.avatar_url || null;
+    if (activeChar?.avatar_url) return activeChar.avatar_url;
+    // A family member on another account is not in the roster list; their established
+    // avatar still belongs on their row.
+    const linked = avatarLookup.find(c =>
+      c.name?.trim().toLowerCase() === memberName?.trim().toLowerCase()
+    );
+    return characterAvatarUrl(linked) || null;
   };
 
 
@@ -1028,7 +1039,10 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
                   const activeChar = allCharacters.find(c =>
                     c.name?.trim().toLowerCase() === member.name?.trim().toLowerCase()
                   );
-                  const displayUrl = activeChar?.avatar_url || member.photo_url;
+                  const avatarChar = activeChar || avatarLookup.find(c =>
+                    c.name?.trim().toLowerCase() === member.name?.trim().toLowerCase()
+                  );
+                  const displayUrl = characterAvatarUrl(avatarChar) || member.photo_url;
                   const isActiveChar = !!activeChar;
                   return displayUrl ? (
                     <button onClick={() => setLightboxSrc(displayUrl)} className="relative flex-shrink-0 group">

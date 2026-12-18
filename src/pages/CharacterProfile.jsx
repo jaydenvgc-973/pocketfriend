@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import ImageLightbox from "@/components/ui/ImageLightbox";
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import BelongingsPanel from "@/components/property/BelongingsPanel";
 import CollapsibleProfileSection from "@/components/character/CollapsibleProfileSection";
 import { useNavigate } from "react-router-dom";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
+import { loadLinkedCharacterRecords, characterAvatarUrl } from "@/lib/linkedCharacterRecords";
 import BottomNav from "@/components/BottomNav";
 import FamilyEditor from "@/components/character/FamilyEditor";
 import CharacterFeelingsCard from "@/components/character/CharacterFeelingsCard";
@@ -244,6 +245,38 @@ export default function CharacterProfile() {
     enabled: !!currentUser?.email,
     staleTime: 120000,
   });
+
+  // People this character's own relationships and family point at, including characters
+  // from other accounts. Another account's record is invisible to a user-scoped query, so
+  // without these the person is shown with initials — or dropped from the list entirely —
+  // even though their avatar already exists. Retrieved through the established verified
+  // contact-graph pathway: only IDs this character already references, never a global search.
+  const missingLinkedIds = useMemo(() => {
+    const known = new Set(allCharacters.map((c) => c.id));
+    const ids = [
+      ...(character?.fictional_relationships || []),
+      ...(character?.family_members || []),
+    ]
+      .map((entry) => entry.related_character_id || entry.character_id)
+      .filter((id) => id && !known.has(id));
+    return [...new Set(ids)];
+  }, [character?.fictional_relationships, character?.family_members, allCharacters]);
+
+  const { data: linkedRecords = [] } = useQuery({
+    queryKey: ["profileLinkedCharacters", missingLinkedIds.join(",")],
+    queryFn: () => loadLinkedCharacterRecords(missingLinkedIds),
+    enabled: missingLinkedIds.length > 0,
+    staleTime: 120000,
+  });
+
+  // Display lookup only. Pickers and edit surfaces keep using allCharacters, so nobody
+  // gains a way to reach a character their own records do not already reference.
+  const avatarLookupCharacters = useMemo(
+    () => [...allCharacters, ...linkedRecords].filter(
+      (c, i, arr) => arr.findIndex((x) => x.id === c.id) === i
+    ),
+    [allCharacters, linkedRecords]
+  );
 
   const { data: userSettings = [] } = useQuery({
     queryKey: ["userSettings", currentUser?.email || ""],
@@ -561,6 +594,7 @@ export default function CharacterProfile() {
         onClose={() => setShowEditSettings(false)}
         character={character}
         allCharacters={allCharacters}
+        avatarLookupCharacters={avatarLookupCharacters}
         currentUser={currentUser}
       />
       <CharacterDeathModal
@@ -1174,7 +1208,7 @@ export default function CharacterProfile() {
           )}
 
           <CollapsibleProfileSection icon={Users} title="Family">
-            <FamilyEditor character={character} readOnly={false} allCharacters={allCharacters} currentUser={currentUser} userSettings={userSettings[0]} />
+            <FamilyEditor character={character} readOnly={false} allCharacters={allCharacters} avatarLookupCharacters={avatarLookupCharacters} currentUser={currentUser} userSettings={userSettings[0]} />
           </CollapsibleProfileSection>
 
           {character.family_history && (
@@ -1188,13 +1222,13 @@ export default function CharacterProfile() {
               {(character.fictional_relationships || [])
                 .filter(r => {
                   if (!r.related_character_id) return false;
-                  const lc = allCharacters.find(c => c.id === r.related_character_id);
+                  const lc = avatarLookupCharacters.find(c => c.id === r.related_character_id);
                   if (!lc) return false;
                   // Show ONLY active playable characters in this high-intensity metrics list
                   return lc.character_type === "active_created_character";
                 })
                 .map((rel, idx) => {
-                  const linkedChar = allCharacters.find(c => c.id === rel.related_character_id);
+                  const linkedChar = avatarLookupCharacters.find(c => c.id === rel.related_character_id);
                   return (
                     <div key={idx} className="pb-4 border-b border-border last:border-b-0">
                       <div className="flex items-center gap-3 mb-3">
@@ -1249,7 +1283,7 @@ export default function CharacterProfile() {
                   // User-participant entries: participant_type:"user" with null related_character_id — always show
                   if (r.participant_type === 'user' || r._is_user) return true;
                   if (!r.related_character_id) return true;
-                  const linked = allCharacters.find(c => c.id === r.related_character_id);
+                  const linked = avatarLookupCharacters.find(c => c.id === r.related_character_id);
                   if (!linked) return true;
                   // Only active playable characters go in "Characters They Know" — everyone else (including npc_world_service) stays here
                   return linked.character_type !== "active_created_character";
@@ -1266,9 +1300,14 @@ export default function CharacterProfile() {
                     {deduped.map((rel, idx) => {
                       // USER-PARTICIPANT: resolve avatar from live User Profile, not the cached entry.
                       const isUserParticipant = rel.participant_type === 'user' || rel._is_user === true;
+                      // The entry's own stored avatar first, then the linked character's
+                      // established avatar — including a character on another account.
                       const displayAvatarUrl = isUserParticipant
                         ? liveUserAvatarUrl
-                        : (rel.avatar_url || rel.photo_url || null);
+                        : (rel.avatar_url
+                          || rel.photo_url
+                          || characterAvatarUrl(avatarLookupCharacters.find(c => c.id === rel.related_character_id))
+                          || null);
                       return (
                       <div key={idx} className="pb-5 border-b border-border last:border-b-0 space-y-2">
                         <div className="flex items-start justify-between gap-2">

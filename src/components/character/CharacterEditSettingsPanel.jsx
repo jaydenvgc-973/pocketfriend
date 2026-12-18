@@ -6,6 +6,7 @@ import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import { EditableTextField, EditableSelectField, EditableEthnicityField } from "@/components/character/ProfileFieldEditor";
 import { calculateBirthdateForAge, resolveAgeYears, ageFromBirthday, zodiacSignFromDate } from "@/lib/zodiacUtils";
+import { characterAvatarUrl } from "@/lib/linkedCharacterRecords";
 
 const NEEDS_DEF = [
   { label: "Hunger",    key: "hunger_value",        dbKey: "hunger",    emoji: "🍽️" },
@@ -256,7 +257,8 @@ function GhostLinkModal({ npc, allCharacters, character, onConfirm, onCancel }) 
 }
 
 // ── People In Their World Editor ──────────────────────────────────────────────
-function WorldPeopleEditor({ character, allCharacters, onMoveToKnown, currentUser }) {
+function WorldPeopleEditor({ character, allCharacters, onMoveToKnown, currentUser, avatarLookupCharacters = null }) {
+  const avatarLookup = avatarLookupCharacters || allCharacters;
   const queryClient = useQueryClient();
   const [linkingNpc, setLinkingNpc] = useState(null);
   const [linkError, setLinkError] = useState(null);
@@ -365,12 +367,16 @@ function WorldPeopleEditor({ character, allCharacters, onMoveToKnown, currentUse
           : [];
         const isGhost = possibleMatches.length > 0;
         const linkedNpc = rel.related_character_id ? allCharacters.find(c => c.id === rel.related_character_id) : null;
+        // Another account's record is not in the roster list; its established avatar still
+        // belongs on this person's row.
+        const linkedAvatar = linkedNpc?.avatar_url
+          || characterAvatarUrl(avatarLookup.find(c => c.id === rel.related_character_id));
 
         return (
           <div key={i} className={`rounded-xl border px-3 py-2.5 space-y-1.5 ${isGhost ? "border-amber-500/40 bg-amber-500/5" : "border-border bg-secondary/30"}`}>
             <div className="flex items-center gap-2">
-              {rel.avatar_url || rel.photo_url || linkedNpc?.avatar_url
-                ? <img src={rel.avatar_url || rel.photo_url || linkedNpc?.avatar_url} alt={rel.person_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
+              {rel.avatar_url || rel.photo_url || linkedAvatar
+                ? <img src={rel.avatar_url || rel.photo_url || linkedAvatar} alt={rel.person_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
                 : <div className="w-7 h-7 rounded-full bg-primary/15 flex items-center justify-center flex-shrink-0"><span className="text-[10px] font-bold text-primary">{rel.person_name?.[0]?.toUpperCase()}</span></div>
               }
               <div className="flex-1 min-w-0">
@@ -437,8 +443,9 @@ function WorldPeopleEditor({ character, allCharacters, onMoveToKnown, currentUse
 }
 
 // ── Characters They Know Editor ───────────────────────────────────────────────
-function KnownCharactersEditor({ character, allCharacters, onMoveToWorld }) {
+function KnownCharactersEditor({ character, allCharacters, onMoveToWorld, avatarLookupCharacters = null }) {
   const queryClient = useQueryClient();
+  const avatarLookup = avatarLookupCharacters || allCharacters;
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef(null);
 
@@ -508,10 +515,14 @@ function KnownCharactersEditor({ character, allCharacters, onMoveToWorld }) {
       <div className="space-y-2">
         {linked.map((rel, i) => {
           const char = allCharacters.find(c => c.id === rel.related_character_id);
+          // A character on another account is not in the roster list; its established
+          // avatar still belongs on this person's row.
+          const resolvedAvatar = characterAvatarUrl(char)
+            || characterAvatarUrl(avatarLookup.find(c => c.id === rel.related_character_id));
           return (
             <div key={i} className="flex items-center gap-2 bg-secondary/50 rounded-xl px-3 py-2">
-              {char?.avatar_url
-                ? <img src={char.avatar_url} alt={rel.person_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
+              {resolvedAvatar
+                ? <img src={resolvedAvatar} alt={rel.person_name} className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
                 : <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0"><span className="text-[10px] font-bold text-primary">{rel.person_name?.[0]}</span></div>
               }
               <div className="flex-1 min-w-0">
@@ -1060,8 +1071,12 @@ function SleepDebtEditor({ character }) {
 }
 
 // ── Main Panel ────────────────────────────────────────────────────────────────
-export default function CharacterEditSettingsPanel({ isOpen, onClose, character, allCharacters, currentUser }) {
+export default function CharacterEditSettingsPanel({ isOpen, onClose, character, allCharacters, currentUser, avatarLookupCharacters = null }) {
   const queryClient = useQueryClient();
+  // Display lookup only: it also holds the records behind people on other accounts, whose
+  // established avatars a user-scoped roster list cannot see. Editing and picking still
+  // use allCharacters, so nobody gains access to a character their records do not reference.
+  const avatarLookup = avatarLookupCharacters || allCharacters;
 
   // Move a relationship from "People In Their World" → "Characters They Know"
   // (sets a placeholder related_character_id removal — just clears the npc flag by opening the link modal;
@@ -1207,7 +1222,7 @@ export default function CharacterEditSettingsPanel({ isOpen, onClose, character,
                   <p className="text-[10px] font-semibold text-primary/70 uppercase tracking-widest">People In Their World</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">Unlinked NPCs and NPC fictitious people they know. Use "→ Known" to move someone to active character relationships, or link them.</p>
                 </div>
-                <WorldPeopleEditor character={character} allCharacters={allCharacters} onMoveToKnown={handleMoveToKnown} currentUser={currentUser} />
+                <WorldPeopleEditor character={character} allCharacters={allCharacters} avatarLookupCharacters={avatarLookup} onMoveToKnown={handleMoveToKnown} currentUser={currentUser} />
               </section>
 
               {/* Characters They Know */}
@@ -1216,7 +1231,7 @@ export default function CharacterEditSettingsPanel({ isOpen, onClose, character,
                   <p className="text-[10px] font-semibold text-primary/70 uppercase tracking-widest">Characters They Know</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">Active characters with a direct link. Use "→ World" to move someone to People In Their World.</p>
                 </div>
-                <KnownCharactersEditor character={character} allCharacters={allCharacters} onMoveToWorld={handleMoveToWorld} />
+                <KnownCharactersEditor character={character} allCharacters={allCharacters} avatarLookupCharacters={avatarLookup} onMoveToWorld={handleMoveToWorld} />
               </section>
 
             </div>
