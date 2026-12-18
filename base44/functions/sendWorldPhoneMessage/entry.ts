@@ -1441,7 +1441,9 @@ Reply as ${recipient.name} — casual, authentic, in your voice:`,
         summary: `${sender.name} wrote to ${recipient.name} on World Phone: "${(memoryContent || '').slice(0, 200)}". ${recipient.name} answered: "${recipientResponse.slice(0, 200)}".`,
         location_name: null,
         source: 'world_phone',
-        message_id: savedMessage.id,
+        // The exchange is authorized by the message that completes it — the reply just written,
+        // which is this conversation's current interaction.
+        message_id: recipientResponseMessageId,
         event_id: recipientResponseMessageId,
       }).catch(err => {
         warnings.push(`Relationship progression failed (non-fatal): ${err.message}`);

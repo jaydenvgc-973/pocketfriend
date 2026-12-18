@@ -32,19 +32,28 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  * written, whichever account owns them. This grants no manual editing access to another
  * account's character — only that character's own bounded reaction to what actually happened.
  *
- * AUTHORIZATION. A signed-in user is advancing a moment in their own app session. An internal
- * caller (scheduled beats, World Phone continuation) has no session, and the absence of a
- * session is NOT authorization: it must name the real message it is advancing, and the
- * participants are verified against that message. Arbitrary character ids plus a free-text
- * description are never sufficient on their own.
+ * AUTHORIZATION. A request must originate from an interaction that actually happened, and from
+ * a caller entitled to advance it.
+ *   • An established autonomous process (social beat, ordinary World Phone exchange, resumed
+ *     conversation) has no session. It must name the message it just created; that message must
+ *     be a real two-person exchange whose pair is exactly the requested pair, and it must still
+ *     be the conversation's most recent interaction. A message id alone is therefore not
+ *     authorization — an old or unrelated exchange fails.
+ *   • A signed-in account may only advance a moment it is a party to: it must own at least one
+ *     participant, or at least one participant must already be a contact in that account's own
+ *     World Phone graph. A signed-in caller may never change how two unrelated characters —
+ *     characters that are not theirs — stand with each other.
  *
- * ONE INTERACTION IS EVALUATED ONCE. The interaction's own event id is stored on the pair's
- * relationship entry, so the same exchange passing through several connected functions is
- * never judged twice.
+ * ONE INTERACTION IS EVALUATED ONCE. Every evaluated interaction id is kept on the pair's
+ * relationship entry, so the same exchange passing through several connected functions is never
+ * judged twice, and an interaction judged earlier is never credited again merely because later
+ * interactions have been evaluated since.
  */
 
 const BOUND = 6;
 const SOCIAL_PULL_ORIENTATION_THRESHOLD = 85;
+/** How many evaluated interaction ids each direction remembers. */
+const EVALUATED_EVENT_LIMIT = 40;
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(value)));
 const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
@@ -97,31 +106,93 @@ const isParticipant = (c) => !!c
 /** A disposable fixture a test created for itself is never bonded to an actual character. */
 const isDisposableFixture = (c) => c?.is_disposable === true || !!c?.test_fixture_origin;
 
-/**
- * The interaction this call is advancing must be real. A signed-in user is working inside
- * their own app session; an internal caller must point at the actual message.
- */
-async function authorize({ db, user, ids, messageId, source }) {
-  if (user) return { ok: true, basis: 'authenticated_session' };
-  if (!messageId) {
-    return { ok: false, reason: 'unverified_internal_call', detail: 'An internal call must name the message it is advancing.' };
-  }
+/** The two people a real exchange actually involves. */
+function pairOf(message) {
+  return [...new Set([
+    ...(Array.isArray(message?.participant_character_ids) ? message.participant_character_ids : []),
+    message?.sender_character_id,
+    message?.receiver_character_id,
+  ].filter(Boolean))];
+}
+
+/** A message that is a real, usable two-person exchange between exactly this pair. */
+async function verifyMessage(db, { messageId, ids, requireCurrent }) {
   const found = await db.entities.Message.filter({ id: messageId }, null, 1).catch(() => null);
   const message = Array.isArray(found) ? found[0] : null;
   if (!message) return { ok: false, reason: 'referenced_interaction_not_found' };
   if (message.canon_excluded === true || message.recovery_signal === true) {
     return { ok: false, reason: 'referenced_interaction_not_valid' };
   }
-  const participants = new Set([
-    ...(Array.isArray(message.participant_character_ids) ? message.participant_character_ids : []),
-    message.sender_character_id,
-    message.receiver_character_id,
-  ].filter(Boolean));
-  if (participants.size < 2) return { ok: false, reason: 'referenced_interaction_has_no_pair' };
-  if (!ids.every((id) => participants.has(id))) {
+  const pair = pairOf(message);
+  if (pair.length !== 2) return { ok: false, reason: 'referenced_interaction_has_no_pair' };
+  if (ids.length !== 2 || !ids.every((id) => pair.includes(id))) {
     return { ok: false, reason: 'participants_do_not_match_interaction' };
   }
-  return { ok: true, basis: `verified_interaction:${source || 'internal'}` };
+  if (requireCurrent && message.conversation_id) {
+    const latest = await db.entities.Message
+      .filter({ conversation_id: message.conversation_id }, '-timestamp', 1)
+      .catch(() => []);
+    const current = Array.isArray(latest) ? latest[0] : null;
+    if (!current || current.id !== message.id) {
+      return { ok: false, reason: 'referenced_interaction_is_not_current' };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * AUTHORIZATION — see the header. Nothing here infers authority from an id alone: an internal
+ * caller must point at the live exchange it created, and a signed-in account must be a party to
+ * the moment it is advancing.
+ */
+async function authorize({ db, user, ids, messageId, source }) {
+  // ── ESTABLISHED AUTONOMOUS PROCESS (no user session) ────────────────────────
+  if (!user) {
+    if (!messageId) {
+      return { ok: false, reason: 'unverified_internal_call', detail: 'An internal call must name the message it is advancing.' };
+    }
+    const verified = await verifyMessage(db, { messageId, ids, requireCurrent: true });
+    if (!verified.ok) return verified;
+    return { ok: true, basis: `verified_interaction:${source || 'internal'}` };
+  }
+
+  // ── SIGNED-IN ACCOUNT ───────────────────────────────────────────────────────
+  if (!user.email) return { ok: false, reason: 'caller_has_no_account' };
+
+  // (a) The caller is a party to the moment: they own one of the people in it.
+  const owned = await db.entities.Character
+    .filter({ owner_email: user.email, id: { $in: ids.slice(0, 6) } }, null, 6)
+    .catch(() => []);
+  if ((owned || []).length > 0) return { ok: true, basis: 'account_party' };
+
+  // (b) The pair belongs to the caller's own world: at least one of them is already a contact
+  // in this account's World Phone graph. This lets an account advance a moment it actually
+  // watched between people it knows — it never reaches a pair of unrelated strangers.
+  const convos = await db.entities.Conversation
+    .filter({ owner_email: user.email, participant_character_ids: { $in: ids.slice(0, 6) } }, null, 5)
+    .catch(() => []);
+  if ((convos || []).length > 0) return { ok: true, basis: 'account_contact_graph' };
+
+  return { ok: false, reason: 'caller_is_not_a_party_to_this_interaction' };
+}
+
+/** Has this interaction already been judged for this direction? */
+function alreadyEvaluated(entry, eventId) {
+  if (!eventId || !entry) return false;
+  if (entry.last_evaluated_event_id === eventId) return true;
+  return Array.isArray(entry.evaluated_event_ids) && entry.evaluated_event_ids.includes(eventId);
+}
+
+/** Remember this interaction on the direction it was judged for. */
+function withEvaluatedEvent(entry, eventId) {
+  if (!eventId) return entry;
+  const list = Array.isArray(entry.evaluated_event_ids) ? [...entry.evaluated_event_ids] : [];
+  if (!list.includes(eventId)) list.push(eventId);
+  return {
+    ...entry,
+    last_evaluated_event_id: eventId,
+    evaluated_event_ids: list.slice(-EVALUATED_EVENT_LIMIT),
+  };
 }
 
 Deno.serve(async (req) => {
@@ -280,8 +351,9 @@ Return one entry for each person, about the other person.`,
             }
           : rels[index];
 
-        // THIS interaction is judged once, however many functions it passed through.
-        if (eventId && base.last_evaluated_event_id === eventId) continue;
+        // THIS interaction is judged once, however many functions it passed through — and an
+        // interaction judged earlier is never credited again just because later ones were.
+        if (alreadyEvaluated(base, eventId)) continue;
 
         const deltas = {
           friendship: bounded(entry.friendship),
@@ -297,11 +369,22 @@ Return one entry for each person, about the other person.`,
 
         const currentSocialPull = num(base.attraction_level, 0);
 
-        if ([...Object.values(deltas), romanticDelta].every((d) => d === 0)) continue;
+        const changed = [...Object.values(deltas), romanticDelta].some((d) => d !== 0);
+        if (!changed) {
+          // Nothing moved, but this interaction HAS been judged. Recording that means a retry
+          // can never come back later and credit the same exchange. An entry that does not
+          // exist is not created merely to hold a marker.
+          if (index !== -1) {
+            const marked = rels.map((r, i) => (i === index ? withEvaluatedEvent(r, eventId) : r));
+            await db.entities.Character.update(self.id, { fictional_relationships: marked })
+              .catch((err) => console.warn('[progressSceneRelationships] marker write failed:', self.name, err?.message));
+          }
+          continue;
+        }
 
         const note = String(entry.what_changed || '').trim();
 
-        const next = {
+        const next = withEvaluatedEvent({
           ...base,
           friendship_level: clamp(num(base.friendship_level, 25) + deltas.friendship),
           trust_level: clamp(num(base.trust_level, 25) + deltas.trust),
@@ -312,8 +395,7 @@ Return one entry for each person, about the other person.`,
           familiarity_level: clamp(num(base.familiarity_level, 20) + (deltas.friendship > 0 ? 1 : 0)),
           last_interaction_summary: note || String(body?.location_name || '') || base.last_interaction_summary || '',
           last_interaction_at: now,
-          last_evaluated_event_id: eventId || base.last_evaluated_event_id,
-        };
+        }, eventId);
 
         // A designation that was independently established (family, coworker, classmate,
         // romantic, and every other type) is preserved. Only a purely friendship-derived
