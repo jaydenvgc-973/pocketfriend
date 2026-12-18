@@ -1,3 +1,5 @@
+import { describe, stamp } from './timeAuthority.ts';
+
 /**
  * servicioInvestigation/sources.ts
  *
@@ -13,12 +15,11 @@
 
 const BATCH = 100;
 
-/**
- * Every timestamp below is shown in the authority that governs the record it belongs to —
- * application time, world time, or the real place's own zone — with the raw infrastructure
- * value kept beside it so a time-related failure stays investigable. Eastern Time is only ever
- * the established fallback for a location with no applicable assigned zone.
- */
+// ── TIME AUTHORITY ────────────────────────────────────────────────────────────
+// Every timestamp below is shown in the authority that governs the record it belongs to —
+// application time, world time, or the real place's own zone — with the raw infrastructure value
+// kept beside it. The authority logic itself lives in timeAuthority.ts, so it exists once and
+// cannot disagree with the entry point and the report that name the same authorities.
 const et = (authority, iso, opts) => describe(authority, iso, opts || { withRaw: true });
 const etNow = (authority) => stamp(authority);
 
@@ -273,7 +274,11 @@ const presenceAndLocation = {
       findings.push(
         'Focus character ' + focus.name + ': presence "' + (focus.resolved_presence_status || 'unset') +
         '" at ' + (focus.resolved_current_location_name || 'no resolved location') +
-        ' (reason: ' + (focus.resolved_source_reason || 'not recorded') + '), last resolved ' + et(focus.resolved_last_updated_at),
+        ' (reason: ' + (focus.resolved_source_reason || 'not recorded') + '), last resolved ' +
+        et(authority, focus.resolved_last_updated_at, {
+          withRaw: true,
+          location: { id: focus.resolved_current_location_id, name: focus.resolved_current_location_name },
+        }),
       );
     }
     return { findings: findings, evidence: { byPresence: byPresence, stayLocked: stayLocked, jailed: jailed, traveling: traveling } };
@@ -339,7 +344,7 @@ const employmentAndEducation = {
 const schedulingAndAutomation = {
   id: 'scheduling_and_automation',
   label: 'Scheduling and autonomous processing',
-  run: async ({ db, ownerEmail }) => {
+  run: async ({ db, ownerEmail, authority }) => {
     const events = await db.entities.ScheduledEvent.filter({ status: 'pending' }, 'trigger_time', 50);
     const overdue = (events || []).filter((e) => e.trigger_time && new Date(e.trigger_time).getTime() < Date.now() - 15 * 60 * 1000);
     const travel = await db.entities.TravelSession.filter({ route_status: 'in_transit' }, '-created_date', 50);
@@ -352,10 +357,10 @@ const schedulingAndAutomation = {
       'Pending scheduled events: ' + (events || []).length + ' (overdue by more than 15 minutes: ' + overdue.length + ')',
       'Travel sessions still in transit: ' + (travel || []).length,
       'Confirmed relocations whose moment has passed without executing: ' + staleRelocations.length,
-      'Reference time: ' + etNow(),
+      'Reference time: ' + etNow(authority),
     ];
     for (const e of overdue.slice(0, 5)) {
-      findings.push('Overdue event: ' + (e.description || e.type) + ' was due ' + et(e.trigger_time));
+      findings.push('Overdue event: ' + (e.description || e.type) + ' was due ' + et(authority, e.trigger_time));
     }
 
     const failures = [];
@@ -377,7 +382,7 @@ const schedulingAndAutomation = {
 const failedOperations = {
   id: 'failed_operations',
   label: 'Failed operations and error records',
-  run: async ({ db }) => {
+  run: async ({ db, authority }) => {
     const issues = await db.entities.IssueReport.list('-created_date', 20);
     const violations = await db.entities.TravelViolation.list('-created_date', 20);
     const pendingMsgs = await db.entities.PendingMessage.list('-created_date', 20);
@@ -389,7 +394,7 @@ const failedOperations = {
       'Pending messages waiting over one hour: ' + stuckPending.length,
     ];
     for (const i of (issues || []).slice(0, 5)) {
-      findings.push('Issue report: "' + String(i.title || i.description || 'untitled').slice(0, 120) + '" — ' + et(i.created_date));
+      findings.push('Issue report: "' + String(i.title || i.description || 'untitled').slice(0, 120) + '" — ' + et(authority, i.created_date));
     }
 
     const failures = [];
@@ -408,14 +413,14 @@ const failedOperations = {
 const previousInvestigations = {
   id: 'previous_investigations',
   label: 'Previous investigations and repair attempts',
-  run: async ({ db }) => {
+  run: async ({ db, authority }) => {
     const rows = await db.entities.VickInvestigation.list('-created_date', 15);
     if (!rows || rows.length === 0) {
       return { findings: ['No previous investigation records on file. An empty result means none were recorded, not that no investigation ever happened.'] };
     }
     const findings = (rows || []).slice(0, 8).map(
       (r) => '"' + (r.title || 'untitled') + '" — status ' + (r.status || 'unknown') +
-        ', findings delivered: ' + (r.findings_delivered === true) + ', started ' + et(r.started_at || r.created_date),
+        ', findings delivered: ' + (r.findings_delivered === true) + ', started ' + et(authority, r.started_at || r.created_date),
     );
     return { findings: findings, evidence: { count: (rows || []).length } };
   },
@@ -424,7 +429,7 @@ const previousInvestigations = {
 const implementationRecords = {
   id: 'implementation_records',
   label: 'Implementation history, completion reports and regressions',
-  run: async ({ db }) => {
+  run: async ({ db, authority }) => {
     const rows = await db.entities.ImplementationRecord.list('-recorded_at', 25);
     if (!rows || rows.length === 0) {
       return {
@@ -433,10 +438,17 @@ const implementationRecords = {
         ],
       };
     }
-    const findings = (rows || []).slice(0, 12).map(
-      (r) => '[' + r.record_type + '] "' + r.title + '" — reported ' + (r.reported_status || 'unknown') +
-        ', verified ' + (r.verified_status || 'unverified') + ' (' + et(r.recorded_at || r.created_date) + ')',
-    );
+    // Each record names what it touched, so an investigation can go straight to the responsible
+    // component instead of searching for it.
+    const findings = (rows || []).slice(0, 12).map((r) => {
+      const fns = (r.affected_function_names || []).slice(0, 4).join(', ');
+      const systems = (r.affected_systems || []).slice(0, 3).join(', ');
+      return '[' + r.record_type + '] "' + r.title + '" — reported ' + (r.reported_status || 'unknown') +
+        ', verified ' + (r.verified_status || 'unverified') + ' (' + et(authority, r.recorded_at || r.created_date) + ')' +
+        (fns ? ' | functions: ' + fns : '') +
+        (systems ? ' | systems: ' + systems : '') +
+        (r.evidence ? ' | evidence: ' + String(r.evidence).slice(0, 140) : '');
+    });
 
     const claimedButUnverified = (rows || []).filter(
       (r) => ['reported_complete', 'reported_fixed'].includes(r.reported_status) &&
@@ -505,6 +517,49 @@ const worldState = {
   },
 };
 
+const accountHelpAndRepair = {
+  id: 'account_help_and_repair',
+  label: 'Settings → Account Help & Repair AI findings',
+  run: async ({ db, caller, ownerEmail, authority }) => {
+    if (!ownerEmail) {
+      return { findings: ['No account in scope: Account Help & Repair is account-scoped and was not examined this pass.'] };
+    }
+    // READ-ONLY. No repair_action is ever passed, so no repair path in that diagnostic is invoked.
+    const invoke = db && db.functions && db.functions.invoke
+      ? db.functions.invoke.bind(db.functions)
+      : (caller && caller.functions && caller.functions.invoke ? caller.functions.invoke.bind(caller.functions) : null);
+    if (!invoke) throw new Error('No client was available to reach the Account Help & Repair diagnostic.');
+
+    const res = await invoke('userAccountDiagnostic', { owner_email: ownerEmail, categories: 'all' });
+    const data = (res && res.data) || res || {};
+    if (!data || typeof data !== 'object' || !data.findings) {
+      throw new Error('Account Help & Repair returned no readable findings.');
+    }
+
+    const checks = Object.values(data.findings).flatMap((f) => (f && f.checks) || []);
+    const notPassing = checks.filter((c) => c && c.status && c.status !== 'passed');
+    const findings = [
+      'Account Help & Repair summary: ' + (data.summary || 'no summary returned'),
+      'Checks performed: ' + checks.length + ' (not passing: ' + notPassing.length + ')',
+      'Its own check time: ' + et(authority, data.checked_at),
+    ];
+    for (const c of notPassing.slice(0, 10)) {
+      findings.push('Not passing: ' + c.check + ' — ' + (c.detail || 'no detail returned'));
+    }
+    if (data.repair) {
+      findings.push('A repair result was present on that record: ' + JSON.stringify(data.repair).slice(0, 200));
+    }
+
+    return {
+      findings: findings,
+      failures: notPassing.length
+        ? [notPassing.length + ' Account Help & Repair check(s) are not passing. A failing check is an observed failure, not a cosmetic warning.']
+        : [],
+      evidence: { checks: checks.length, notPassing: notPassing.length, summary: data.summary || null },
+    };
+  },
+};
+
 export const SOURCE_DEFINITIONS = [
   accountCharacters,
   crossAccountContacts,
@@ -518,6 +573,7 @@ export const SOURCE_DEFINITIONS = [
   implementationRecords,
   evaluationLedger,
   worldState,
+  accountHelpAndRepair,
 ];
 
 /**

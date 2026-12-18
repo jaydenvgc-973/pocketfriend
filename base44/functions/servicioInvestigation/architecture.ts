@@ -239,7 +239,7 @@ export const HISTORICAL_ALLOWANCE_STATUS = {
 export const DEVELOPMENT_ENGINE_NOTE = `The Development Engine (Base44) develops, modifies and maintains this application. It is an implementation tool, not an authority on what the application is supposed to do. It can misinterpret an instruction, introduce an unauthorised restriction, regress working functionality, create two sources for the same truth, perform a partial repair and report it as complete, and report success while the user-visible failure continues. A completion report is a claim to be verified against an observation, never a verified outcome.`;
 
 /** Systems named by free text, used to select the relevant registry and requirements. */
-export function selectRelevantKnowledge(subject: string) {
+export function selectRelevantKnowledge(subject) {
   const text = String(subject || '').toLowerCase();
   const requirements = ESTABLISHED_REQUIREMENTS.filter((r) => r.keywords.some((k) => text.includes(k)));
   const systems = ARCHITECTURE_MAP.filter((s) => {
