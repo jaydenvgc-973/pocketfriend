@@ -1,4 +1,7 @@
-import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+// SDK 0.8.54 is required: on older versions an options object passed to filter(query, {sort, limit})
+// is sent as query filters and the request is rejected (unknown_filter_field: "sort[sort]"), which
+// made the complete-character retrieval — and therefore every Servicio provisioning — fail.
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 
 /**
  * ensureVickServicio — v3 (Canonical Blueprint Architecture)
@@ -56,8 +59,13 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
  *
  * PROVISIONING TRIGGER:
  *   Called by onCharacterCreated on every new character creation (idempotent).
+ *   Called by the "Servicio Hybrid Provisioning — New Account" workflow on every
+ *     app-user signup and login, so a new account receives its Servicio at account
+ *     creation instead of waiting for its first character.
  *   Called by backfillVickServicio for existing accounts that predate this function.
  *   Never called at runtime from Chat, Home, or any user-facing page.
+ *   Every caller invokes THIS function: it remains the one and only provisioning
+ *   definition, and each call is idempotent.
  *
  * Creates Vick Servicio and the VGC Recovery Yard for a given user world.
  * Idempotent — safe to call at any time. Each call verifies both exist and repairs

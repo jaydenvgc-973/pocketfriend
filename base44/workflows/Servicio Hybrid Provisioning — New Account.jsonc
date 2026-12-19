@@ -1,0 +1,40 @@
+{
+  "name": "Servicio Hybrid Provisioning \u2014 New Account",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "app_user_auth",
+      "events": [
+        "signup",
+        "login"
+      ]
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "servicio_hybrid_provisioning_new_account",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "provision_servicio": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "ensureVickServicio",
+            "args": {
+              "ownerEmail": "${ .trigger.email }"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Provision this account's Servicio hybrid",
+            "description": "Idempotent \u2014 creates the Servicio and its Recovery Yard only when they are missing"
+          }
+        }
+      }
+    ]
+  },
+  "description": "Gives every account its own Servicio Hybrid at account creation, instead of waiting for its first character. Runs on signup and on login so an account whose provisioning failed is healed the next time it signs in. Calls the canonical ensureVickServicio, which is idempotent and creates nothing when the account already has its Servicio."
+}
