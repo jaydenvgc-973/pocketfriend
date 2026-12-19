@@ -227,22 +227,78 @@ async function spawnSceneNpc(base44, user, body) {
     .filter({ id: location_id }).then((r) => r[0]).catch(() => null);
   const placeName = location?.name || location_name || 'this place';
   const where = zone_name ? `${placeName} — ${zone_name}` : placeName;
-  const avoid = (existing_names || []).filter(Boolean).slice(0, 25).join(', ') || 'none';
+
+  // ── ONE PERSON, NOT A TEMPLATE ───────────────────────────────────────────────
+  // A single fixed prompt makes the model answer with the same person every time: the same
+  // name, the same face, the same occupation — which is how unrelated spawns came out looking
+  // like copies of one service worker. Each spawn therefore gets its own constraints, and the
+  // people already spawned in this account are named so they are never reproduced.
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const seed = {
+    age: pick(['21 to 26', '27 to 33', '34 to 41', '42 to 49', '50 to 58', '59 to 70']),
+    gender: pick(['male', 'female', 'male', 'female', 'non-binary']),
+    line: pick([
+      'healthcare', 'teaching or education', 'hospitality or food service', 'retail',
+      'office or administrative work', 'the arts or design', 'technology', 'public service',
+      'transport or logistics', 'finance or accounting', 'science or research',
+      'fitness or sport', 'media or journalism', 'law', 'a non-profit', 'a skilled trade',
+      'self-employment or a small business', 'studying', 'between jobs', 'retirement',
+    ]),
+    reason: pick([
+      'on vacation', 'here with friends', 'running an errand', 'meeting someone',
+      'just finished a shift somewhere else', 'visiting family nearby', 'killing time',
+      'attending something here', 'staying nearby', 'new to town', 'back in town',
+      'here to eat', 'here to shop', 'taking a walk', 'waiting for someone',
+    ]),
+    detail: pick([
+      'a hobby that matters to them', 'a habit they are not aware of',
+      'a small personal possession they keep with them', 'a way of speaking',
+      'the way they carry themselves',
+    ]),
+  };
+
+  // Who has already walked into this account's world, so a new spawn is never a repeat of one.
+  const ownerEmail = String(user.email || '').toLowerCase();
+  const recentSpawns = await base44.asServiceRole.entities.Character
+    .filter({ owner_email: ownerEmail, is_temporary_npc: true }, '-created_date', 20)
+    .catch(() => []);
+  // The account's own people are named too, so a new spawn never arrives wearing an
+  // established character's name.
+  const ownCharacters = await base44.asServiceRole.entities.Character
+    .filter({ owner_email: ownerEmail }, '-created_date', 60)
+    .catch(() => []);
+  const avoidNames = [...new Set([
+    ...(existing_names || []),
+    ...(recentSpawns || []).map((r) => r.name),
+    ...(ownCharacters || []).map((r) => r.name),
+  ])].filter(Boolean).slice(0, 60).join(', ') || 'none';
+  const avoidOccupations = [...new Set((recentSpawns || []).map((r) => r.occupation).filter(Boolean))]
+    .slice(0, 12).join(', ') || 'none';
 
   const identity = await base44.asServiceRole.integrations.Core.InvokeLLM({
-    prompt: `Create ONE ordinary person who is physically present at ${where} right now.
-They are someone passing through — a customer, a worker off shift, a visitor, a neighbor — not a celebrity and not a stereotype.
+    prompt: `Create ONE ordinary person who happens to be at ${where} right now.
+They are an ordinary member of the public — a visitor, a customer, a guest, a neighbour, a tourist, someone passing through, someone who works somewhere else and is off duty. Not a celebrity and not a stereotype.
 
 ${scene_context ? `What is happening around them: ${scene_context}\n` : ''}
+THIS PERSON IS NOT DEFINED BY THE PLACE
+- Being at ${placeName} does not make them an employee, student, resident, owner or worker of it.
+- Do not make them a maintenance worker, electrician, plumber, technician, repair worker, construction worker, architect or any other trade or service role unless the scene itself shows them doing that work here right now.
+- Their occupation is one part of their life, not their costume. Do not default to a service, trade or uniformed job, and do not assume this place employs them.
+
+THIS PERSON'S OWN CONSTRAINTS (follow them exactly):
+- Age: ${seed.age}
+- gender: "${seed.gender}"
+- Their own line of work is in ${seed.line} — their job is somewhere else in their life.
+- What brought them here today: ${seed.reason}
+- Give them one individual detail of their own (${seed.detail}) that nobody else here would have.
+
 Rules:
-- Full name: a believable everyday American first and last name. Never reuse any of these names: ${avoid}.
-- Age: an adult between 21 and 70 that fits the place.
-- gender: "male", "female", or "non-binary".
-- occupation: a specific real job (e.g. "line cook", "pharmacy technician"), not "worker".
-- archetype: two or three words (e.g. "quietly observant local").
+- Full name: a believable everyday name that fits their background. Never reuse any of these: ${avoidNames}.
+- occupation: one specific, ordinary job of their own, never "worker". Do not repeat these recent ones unless their own life genuinely calls for it: ${avoidOccupations}.
+- archetype: two or three words describing this individual.
 - personality_summary: 2-3 sentences about who this person actually is.
 - communication_style: how they talk, one sentence.
-- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, clothing they would be wearing at ${placeName} right now. Never mention camera, art style or lighting.
+- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, and the ordinary everyday clothes they are actually wearing at ${placeName} right now, suited to the weather, the place and what they are doing. Never a work uniform, coveralls, hard hat, safety glasses, high-visibility vest, tool belt, work boots or any occupational equipment unless the scene shows them doing that job right now. Never mention camera, art style or lighting.
 - background_story: 3-4 sentences of real life history.
 - current_situation: one sentence about what brought them here today.
 Do not base them on any existing named person.`,
@@ -255,7 +311,7 @@ Do not base them on any existing named person.`,
   let avatarUrl = null;
   try {
     const imageRes = await base44.asServiceRole.integrations.Core.GenerateImage({
-      prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
+      prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Dress them exactly as described for this moment — ordinary everyday clothing. No work uniform, no tools, no safety equipment and no occupational gear unless the description itself says so. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
     });
     avatarUrl = imageRes?.url || null;
   } catch (imgErr) {
