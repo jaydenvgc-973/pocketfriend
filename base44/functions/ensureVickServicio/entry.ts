@@ -33,6 +33,7 @@ import {
   ensureServicioFamilyTie,
   resolveServicioFamilyEligibility,
   reconcileProvisioning,
+  verifyProvisioning,
 } from './helpers.ts';
 
 /**
@@ -144,6 +145,24 @@ Deno.serve(async (req) => {
     };
     const standDown = async () => {
       console.warn(`[ensureVickServicio] Another run holds provisioning for ${ownerEmail} — not creating alongside it`);
+      // A run that stands down reports the SAME success criteria as any other execution, never its
+      // own: if the other run's records are complete it says so, and if they are not it says that.
+      if (await waitForOtherRun()) {
+        const settled = await verifyProvisioning(base44, ownerEmail);
+        return Response.json({
+          success: settled.provisioned,
+          provisioned: settled.provisioned,
+          missing: settled.missing,
+          stood_down: true,
+          in_progress: false,
+          ownerEmail,
+          vick: settled.vick ? { id: settled.vick.id, name: settled.vick.name } : null,
+          recoveryYard: settled.yard ? { id: settled.yard.id, name: settled.yard.name } : null,
+          message: settled.provisioned
+            ? 'A simultaneous run created this account\'s Servicio and Recovery Yard. Verified complete by the same criteria as any provisioning run.'
+            : `A simultaneous run holds provisioning and it is not yet complete: ${settled.missing.join(', ')}`,
+        }, settled.provisioned ? undefined : { status: 500 });
+      }
       return Response.json({
         success: false,
         provisioned: false,
@@ -779,44 +798,34 @@ Deno.serve(async (req) => {
         ownerEmail,
         yardId: recoveryYard.id,
         vickId: vick.id,
+        thisRunCreatedCharacter: results.created.vick,
+        thisRunCreatedYard: results.created.recoveryYard,
       });
       if (race.lost) {
         lostCreationRace = true;
         results.reconciled_duplicate_creation = true;
-        console.warn(`[ensureVickServicio] This run's records lost a simultaneous creation for ${ownerEmail}; the account's established Servicio and Yard were kept and this run's duplicates removed.`);
+        results.reconciliation_cleanup = race.cleanup;
+        console.warn(`[ensureVickServicio] This run's records lost a simultaneous creation for ${ownerEmail}; converging on the account's linked pair (${race.canonical?.basis}).`);
 
-        // This run's own records are gone by design, so its outcome is the surviving account's
-        // outcome — read and reported, never assumed. The run that kept its records finishes the
-        // relationship, assignment and financial work.
-        let keepVick = null;
-        let keepYard = null;
-        for (let attempt = 0; attempt < 4 && !(keepVick && keepYard); attempt += 1) {
-          keepVick = await base44.asServiceRole.entities.Character.get(race.keepVickId).catch(() => null);
-          keepYard = await base44.asServiceRole.entities.LocationReference.get(race.keepYardId).catch(() => null);
-          if (!(keepVick && keepYard)) await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
-        const settledMissing = [];
-        if (!keepVick) settledMissing.push('servicio_character');
-        if (!keepYard) settledMissing.push('recovery_yard');
-        if (keepVick && keepYard) {
-          if (keepVick.current_home_location_id !== keepYard.id) settledMissing.push('home_assignment');
-          if (keepVick.occupation_location_id !== keepYard.id) settledMissing.push('workplace_assignment');
+        // A cleanup that did not take effect is a failure, never a quiet success.
+        if ((race.cleanup_failed || []).length > 0) {
+          return Response.json({
+            success: false,
+            provisioned: false,
+            ownerEmail,
+            reconciled_duplicate_creation: true,
+            cleanup: race.cleanup,
+            cleanup_failed: race.cleanup_failed,
+            error: 'This run lost a simultaneous creation, but its own duplicate records could not be removed. Nothing further was written.',
+          }, { status: 500 });
         }
 
-        return Response.json({
-          success: settledMissing.length === 0,
-          provisioned: settledMissing.length === 0,
-          missing: settledMissing,
-          ownerEmail,
-          vick: { id: race.keepVickId, name: keepVick?.name || null },
-          recoveryYard: { id: race.keepYardId, name: keepYard?.name || null },
-          created: { vick: false, recoveryYard: false },
-          repaired: [],
-          reconciled_duplicate_creation: true,
-          message: settledMissing.length === 0
-            ? 'A simultaneous run created this account\'s Servicio and Recovery Yard. This run\'s duplicates were removed and the account\'s established records were kept.'
-            : `Simultaneous creation was reconciled, but the surviving records are incomplete: ${settledMissing.join(', ')}`,
-        }, settledMissing.length === 0 ? undefined : { status: 500 });
+        // Adopt the surviving records and continue through the SAME verification every run uses.
+        // No relationship, assignment or financial write happens for a run that lost.
+        if (race.canonical) {
+          vick = race.canonical.vick;
+          recoveryYard = race.canonical.yard;
+        }
       }
     }
 
@@ -908,38 +917,18 @@ Deno.serve(async (req) => {
     }
 
     // ── VERIFICATION — WHAT ACTUALLY EXISTS, NOT WHAT WAS ATTEMPTED ───────────
-    const verifiedRows = await base44.asServiceRole.entities.Character
-      .filter({ owner_email: ownerEmail, character_type: 'npc_world_service' }, '-created_date', 5)
-      .catch(() => []);
-    const verifiedYard = recoveryYard?.id
-      ? (await base44.asServiceRole.entities.LocationReference.get(recoveryYard.id).catch(() => null)) || recoveryYard
-      : recoveryYard;
-    const verifiedById = verifiedYard?.owner_character_id
-      ? await base44.asServiceRole.entities.Character.get(verifiedYard.owner_character_id).catch(() => null)
-      : null;
-    const verifiedVick = (verifiedRows || [])[0] || verifiedById || null;
-    const isProtectedOriginal = verifiedVick?.id === ORIGINAL_VICK_ID;
-    // An investigative hybrid is never moved: his own home and workplace are his life.
-    const isInvestigativeHybrid = verifiedVick?.diagnostic_only === true;
-    const requireLocationAssignment = !isProtectedOriginal && !isInvestigativeHybrid;
-    const missing = [];
-    if (!verifiedVick) missing.push('servicio_character');
-    if (!recoveryYard?.id) missing.push('recovery_yard');
-    // Provisioning includes his face: a stored URL alone is not evidence that a portrait exists.
-    if (verifiedVick && !isProtectedOriginal) {
-      const portraitOk = (await isReachablePortrait(verifiedVick.avatar_url))
-        || (await isReachablePortrait(verifiedVick.image_avatar_url));
-      if (!portraitOk) missing.push('servicio_avatar');
+    // The ONE success definition every execution shares: the creating run, the run that lost a
+    // race and the run that stood down all report through this same function.
+    const verification = await verifyProvisioning(base44, ownerEmail);
+    const verifiedVick = verification.vick;
+    const missing = verification.missing;
+    const provisioned = verification.provisioned;
+    if (verification.yard) recoveryYard = verification.yard;
+    if (verifiedVick) {
+      vick = verifiedVick;
+      results.vick = { id: verifiedVick.id, name: verifiedVick.name };
+      results.recoveryYard = { id: recoveryYard?.id || null, name: recoveryYard?.name || null };
     }
-    if (verifiedVick && recoveryYard?.id) {
-      if (requireLocationAssignment) {
-        if (verifiedVick.current_home_location_id !== recoveryYard.id) missing.push('home_assignment');
-        if (verifiedVick.occupation_location_id !== recoveryYard.id) missing.push('workplace_assignment');
-      }
-      if (verifiedVick.owner_email !== ownerEmail) missing.push('character_ownership');
-      if (recoveryYard.owner_email && recoveryYard.owner_email !== ownerEmail) missing.push('yard_ownership');
-    }
-    const provisioned = missing.length === 0;
 
     if (!provisioned) {
       console.error(`[ensureVickServicio] PROVISIONING INCOMPLETE for ${ownerEmail}: ${missing.join(', ')}`);
@@ -984,6 +973,9 @@ Deno.serve(async (req) => {
       recoveryYard: results.recoveryYard,
       created: results.created,
       repaired: results.repaired,
+      duplicates: verification.duplicates,
+      canonical_basis: verification.canonical_basis,
+      reconciliation_cleanup: results.reconciliation_cleanup || null,
       identity: results.identity || null,
       familial_relationship: results.familial_relationship || null,
       unresolved_character_record: !!results.unresolved_character_record,

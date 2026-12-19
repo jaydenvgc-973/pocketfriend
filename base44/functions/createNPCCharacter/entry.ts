@@ -293,7 +293,6 @@ Rules:
 - background_story: 3-4 sentences of real life history.
 - current_situation: one sentence about what brought them here today.
 Generate a specific individual rather than a type.`,
-    model: 'claude-sonnet-5',
     response_json_schema: SPAWN_IDENTITY_SCHEMA,
   });
 

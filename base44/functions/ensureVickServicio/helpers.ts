@@ -174,48 +174,180 @@ Existing Servicio first names already in the world (his story must not duplicate
   throw new Error(`Individual Servicio identity could not be generated: ${lastError?.message || 'unknown'}`);
 };
 
+/** The authoritative Servicio classification. A surname is never a classification. */
+export const isAuthoritativeServicio = (record) => !!record && (
+  record.character_type === 'npc_world_service'
+  || record.is_world_service === true
+  || record.servicio_hybrid === true
+);
+
+const isRecoveryYard = (record) => /^vGC Recovery Yard$/i.test(String(record?.name || '').trim());
+
+const oldestFirst = (list) => [...list].sort((a, b) => {
+  const t = String(a.created_date || '').localeCompare(String(b.created_date || ''));
+  return t !== 0 ? t : String(a.id).localeCompare(String(b.id));
+});
+
+/**
+ * The account's canonical Servicio and Recovery Yard, resolved through their own authoritative
+ * linkage: the yard's `owner_character_id` pointing at a live authoritative Servicio, or a
+ * Servicio whose home and workplace are the same yard. Creation dates never decide which records
+ * belong together — they only break a tie between pairs that are equally linked.
+ */
+export const resolveCanonicalPair = async (base44, ownerEmail) => {
+  const yards = (await readAll(() => base44.asServiceRole.entities.LocationReference
+    .filter({ owner_email: ownerEmail }, '-created_date', 200))).filter(isRecoveryYard);
+  const chars = (await readAll(() => base44.asServiceRole.entities.Character
+    .filter({ owner_email: ownerEmail }, '-created_date', 200))).filter(isAuthoritativeServicio);
+
+  const pairs = [];
+  for (const yard of yards) {
+    const linked = chars.find((c) => c.id === yard.owner_character_id);
+    if (linked) pairs.push({ yard, vick: linked, basis: 'yard_owner_anchor' });
+  }
+  for (const vick of chars) {
+    const yard = yards.find((y) => y.id === vick.current_home_location_id && y.id === vick.occupation_location_id);
+    if (yard && !pairs.some((p) => p.vick.id === vick.id)) pairs.push({ yard, vick, basis: 'home_and_workplace' });
+  }
+
+  const canonical = oldestFirst(pairs)[0] || null;
+  return { yards, chars, pairs, canonical };
+};
+
+/**
+ * ONE definition of provisioning success, used by every execution — the run that creates, the run
+ * that loses a race, and the run that stands down for another. No run may report completion using
+ * criteria of its own.
+ */
+export const verifyProvisioning = async (base44, ownerEmail) => {
+  const { yards, chars, canonical } = await resolveCanonicalPair(base44, ownerEmail);
+  const vick = canonical?.vick || chars[0] || null;
+  const yard = canonical?.yard || yards[0] || null;
+  const missing = [];
+
+  if (!vick) missing.push('servicio_character');
+  if (!yard) missing.push('recovery_yard');
+
+  const isProtectedOriginal = vick?.id === ORIGINAL_VICK_ID;
+  const isInvestigativeHybrid = vick?.diagnostic_only === true;
+
+  // Provisioning includes his face: a stored URL alone is not evidence that a portrait exists.
+  if (vick && !isProtectedOriginal) {
+    const portraitOk = (await isReachablePortrait(vick.avatar_url))
+      || (await isReachablePortrait(vick.image_avatar_url));
+    if (!portraitOk) missing.push('servicio_avatar');
+  }
+
+  if (vick && yard) {
+    // The original and an investigative hybrid are never moved; their own placement is their life.
+    if (!isProtectedOriginal && !isInvestigativeHybrid) {
+      if (vick.current_home_location_id !== yard.id) missing.push('home_assignment');
+      if (vick.occupation_location_id !== yard.id) missing.push('workplace_assignment');
+    }
+    if (vick.owner_email !== ownerEmail) missing.push('character_ownership');
+    if (yard.owner_email && yard.owner_email !== ownerEmail) missing.push('yard_ownership');
+  }
+
+  // Duplicates are disclosed, never hidden and never deleted on sight: a record this operation did
+  // not create is not this operation's to remove. Provisioning of the required pair can still be
+  // complete, and the administrator is told the count so it is never silently absorbed.
+  return {
+    provisioned: missing.length === 0,
+    missing,
+    vick,
+    yard,
+    duplicates: { characters: chars.length, yards: yards.length },
+    canonical_basis: canonical?.basis || null,
+  };
+};
+
 /**
  * Simultaneous-creation reconciliation.
  *
  * A claim record alone cannot make creation atomic on this platform: two runs can both find no
- * claim at the same instant and both create. So creation is reconciled by convergence — the
- * oldest surviving Recovery Yard and the oldest surviving Servicio are the account's own, and a
- * run whose own records lost removes exactly the records it created itself. Exactly one of each
- * survives, and the winner is never touched.
+ * claim at the same instant and both create. Creation is therefore reconciled onto the account's
+ * AUTHORITATIVELY LINKED pair — never onto whichever record happens to be oldest, and never by
+ * surname. Prevention (the claim) remains the mechanism; reconciliation only closes a window it
+ * did not fully cover.
+ *
+ * Only records THIS RUN created are ever removed, only when the surviving pair does not reference
+ * them, and every removal is verified against the persisted result. A cleanup that did not take
+ * effect is reported, never suppressed.
  */
-export const reconcileProvisioning = async ({ base44, ownerEmail, yardId, vickId, settleMs = 1500 }) => {
+export const reconcileProvisioning = async ({
+  base44,
+  ownerEmail,
+  yardId,
+  vickId,
+  thisRunCreatedCharacter,
+  thisRunCreatedYard,
+  settleMs = 1500,
+}) => {
   await new Promise((resolve) => setTimeout(resolve, settleMs));
 
-  const oldest = (list) => [...list].sort((a, b) => {
-    const t = String(a.created_date || '').localeCompare(String(b.created_date || ''));
-    return t !== 0 ? t : String(a.id).localeCompare(String(b.id));
-  })[0] || null;
-
-  const yards = (await readAll(() => base44.asServiceRole.entities.LocationReference
-    .filter({ owner_email: ownerEmail }, '-created_date', 200)))
-    .filter((y) => /^vGC Recovery Yard$/i.test(String(y.name || '').trim()));
-  const chars = (await readAll(() => base44.asServiceRole.entities.Character
-    .filter({ owner_email: ownerEmail }, '-created_date', 200)))
-    .filter((c) => c.character_type === 'npc_world_service' || /servicio$/i.test(String(c.name || '').trim()));
-
-  const keepYard = oldest(yards);
-  const keepVick = oldest(chars);
-  if (!keepYard || !keepVick) return { lost: false, keepYardId: yardId, keepVickId: vickId };
-
-  const lost = keepYard.id !== yardId || keepVick.id !== vickId;
-  if (!lost) return { lost: false, keepYardId: keepYard.id, keepVickId: keepVick.id };
-
-  // This run lost. Remove only what this run created, and never a record the winner uses.
-  if (vickId && vickId !== keepVick.id && keepYard.owner_character_id !== vickId) {
-    await base44.asServiceRole.entities.Character.delete(vickId).catch(() => {});
-  }
-  if (yardId && yardId !== keepYard.id
-    && keepVick.current_home_location_id !== yardId
-    && keepVick.occupation_location_id !== yardId) {
-    await base44.asServiceRole.entities.LocationReference.delete(yardId).catch(() => {});
+  const { canonical } = await resolveCanonicalPair(base44, ownerEmail);
+  if (!canonical) {
+    // Nothing authoritative to converge on: this run's own records stand and are verified normally.
+    return { lost: false, canonical: null, cleanup: {}, cleanup_failed: [] };
   }
 
-  return { lost: true, keepYardId: keepYard.id, keepVickId: keepVick.id };
+  const lost = canonical.vick.id !== vickId || canonical.yard.id !== yardId;
+  if (!lost) return { lost: false, canonical, cleanup: {}, cleanup_failed: [] };
+
+  const cleanup = {};
+  const cleanup_failed = [];
+  const referencedBySurvivor = (id) => id === canonical.vick.id
+    || id === canonical.yard.id
+    || (canonical.yard.worker_character_ids || []).includes(id)
+    || (canonical.yard.resident_character_ids || []).includes(id)
+    || canonical.vick.current_home_location_id === id
+    || canonical.vick.occupation_location_id === id;
+
+  if (thisRunCreatedCharacter && vickId && vickId !== canonical.vick.id) {
+    if (referencedBySurvivor(vickId)) {
+      cleanup.character = 'kept_referenced_by_surviving_records';
+    } else {
+      try {
+        await base44.asServiceRole.entities.Character.delete(vickId);
+        const still = await base44.asServiceRole.entities.Character.get(vickId).catch(() => null);
+        if (still) {
+          cleanup.character = 'failed';
+          cleanup_failed.push('character_still_present_after_delete');
+        } else {
+          cleanup.character = 'deleted';
+        }
+      } catch (deleteError) {
+        cleanup.character = 'failed';
+        cleanup_failed.push(`character_delete_failed: ${deleteError?.message}`);
+      }
+    }
+  } else if (vickId && vickId !== canonical.vick.id) {
+    cleanup.character = 'kept_not_created_by_this_run';
+  }
+
+  if (thisRunCreatedYard && yardId && yardId !== canonical.yard.id) {
+    if (referencedBySurvivor(yardId)) {
+      cleanup.yard = 'kept_referenced_by_surviving_records';
+    } else {
+      try {
+        await base44.asServiceRole.entities.LocationReference.delete(yardId);
+        const still = await base44.asServiceRole.entities.LocationReference.get(yardId).catch(() => null);
+        if (still) {
+          cleanup.yard = 'failed';
+          cleanup_failed.push('yard_still_present_after_delete');
+        } else {
+          cleanup.yard = 'deleted';
+        }
+      } catch (deleteError) {
+        cleanup.yard = 'failed';
+        cleanup_failed.push(`yard_delete_failed: ${deleteError?.message}`);
+      }
+    }
+  } else if (yardId && yardId !== canonical.yard.id) {
+    cleanup.yard = 'kept_not_created_by_this_run';
+  }
+
+  return { lost: true, canonical, cleanup, cleanup_failed };
 };
 
 /**
