@@ -241,66 +241,58 @@ async function spawnSceneNpc(base44, user, body) {
   const { location_id, location_name, zone_name, scene_context, existing_names = [] } = body;
   if (!location_id) return Response.json({ error: 'location_id is required' }, { status: 400 });
 
-  const location = await base44.asServiceRole.entities.LocationReference
-    .filter({ id: location_id }).then((r) => r[0]).catch(() => null);
+  // The scene already resolved this location; the record is read for its authoritative name.
+  // A failed read is retried rather than treated as "this place does not exist".
+  let location = null;
+  for (let attempt = 0; attempt < 3 && !location; attempt += 1) {
+    location = await base44.asServiceRole.entities.LocationReference
+      .filter({ id: location_id }).then((r) => r[0]).catch(() => null);
+    if (!location) await new Promise((resolve) => setTimeout(resolve, 800));
+  }
   const placeName = location?.name || location_name || 'this place';
   const where = zone_name ? `${placeName} — ${zone_name}` : placeName;
 
   // ── OPEN-ENDED GENERATION ───────────────────────────────────────────────────
-  // The individual is generated from the place and the moment, never assembled from
-  // predetermined attribute lists. The only thing the generation is told about the world is
-  // who already exists in it, so a new person is never a copy of one who is already here.
+  // One independently developed person, generated from this place and this moment. Nothing
+  // about them is assembled from predetermined attribute lists, and nothing about the
+  // account's other characters decides who they are allowed to be: a teacher, an electrician,
+  // an architect or a maintenance worker is equally possible, and two people may share any of
+  // it. Repetition is corrected in the generation itself, never by excluding legitimate people.
+  //
+  // This is the NPC Fictitious pathway. It is deliberately not based on Vick Servicio, the
+  // Servicio family, Vick's assistants, or a temporary service NPC: those are separate
+  // classifications with their own generation, and an ordinary person walking into a scene
+  // is none of them.
 
-  // ── WHO ALREADY EXISTS HERE ────────────────────────────────────────────────
-  // The people already in this world are read from the records themselves. They are given to
-  // the generation so a new individual is measured against them and cannot be a variation of
-  // someone who already exists — the repetition this generation had fallen into.
-  const ownerEmail = String(user.email || '').toLowerCase();
-  const recentSpawns = await base44.asServiceRole.entities.Character
-    .filter({ owner_email: ownerEmail, is_temporary_npc: true }, '-created_date', 20)
-    .catch((err) => { console.error('[createNPCCharacter] Recent spawns unavailable:', err?.message); return []; });
-  const ownCharacters = await base44.asServiceRole.entities.Character
-    .filter({ owner_email: ownerEmail }, '-created_date', 60)
-    .catch((err) => { console.error('[createNPCCharacter] Own characters unavailable:', err?.message); return []; });
+  // ── WHO IS ALREADY STANDING HERE ───────────────────────────────────────────
+  // Only the people actually in this scene are named, so the same person is not created twice
+  // in the same room. This is scene context, never a demographic or occupational exclusion
+  // list: the account's wider character population is not consulted at all.
+  const presentNames = [...new Set((existing_names || []).filter(Boolean))].slice(0, 40);
 
-  const existingPeople = [...new Map(
-    [...(recentSpawns || []), ...(ownCharacters || [])]
-      .filter((c) => c?.name)
-      .map((c) => [c.name, c])
-  ).values()].slice(0, 14);
-
-  const existingList = existingPeople
-    .map((c) => `${c.name}${c.age ? `, ${c.age}` : ''}${c.gender ? `, ${c.gender}` : ''}${c.occupation ? `, ${c.occupation}` : ''}`)
-    .join('; ') || 'none';
-
-  const avoidNames = [...new Set([
-    ...(existing_names || []),
-    ...existingPeople.map((c) => c.name),
-  ])].filter(Boolean).slice(0, 60).join(', ') || 'none';
+  // A fresh reference for this single generation. It carries no character information: it only
+  // prevents one generation from being served as the same answer as the last one.
+  const generationRef = crypto.randomUUID();
 
   const identity = await base44.asServiceRole.integrations.Core.InvokeLLM({
-    prompt: `Create ONE ordinary person who is physically present at ${where} right now.
-They are someone passing through — a customer, a worker off shift, a visitor, a neighbor — not a celebrity and not a stereotype.
+    prompt: `Create ONE ordinary person who is physically present at ${where} right now. (Generation ${generationRef} — a specific individual, not a familiar default character type.)
+They are an ordinary individual — someone who might be at this place for any reason a real person would be. Not a celebrity, not a stereotype, and not a character from a service or maintenance organization.
 
-${scene_context ? `What is happening around them: ${scene_context}\n` : ''}
-PEOPLE WHO ALREADY EXIST IN THIS WORLD: ${existingList}
-
-Create someone who is unmistakably a different individual from every person above. A different name (never a surname already used above), a different age, a different occupation (never the same job as anyone above), and a different temperament. If the people above are mostly one gender, this person is not that gender. This person must not read as a variation, colleague or relative of anyone above.
-
-Being here does not make them staff: do not assume this person works at, studies at, manages or lives in ${placeName} unless what is happening around them shows it. They may be here for any reason a real person would be.
+${scene_context ? `What is happening around them: ${scene_context}\n` : ''}${presentNames.length ? `People already in this scene (do not create a second copy of any of them): ${presentNames.join(', ')}\n` : ''}
+This place decides the circumstances, not the whole person: at a school there may be students, teachers, parents, visitors and employees; at a beach there may be vacationers and residents; in a restaurant a guest is a guest and does not automatically work there. Being present does not make them staff, a resident, a student or an employee of ${placeName} unless what is happening around them shows it.
 
 Rules:
-- Full name: a believable everyday American first and last name. Never reuse any of these names: ${avoidNames}.
-- Age: an adult between 21 and 70 that fits the place.
+- Full name: a believable everyday American first and last name.${presentNames.length ? ' Do not reuse the name of someone already in this scene.' : ''}
+- Age: an adult whose age fits this place and this moment.
 - gender: "male", "female", or "non-binary".
-- occupation: a specific real job (e.g. "line cook", "pharmacy technician"), not "worker".
+- occupation: the job this person actually has in their life (e.g. "line cook", "pharmacy technician", "art teacher"), or "unemployed", "retired" or "student" when that is their situation. It does not have to relate to where they are standing.
 - archetype: two or three words (e.g. "quietly observant local").
 - personality_summary: 2-3 sentences about who this person actually is.
 - communication_style: how they talk, one sentence.
-- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, clothing they would be wearing at ${placeName} right now. Never mention camera, art style or lighting.
+- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, and the clothing they would plausibly be wearing at ${placeName} right now. Dress them as the person they are in this moment, not for a job they are not doing here. Never mention camera, art style or lighting.
 - background_story: 3-4 sentences of real life history.
 - current_situation: one sentence about what brought them here today.
-Do not base them on any existing named person.`,
+Generate a specific individual rather than a type.`,
     model: 'claude-sonnet-5',
     response_json_schema: SPAWN_IDENTITY_SCHEMA,
   });
