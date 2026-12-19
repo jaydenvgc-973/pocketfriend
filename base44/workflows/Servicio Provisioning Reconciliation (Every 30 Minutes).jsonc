@@ -1,0 +1,47 @@
+{
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "servicio_provisioning_reconciliation",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "reconcile_provisioning": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "reconcileServicioProvisioning",
+            "args": {
+              "maxAccounts": 12
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Recover missing Servicio provisioning",
+            "description": "Every 30 minutes, independent of account activity"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Servicio Provisioning Reconciliation (Every 30 Minutes)",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "*/30 * * * *",
+      "one_time_date": null,
+      "timezone": "America/New_York",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "Recovers mandatory Servicio hybrid and VGC Recovery Yard provisioning without waiting for the account owner to sign in. Runs every 30 minutes, finds accounts missing either record and finishes provisioning through the canonical ensureVickServicio operation. Idempotent: a complete account is never rewritten."
+}

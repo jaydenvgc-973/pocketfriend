@@ -200,6 +200,21 @@ export const resolveCanonicalPair = async (base44, ownerEmail) => {
   const chars = (await readAll(() => base44.asServiceRole.entities.Character
     .filter({ owner_email: ownerEmail }, '-created_date', 200))).filter(isAuthoritativeServicio);
 
+  // A character this account's OWN Recovery Yard names as its owner IS this account's Servicio,
+  // even when it predates the classification fields (Vickiel Hammer is exactly this case). A
+  // legacy record is never "missing": the newer fields are absent, the person is not.
+  for (const yard of yards) {
+    if (!yard.owner_character_id) continue;
+    if (chars.some((c) => c.id === yard.owner_character_id)) continue;
+    let linked = null;
+    try {
+      linked = await base44.asServiceRole.entities.Character.get(yard.owner_character_id);
+    } catch (_) {
+      linked = null;
+    }
+    if (linked && linked.owner_email === ownerEmail) chars.push(linked);
+  }
+
   const pairs = [];
   for (const yard of yards) {
     const linked = chars.find((c) => c.id === yard.owner_character_id);
@@ -210,7 +225,21 @@ export const resolveCanonicalPair = async (base44, ownerEmail) => {
     if (yard && !pairs.some((p) => p.vick.id === vick.id)) pairs.push({ yard, vick, basis: 'home_and_workplace' });
   }
 
-  const canonical = oldestFirst(pairs)[0] || null;
+  // A pair is {yard, vick, basis} — the creation dates and ids belong to the RECORDS inside it,
+  // never to the pair object. Sorting the pair by a.created_date/b.created_date compared
+  // undefined to undefined, so the order was decided by whatever order the reads happened to
+  // return. Tie-breaking therefore runs on the actual persisted values, and only between pairs
+  // that are equally linked: character creation order, then yard creation order, then their ids.
+  const pairOrder = (a, b) => {
+    const byVickDate = String(a.vick?.created_date || '').localeCompare(String(b.vick?.created_date || ''));
+    if (byVickDate !== 0) return byVickDate;
+    const byYardDate = String(a.yard?.created_date || '').localeCompare(String(b.yard?.created_date || ''));
+    if (byYardDate !== 0) return byYardDate;
+    const byVickId = String(a.vick?.id || '').localeCompare(String(b.vick?.id || ''));
+    if (byVickId !== 0) return byVickId;
+    return String(a.yard?.id || '').localeCompare(String(b.yard?.id || ''));
+  };
+  const canonical = [...pairs].sort(pairOrder)[0] || null;
   return { yards, chars, pairs, canonical };
 };
 
@@ -241,22 +270,32 @@ export const verifyProvisioning = async (base44, ownerEmail) => {
   if (vick && yard) {
     // The original and an investigative hybrid are never moved; their own placement is their life.
     if (!isProtectedOriginal && !isInvestigativeHybrid) {
-      if (vick.current_home_location_id !== yard.id) missing.push('home_assignment');
-      if (vick.occupation_location_id !== yard.id) missing.push('workplace_assignment');
+      // An established placement is never a failure. What is required is that the person HAS a
+      // home and a workplace — a Servicio who already lives and works somewhere is never flagged
+      // for not being relocated to the Yard, and never relocated to satisfy a check.
+      if (!vick.current_home_location_id) missing.push('home_assignment');
+      if (!vick.occupation_location_id) missing.push('workplace_assignment');
     }
     if (vick.owner_email !== ownerEmail) missing.push('character_ownership');
     if (yard.owner_email && yard.owner_email !== ownerEmail) missing.push('yard_ownership');
   }
 
-  // Duplicates are disclosed, never hidden and never deleted on sight: a record this operation did
-  // not create is not this operation's to remove. Provisioning of the required pair can still be
-  // complete, and the administrator is told the count so it is never silently absorbed.
+  // ── DUPLICATES ARE NOT CONCEALED BEHIND A SUCCESSFUL STATUS ────────────────
+  // `core_provisioning_complete` says the required pair exists and is correct.
+  // `provisioned` is only true when that AND nothing is left over — so a success can never be
+  // reported while unresolved duplicate records are still sitting on the account.
+  const duplicateCharacters = Math.max(chars.length - 1, 0);
+  const duplicateYards = Math.max(yards.length - 1, 0);
+  const duplicatesUnresolved = duplicateCharacters + duplicateYards;
+
   return {
-    provisioned: missing.length === 0,
+    provisioned: missing.length === 0 && duplicatesUnresolved === 0,
+    core_provisioning_complete: missing.length === 0,
+    duplicates_unresolved: duplicatesUnresolved,
     missing,
     vick,
     yard,
-    duplicates: { characters: chars.length, yards: yards.length },
+    duplicates: { characters: chars.length, yards: yards.length, duplicate_characters: duplicateCharacters, duplicate_yards: duplicateYards },
     canonical_basis: canonical?.basis || null,
   };
 };
@@ -274,6 +313,25 @@ export const verifyProvisioning = async (base44, ownerEmail) => {
  * them, and every removal is verified against the persisted result. A cleanup that did not take
  * effect is reported, never suppressed.
  */
+/**
+ * Whether a record is actually gone. A read that FAILS is never confirmation of absence: it is
+ * retried, and a read that still fails returns 'unverified', so a deleted record can never be
+ * reported as removed on the strength of a failed retrieval.
+ */
+const confirmAbsent = async (base44, entityName, id) => {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const rec = await base44.asServiceRole.entities[entityName].get(id);
+      return rec ? 'present' : 'absent';
+    } catch (error) {
+      const status = error?.status || error?.response?.status;
+      if (status === 404) return 'absent';
+      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+    }
+  }
+  return 'unverified';
+};
+
 export const reconcileProvisioning = async ({
   base44,
   ownerEmail,
@@ -309,10 +367,13 @@ export const reconcileProvisioning = async ({
     } else {
       try {
         await base44.asServiceRole.entities.Character.delete(vickId);
-        const still = await base44.asServiceRole.entities.Character.get(vickId).catch(() => null);
-        if (still) {
+        const state = await confirmAbsent(base44, 'Character', vickId);
+        if (state === 'present') {
           cleanup.character = 'failed';
           cleanup_failed.push('character_still_present_after_delete');
+        } else if (state === 'unverified') {
+          cleanup.character = 'unverified';
+          cleanup_failed.push('character_absence_could_not_be_verified');
         } else {
           cleanup.character = 'deleted';
         }
@@ -331,10 +392,13 @@ export const reconcileProvisioning = async ({
     } else {
       try {
         await base44.asServiceRole.entities.LocationReference.delete(yardId);
-        const still = await base44.asServiceRole.entities.LocationReference.get(yardId).catch(() => null);
-        if (still) {
+        const state = await confirmAbsent(base44, 'LocationReference', yardId);
+        if (state === 'present') {
           cleanup.yard = 'failed';
           cleanup_failed.push('yard_still_present_after_delete');
+        } else if (state === 'unverified') {
+          cleanup.yard = 'unverified';
+          cleanup_failed.push('yard_absence_could_not_be_verified');
         } else {
           cleanup.yard = 'deleted';
         }
@@ -452,6 +516,81 @@ export const ensureServicioFamilyTie = async ({ base44, hybrid, designation }) =
 
   result.complete = result.hybrid_side && result.vick_side;
   return result;
+};
+
+/**
+ * Authorized duplicate cleanup.
+ *
+ * Runs only on the approved conditions: a record is removed ONLY when it is not the account's
+ * authoritatively linked pair, carries no established identity of its own (no relationships, no
+ * family, no memories, no financial record) and is referenced by nothing. A duplicate that holds
+ * anything a person would lose is left in place and reported instead — an unresolved duplicate is
+ * never concealed, and never removed at the cost of established information.
+ */
+export const cleanupDuplicateProvisioning = async (base44, ownerEmail) => {
+  const { yards, chars, canonical } = await resolveCanonicalPair(base44, ownerEmail);
+  const report = { deleted: [], retained: [], failed: [], basis: canonical?.basis || null };
+  if (!canonical) return report;
+
+  const referencedCharacterIds = new Set();
+  const referencedYardIds = new Set();
+  for (const yard of yards) {
+    [yard.owner_character_id, ...(yard.worker_character_ids || []), ...(yard.resident_character_ids || [])]
+      .filter(Boolean)
+      .forEach((id) => referencedCharacterIds.add(id));
+  }
+  for (const person of chars) {
+    [person.current_home_location_id, person.occupation_location_id, person.resolved_current_location_id, person.current_work_location_id]
+      .filter(Boolean)
+      .forEach((id) => referencedYardIds.add(id));
+  }
+
+  for (const person of chars) {
+    if (person.id === canonical.vick.id) continue;
+    if (person.id === ORIGINAL_VICK_ID) { report.retained.push({ id: person.id, name: person.name, reason: 'original_vick' }); continue; }
+    if (person.is_protected === true) { report.retained.push({ id: person.id, name: person.name, reason: 'protected' }); continue; }
+    if (referencedCharacterIds.has(person.id)) { report.retained.push({ id: person.id, name: person.name, reason: 'referenced_by_a_yard' }); continue; }
+    const hasTies = (person.fictional_relationships || []).length > 0
+      || (person.family_members || []).length > 0
+      || (person.memories || []).length > 0;
+    if (hasTies) { report.retained.push({ id: person.id, name: person.name, reason: 'established_identity' }); continue; }
+
+    let financials = [];
+    try {
+      financials = await readAll(() => base44.asServiceRole.entities.CharacterFinancial.filter({ character_id: person.id }, null, 5));
+    } catch (readError) {
+      report.retained.push({ id: person.id, name: person.name, reason: 'financial_state_unverified' });
+      continue;
+    }
+    if (financials.length > 0) { report.retained.push({ id: person.id, name: person.name, reason: 'has_financial_record' }); continue; }
+
+    try {
+      await base44.asServiceRole.entities.Character.delete(person.id);
+      const state = await confirmAbsent(base44, 'Character', person.id);
+      if (state === 'absent') report.deleted.push({ kind: 'character', id: person.id, name: person.name });
+      else report.failed.push({ kind: 'character', id: person.id, state });
+    } catch (deleteError) {
+      report.failed.push({ kind: 'character', id: person.id, error: deleteError?.message });
+    }
+  }
+
+  for (const yard of yards) {
+    if (yard.id === canonical.yard.id) continue;
+    if (referencedYardIds.has(yard.id)) { report.retained.push({ id: yard.id, name: yard.name, reason: 'used_as_a_home_or_workplace' }); continue; }
+    const occupants = [...(yard.resident_character_ids || []), ...(yard.worker_character_ids || [])].filter(Boolean);
+    if (occupants.length > 0) { report.retained.push({ id: yard.id, name: yard.name, reason: 'has_residents_or_workers' }); continue; }
+
+    try {
+      await base44.asServiceRole.entities.LocationReference.delete(yard.id);
+      const state = await confirmAbsent(base44, 'LocationReference', yard.id);
+      if (state === 'absent') report.deleted.push({ kind: 'yard', id: yard.id, name: yard.name });
+      else report.failed.push({ kind: 'yard', id: yard.id, state });
+    } catch (deleteError) {
+      report.failed.push({ kind: 'yard', id: yard.id, error: deleteError?.message });
+    }
+  }
+
+  return report;
 };
 
 // Addresses that cannot belong to a person at all.

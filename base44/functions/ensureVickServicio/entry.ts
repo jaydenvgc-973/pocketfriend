@@ -34,6 +34,7 @@ import {
   resolveServicioFamilyEligibility,
   reconcileProvisioning,
   verifyProvisioning,
+  cleanupDuplicateProvisioning,
 } from './helpers.ts';
 
 /**
@@ -471,12 +472,37 @@ Deno.serve(async (req) => {
     // A stub whose record does not exist is a DANGLING ANCHOR, not an established Servicio.
     let danglingAnchorId = null;
     if (vick?.id && !vick.owner_email) {
-      const hydrated = await base44.asServiceRole.entities.Character.get(vick.id).catch(() => null);
+      // A FAILED READ IS NOT PROOF OF ABSENCE. The anchor is only treated as dangling once a
+      // read has actually succeeded and returned nothing; a read that cannot complete stops the
+      // run, because concluding "the record does not exist" from a failed retrieval is exactly
+      // how a second character gets created beside a perfectly valid one.
+      let hydrated = null;
+      let readCompleted = false;
+      for (let attempt = 0; attempt < 3 && !readCompleted; attempt += 1) {
+        try {
+          hydrated = await base44.asServiceRole.entities.Character.get(vick.id);
+          readCompleted = true;
+        } catch (readError) {
+          const status = readError?.status || readError?.response?.status;
+          if (status === 404) { readCompleted = true; hydrated = null; break; }
+          if (attempt === 2) {
+            console.error('[ensureVickServicio] Anchor read failed — nothing was concluded:', readError?.message);
+            return Response.json({
+              success: false,
+              provisioned: false,
+              error: 'The Recovery Yard anchor could not be read, so it is unknown whether this account already has its Servicio. Nothing was created.',
+              detail: readError?.message,
+              ownerEmail,
+            }, { status: 503 });
+          }
+          await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
+        }
+      }
       if (hydrated) {
         vick = hydrated;
       } else {
         danglingAnchorId = vick.id;
-        console.warn(`[ensureVickServicio] Dangling anchor ${vick.id} for ${ownerEmail} — the record does not exist. Treating the account as unprovisioned.`);
+        console.warn(`[ensureVickServicio] Dangling anchor ${vick.id} for ${ownerEmail} — a completed read returned no record. Treating the account as unprovisioned.`);
         vick = null;
       }
     }
@@ -732,7 +758,15 @@ Deno.serve(async (req) => {
       const isOriginalVick = vick.id === ORIGINAL_VICK_ID;
       if (isOriginalVick) {
         console.log('[ensureVickServicio] Original Vick is protected — no character-record writes.');
-      } else if (vick.is_world_service !== undefined || vick.diagnostic_only !== undefined || vick.servicio_hybrid !== undefined) {
+      } else if (
+        vick.is_world_service !== undefined
+        || vick.diagnostic_only !== undefined
+        || vick.servicio_hybrid !== undefined
+        // A record this account's own Recovery Yard names as its owner is an established Servicio
+        // whose classification fields predate the current schema. Its missing fields are restored
+        // here; its identity, home and workplace are never rewritten.
+        || recoveryYard?.owner_character_id === vick.id
+      ) {
         // ESTABLISHED DESIGNATIONS ARE NEVER REWRITTEN. Any persisted designation already
         // establishes this character as a Servicio hybrid, so a repair may restore missing
         // protection — never a classification, and never the home or workplace of a character
@@ -750,8 +784,10 @@ Deno.serve(async (req) => {
         if (!establishedHybrid) {
           repairData.is_world_service = true;
           repairData.character_type = 'npc_world_service';
-          const locationMismatch = vick.current_home_location_id !== recoveryYard.id || vick.occupation_location_id !== recoveryYard.id;
-          if (locationMismatch) {
+          // Only an UNESTABLISHED placement is filled. An established home or workplace is the
+          // character's own life and is never reassigned to satisfy provisioning.
+          const locationMissing = !vick.current_home_location_id || !vick.occupation_location_id;
+          if (locationMissing) {
             repairData.current_home_location_id = recoveryYard.id;
             repairData.occupation_location_id = recoveryYard.id;
             repairData.occupation_location_name = recoveryYard.name;
@@ -919,9 +955,25 @@ Deno.serve(async (req) => {
     // ── VERIFICATION — WHAT ACTUALLY EXISTS, NOT WHAT WAS ATTEMPTED ───────────
     // The ONE success definition every execution shares: the creating run, the run that lost a
     // race and the run that stood down all report through this same function.
-    const verification = await verifyProvisioning(base44, ownerEmail);
+    let verification = await verifyProvisioning(base44, ownerEmail);
+
+    // ── AUTHORIZED DUPLICATE CLEANUP ─────────────────────────────────────────
+    // Unresolved duplicates are never concealed behind a successful status. They are removed only
+    // on the approved conditions (not the linked pair, no established identity, referenced by
+    // nothing) and only records that satisfy every one of them. Anything holding established
+    // information is left alone and reported.
+    let duplicateCleanup = null;
+    if (verification.duplicates_unresolved > 0 && !lostCreationRace) {
+      duplicateCleanup = await cleanupDuplicateProvisioning(base44, ownerEmail);
+      verification = await verifyProvisioning(base44, ownerEmail);
+    }
+
     const verifiedVick = verification.vick;
-    const missing = verification.missing;
+    // The pair itself, and any duplicates that could not be safely removed, are both reported —
+    // an account with leftovers is never presented as fully settled.
+    const missing = verification.missing.length > 0
+      ? verification.missing
+      : (verification.duplicates_unresolved > 0 ? ['unresolved_duplicate_records'] : []);
     const provisioned = verification.provisioned;
     if (verification.yard) recoveryYard = verification.yard;
     if (verifiedVick) {
@@ -973,9 +1025,12 @@ Deno.serve(async (req) => {
       recoveryYard: results.recoveryYard,
       created: results.created,
       repaired: results.repaired,
+      core_provisioning_complete: verification.core_provisioning_complete,
+      duplicates_unresolved: verification.duplicates_unresolved,
       duplicates: verification.duplicates,
       canonical_basis: verification.canonical_basis,
       reconciliation_cleanup: results.reconciliation_cleanup || null,
+      duplicate_cleanup: duplicateCleanup,
       identity: results.identity || null,
       familial_relationship: results.familial_relationship || null,
       unresolved_character_record: !!results.unresolved_character_record,
