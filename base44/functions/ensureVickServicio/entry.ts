@@ -25,6 +25,7 @@ import {
   collectAllCharacters,
   isRealPortrait,
   isReachablePortrait,
+  isAuthoritativeServicio,
   readOriginalVick,
   designationFromReciprocal,
   pickServicioFirstName,
@@ -56,7 +57,11 @@ import {
  * IDs reference it. A failed read is never evidence that a record does not exist — every
  * existence read is retried, and a read that still fails stops the run instead of creating.
  *
- * PROTECTION: character_type 'npc_world_service' + is_world_service + is_protected exclude him
+ * CLASSIFICATION: a Servicio hybrid is BOTH an Active Created Character (character_type) and an
+ * NPC World Service character (is_world_service), exactly as the original Vick is. The two
+ * designations coexist; neither replaces the other, and neither alone is the hybrid.
+ *
+ * PROTECTION: is_world_service + is_protected exclude him
  * from NPC rotation, sleep debt, autonomous travel and cleanup targeting.
  */
 Deno.serve(async (req) => {
@@ -346,8 +351,11 @@ Deno.serve(async (req) => {
     // "no Servicio exists" — that is exactly what produced a second character beside one.
     if (!vick) {
       try {
+        // The NPC World Service designation is what identifies this account's Servicio record —
+        // whether it already carries the Active Created Character designation too (a complete
+        // hybrid) or is missing it (a provisioning defect repaired below).
         const worldService = await readAll(() => base44.asServiceRole.entities.Character.filter(
-          { character_type: 'npc_world_service', owner_email: ownerEmail, status: 'active' },
+          { is_world_service: true, owner_email: ownerEmail, status: 'active' },
           '-created_date',
           100
         ));
@@ -382,11 +390,10 @@ Deno.serve(async (req) => {
           ownerEmail,
         }, { status: 503 });
       }
-      vick = owned.find((c) => c.servicio_hybrid === true
-        || c.is_world_service === true
-        || c.diagnostic_only === true
-        || c.character_type === 'npc_world_service'
-        || /servicio$/i.test(String(c.name || '').trim())) || null;
+      // Adoption is duplicate prevention, never classification: this account's own Servicio
+      // record is the one carrying the NPC World Service designation. A surname, diagnostic_only
+      // or location ownership never stands in for it.
+      vick = owned.find((c) => c.is_world_service === true) || null;
       if (vick) console.log(`[ensureVickServicio] Found established Servicio by designation: id=${vick.id} (${vick.name})`);
     }
 
@@ -435,7 +442,7 @@ Deno.serve(async (req) => {
     if (!vick) {
       try {
         const userWorldService = await base44.entities.Character.filter(
-          { character_type: 'npc_world_service', owner_email: ownerEmail, status: 'active' },
+          { is_world_service: true, owner_email: ownerEmail, status: 'active' },
           '-created_date',
           10
         ).catch(() => []);
@@ -522,12 +529,9 @@ Deno.serve(async (req) => {
         if (row) resolvedRows.push(row);
       }
 
-      const establishedHybrid = resolvedRows.find((row) =>
-        row.servicio_hybrid === true ||
-        row.is_world_service === true ||
-        row.diagnostic_only === true ||
-        row.character_type === 'npc_world_service'
-      );
+      // Adoption prevents a duplicate; it does not classify. The account's Servicio is the record
+      // carrying the NPC World Service designation.
+      const establishedHybrid = resolvedRows.find((row) => row.is_world_service === true);
       if (establishedHybrid) {
         vick = establishedHybrid;
         console.log(`[ensureVickServicio] Adopted the account's established hybrid from its Recovery Yard: ${vick.id} (${vick.name})`);
@@ -626,8 +630,13 @@ Deno.serve(async (req) => {
         display_name: servicioName,
         full_name: `${servicioFirst} Servicio`,
         owner_email: ownerEmail,
-        character_type: 'npc_world_service',
+        // ── THE HYBRID'S TWO DESIGNATIONS, COEXISTING ─────────────────────────
+        // Exactly as the original Vick carries them: character_type is the Active Created
+        // Character designation and is_world_service is the NPC World Service designation.
+        // Neither replaces the other; their coexistence is the hybrid.
+        character_type: 'active_created_character',
         is_world_service: true,
+        is_active_character: true,
         is_protected: true,
         protected_active: true,
         created_by_user: false,
@@ -742,7 +751,7 @@ Deno.serve(async (req) => {
         financial_need_value: 70,
         needs_initialized: true,
 
-        exclude_from_homepage: true,
+        exclude_from_homepage: false,
         exclude_from_default_scene_queries: false,
         exclude_from_roster: false,
         is_test_character: false,
@@ -759,16 +768,26 @@ Deno.serve(async (req) => {
       if (isOriginalVick) {
         console.log('[ensureVickServicio] Original Vick is protected — no character-record writes.');
       } else if (
-        vick.servicio_hybrid === true
+        // The complete hybrid, or a record carrying the NPC World Service designation without
+        // its Active Created Character designation. Either way it IS this account's Servicio, so
+        // it is repaired rather than duplicated.
+        isAuthoritativeServicio(vick)
         || vick.is_world_service === true
-        || vick.diagnostic_only === true
-        || vick.character_type === 'npc_world_service'
       ) {
         // ONLY A CHARACTER THAT ALREADY CARRIES AN ESTABLISHED SERVICIO DESIGNATION reaches this
         // repair, and a classification is never invented here. A repair may restore missing
-        // protection or a missing portrait — never a character type, never a home, never a
-        // workplace, and never on the strength of owning a location.
+        // protection, a missing portrait, or a designation the provisioning itself failed to set
+        // — never a home, never a workplace, and never on the strength of owning a location.
         const repairData = {};
+
+        // A Servicio created without the Active Created Character designation is corrected to the
+        // established hybrid. The designation is restored, never swapped for the other one.
+        if (vick.is_world_service === true && vick.character_type !== 'active_created_character') {
+          repairData.character_type = 'active_created_character';
+          repairData.is_active_character = true;
+          repairData.exclude_from_homepage = false;
+          results.repaired.push('active_created_character_designation');
+        }
 
         if (vick.is_protected !== true || vick.protected_active !== true) {
           repairData.is_protected = true;

@@ -25,12 +25,13 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
  * Only an established character designation qualifies. Ownership of a location — including
  * ownership of a VGC Recovery Yard — never classifies a character.
  */
-const isAuthoritativeServicio = (record) => !!record && (
-  record.character_type === 'npc_world_service'
-  || record.is_world_service === true
-  || record.servicio_hybrid === true
-  || record.diagnostic_only === true
-);
+// A Servicio hybrid is BOTH designations at once — the Active Created Character designation
+// (character_type) and the NPC World Service designation (is_world_service) — exactly as the
+// original Vick carries them. Neither alone is the hybrid; a surname, `diagnostic_only`,
+// protection flags and location ownership establish other things and never this classification.
+const isAuthoritativeServicio = (record) => !!record
+  && record.character_type === 'active_created_character'
+  && record.is_world_service === true;
 
 /** Complete retrieval: every page is read, and a retrieval that cannot finish throws. */
 const readAllPages = async (fn) => {

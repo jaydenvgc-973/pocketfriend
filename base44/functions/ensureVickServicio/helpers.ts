@@ -175,20 +175,23 @@ Existing Servicio first names already in the world (his story must not duplicate
 };
 
 /**
- * The authoritative Servicio classification.
+ * The authoritative Servicio hybrid classification.
  *
- * ONLY an established character designation qualifies: the world-service character type, the
- * world-service flag, the hybrid flag, or the investigative-hybrid designation. A surname is
- * never a classification, and neither is ownership of a location — an ordinary NPC may own a
- * VGC Recovery Yard, and that association establishes ownership of the location and nothing
- * about the character's type, capabilities, permissions or family membership.
+ * A Servicio hybrid is BOTH an Active Created Character and an NPC World Service character. The
+ * original Vick carries exactly that coexistence: `character_type: 'active_created_character'`
+ * (the Active Created Character designation) together with `is_world_service: true` (the NPC
+ * World Service designation). The two designations are not mutually exclusive and neither
+ * replaces the other — their coexistence IS the hybrid.
+ *
+ * Neither designation alone qualifies. A surname is never a classification. Ownership of a
+ * location is never a classification: an ordinary character may own a VGC Recovery Yard, and that
+ * establishes ownership of the place and nothing about the character's type, capabilities,
+ * permissions or family membership. `diagnostic_only` and the protection flags establish other
+ * functionality; they do not establish the hybrid either.
  */
-export const isAuthoritativeServicio = (record) => !!record && (
-  record.character_type === 'npc_world_service'
-  || record.is_world_service === true
-  || record.servicio_hybrid === true
-  || record.diagnostic_only === true
-);
+export const isAuthoritativeServicio = (record) => !!record
+  && record.character_type === 'active_created_character'
+  && record.is_world_service === true;
 
 const isRecoveryYard = (record) => /^vGC Recovery Yard$/i.test(String(record?.name || '').trim());
 
