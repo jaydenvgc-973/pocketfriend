@@ -174,11 +174,20 @@ Existing Servicio first names already in the world (his story must not duplicate
   throw new Error(`Individual Servicio identity could not be generated: ${lastError?.message || 'unknown'}`);
 };
 
-/** The authoritative Servicio classification. A surname is never a classification. */
+/**
+ * The authoritative Servicio classification.
+ *
+ * ONLY an established character designation qualifies: the world-service character type, the
+ * world-service flag, the hybrid flag, or the investigative-hybrid designation. A surname is
+ * never a classification, and neither is ownership of a location — an ordinary NPC may own a
+ * VGC Recovery Yard, and that association establishes ownership of the location and nothing
+ * about the character's type, capabilities, permissions or family membership.
+ */
 export const isAuthoritativeServicio = (record) => !!record && (
   record.character_type === 'npc_world_service'
   || record.is_world_service === true
   || record.servicio_hybrid === true
+  || record.diagnostic_only === true
 );
 
 const isRecoveryYard = (record) => /^vGC Recovery Yard$/i.test(String(record?.name || '').trim());
@@ -199,21 +208,6 @@ export const resolveCanonicalPair = async (base44, ownerEmail) => {
     .filter({ owner_email: ownerEmail }, '-created_date', 200))).filter(isRecoveryYard);
   const chars = (await readAll(() => base44.asServiceRole.entities.Character
     .filter({ owner_email: ownerEmail }, '-created_date', 200))).filter(isAuthoritativeServicio);
-
-  // A character this account's OWN Recovery Yard names as its owner IS this account's Servicio,
-  // even when it predates the classification fields (Vickiel Hammer is exactly this case). A
-  // legacy record is never "missing": the newer fields are absent, the person is not.
-  for (const yard of yards) {
-    if (!yard.owner_character_id) continue;
-    if (chars.some((c) => c.id === yard.owner_character_id)) continue;
-    let linked = null;
-    try {
-      linked = await base44.asServiceRole.entities.Character.get(yard.owner_character_id);
-    } catch (_) {
-      linked = null;
-    }
-    if (linked && linked.owner_email === ownerEmail) chars.push(linked);
-  }
 
   const pairs = [];
   for (const yard of yards) {

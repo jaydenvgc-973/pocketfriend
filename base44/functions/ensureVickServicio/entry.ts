@@ -759,43 +759,21 @@ Deno.serve(async (req) => {
       if (isOriginalVick) {
         console.log('[ensureVickServicio] Original Vick is protected — no character-record writes.');
       } else if (
-        vick.is_world_service !== undefined
-        || vick.diagnostic_only !== undefined
-        || vick.servicio_hybrid !== undefined
-        // A record this account's own Recovery Yard names as its owner is an established Servicio
-        // whose classification fields predate the current schema. Its missing fields are restored
-        // here; its identity, home and workplace are never rewritten.
-        || recoveryYard?.owner_character_id === vick.id
+        vick.servicio_hybrid === true
+        || vick.is_world_service === true
+        || vick.diagnostic_only === true
+        || vick.character_type === 'npc_world_service'
       ) {
-        // ESTABLISHED DESIGNATIONS ARE NEVER REWRITTEN. Any persisted designation already
-        // establishes this character as a Servicio hybrid, so a repair may restore missing
-        // protection — never a classification, and never the home or workplace of a character
-        // who already lives their life.
-        const establishedHybrid = vick.servicio_hybrid === true || vick.is_world_service === true
-          || vick.diagnostic_only === true || vick.character_type === 'npc_world_service';
+        // ONLY A CHARACTER THAT ALREADY CARRIES AN ESTABLISHED SERVICIO DESIGNATION reaches this
+        // repair, and a classification is never invented here. A repair may restore missing
+        // protection or a missing portrait — never a character type, never a home, never a
+        // workplace, and never on the strength of owning a location.
         const repairData = {};
 
         if (vick.is_protected !== true || vick.protected_active !== true) {
           repairData.is_protected = true;
           repairData.protected_active = true;
           results.repaired.push('protection_flags');
-        }
-
-        if (!establishedHybrid) {
-          repairData.is_world_service = true;
-          repairData.character_type = 'npc_world_service';
-          // Only an UNESTABLISHED placement is filled. An established home or workplace is the
-          // character's own life and is never reassigned to satisfy provisioning.
-          const locationMissing = !vick.current_home_location_id || !vick.occupation_location_id;
-          if (locationMissing) {
-            repairData.current_home_location_id = recoveryYard.id;
-            repairData.occupation_location_id = recoveryYard.id;
-            repairData.occupation_location_name = recoveryYard.name;
-            repairData.current_work_location_id = recoveryYard.id;
-            repairData.resolved_current_location_id = recoveryYard.id;
-            repairData.resolved_current_location_name = recoveryYard.name;
-            results.repaired.push('location_ids');
-          }
         }
 
         // A Servicio without a face is not provisioned. His own portrait is generated here when

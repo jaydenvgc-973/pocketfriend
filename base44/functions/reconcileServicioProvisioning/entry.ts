@@ -20,11 +20,33 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
  * so a sweep never re-writes a healthy account.
  */
 
+/**
+ * The authoritative Servicio classification, identical to the canonical operation's definition.
+ * Only an established character designation qualifies. Ownership of a location — including
+ * ownership of a VGC Recovery Yard — never classifies a character.
+ */
 const isAuthoritativeServicio = (record) => !!record && (
   record.character_type === 'npc_world_service'
   || record.is_world_service === true
   || record.servicio_hybrid === true
+  || record.diagnostic_only === true
 );
+
+/** Complete retrieval: every page is read, and a retrieval that cannot finish throws. */
+const readAllPages = async (fn) => {
+  const all = [];
+  let cursor = null;
+  for (let page = 0; page < 200; page += 1) {
+    const res = await fn(cursor);
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    all.push(...items);
+    if (Array.isArray(res) || !res?.has_more || !res?.next_cursor) return all;
+    cursor = res.next_cursor;
+  }
+  throw new Error('Retrieval did not complete — page limit reached');
+};
+
+const CURSOR_KEY = 'servicio_reconcile_sweep_cursor';
 
 const isRecoveryYard = (record) => /^vGC Recovery Yard$/i.test(String(record?.name || '').trim());
 
@@ -94,17 +116,30 @@ Deno.serve(async (req) => {
 
     for (const ownerEmail of candidateEmails) {
       try {
-        const characters = await readAll(() => base44.asServiceRole.entities.Character
-          .filter({ owner_email: ownerEmail }, '-created_date', 200));
-        const yards = await readAll(() => base44.asServiceRole.entities.LocationReference
-          .filter({ owner_email: ownerEmail }, '-created_date', 200));
+        // Complete retrieval for this account: every page, never a capped sample.
+        const characters = await readAllPages((cursor) => base44.asServiceRole.entities.Character
+          .filter({ owner_email: ownerEmail }, cursor
+            ? { sort: '-created_date', limit: 500, cursor }
+            : { sort: '-created_date', limit: 500 }));
+        const yardsAll = await readAllPages((cursor) => base44.asServiceRole.entities.LocationReference
+          .filter({ owner_email: ownerEmail }, cursor
+            ? { sort: '-created_date', limit: 500, cursor }
+            : { sort: '-created_date', limit: 500 }));
 
         const servicio = characters.filter(isAuthoritativeServicio);
-        const yard = yards.filter(isRecoveryYard);
+        const yards = yardsAll.filter(isRecoveryYard);
 
+        // The existence of two records does not establish complete provisioning. An account is
+        // also incomplete when the pair is not linked, or when duplicates are still unresolved.
         const missing = [];
         if (servicio.length === 0) missing.push('servicio_character');
-        if (yard.length === 0) missing.push('recovery_yard');
+        if (yards.length === 0) missing.push('recovery_yard');
+        if (servicio.length > 0 && yards.length > 0) {
+          const linked = yards.some((y) => y.owner_character_id
+            && servicio.some((c) => c.id === y.owner_character_id));
+          if (!linked) missing.push('unlinked_pair');
+        }
+        if (servicio.length > 1 || yards.length > 1) missing.push('unresolved_duplicates');
 
         if (missing.length > 0) {
           needingWork.push({ ownerEmail, missing });
@@ -118,8 +153,24 @@ Deno.serve(async (req) => {
     }
 
     // ── FINISH THE PROVISIONING THROUGH THE CANONICAL OPERATION ──────────────
+    // ── FAIR CONTINUATION ────────────────────────────────────────────────────
+    // A processing limit must never permanently exclude an account, and an account that keeps
+    // failing must never monopolize every sweep. The sweep resumes after the last account it
+    // attempted, so the queue rotates through every affected account.
+    const cursorRow = await base44.asServiceRole.entities.AppWorldState
+      .filter({ key: CURSOR_KEY }, '-created_date', 1)
+      .then((rows) => rows?.[0] || null)
+      .catch(() => null);
+    const lastAttempted = String(cursorRow?.value || '');
+    const ordered = [...needingWork].sort((a, b) => a.ownerEmail.localeCompare(b.ownerEmail));
+    if (lastAttempted) {
+      const start = ordered.findIndex((item) => item.ownerEmail > lastAttempted);
+      if (start > 0) ordered.push(...ordered.splice(0, start));
+    }
+    const batch = ordered.slice(0, maxAccounts);
+
     const results = [];
-    for (const item of needingWork.slice(0, maxAccounts)) {
+    for (const item of batch) {
       let outcome;
       try {
         const res = await base44.functions.invoke('ensureVickServicio', { ownerEmail: item.ownerEmail });
@@ -166,20 +217,38 @@ Deno.serve(async (req) => {
     }
 
     const provisionedNow = results.filter((r) => r.provisioned).length;
+    const failedAttempts = results.filter((r) => !r.provisioned);
+    const deferred = Math.max(needingWork.length - batch.length, 0);
+
+    // Remember where this sweep stopped, so the next one continues instead of repeating the head.
+    if (batch.length > 0) {
+      const nextCursor = batch[batch.length - 1].ownerEmail;
+      await (cursorRow
+        ? base44.asServiceRole.entities.AppWorldState.update(cursorRow.id, { value: nextCursor })
+        : base44.asServiceRole.entities.AppWorldState.create({ key: CURSOR_KEY, value: nextCursor }))
+        .catch((e) => console.error('[reconcileServicioProvisioning] Could not persist sweep cursor:', e?.message));
+    }
 
     return Response.json({
-      success: readFailures.length === 0,
+      // Overall success requires that nothing failed: unreadable accounts and unsuccessful
+      // recoveries are never folded into a successful sweep.
+      success: readFailures.length === 0 && failedAttempts.length === 0,
       accounts_examined: candidateEmails.length,
       already_complete: checked.length,
       needed_work: needingWork.length,
       attempted: results.length,
       provisioned_now: provisionedNow,
-      deferred_to_next_sweep: Math.max(needingWork.length - results.length, 0),
+      failed_attempts: failedAttempts.length,
+      deferred_to_next_sweep: deferred,
       results,
       read_failures: readFailures,
-      message: needingWork.length === 0
-        ? 'Every account already has its Servicio hybrid and VGC Recovery Yard.'
-        : `${provisionedNow} of ${results.length} examined accounts were provisioned; ${needingWork.length - results.length} remain queued for the next sweep.`,
+      message: readFailures.length > 0
+        ? `${readFailures.length} account(s) could not be verified this sweep; they are reported, not counted as complete.`
+        : failedAttempts.length > 0
+          ? `${provisionedNow} of ${results.length} examined accounts were provisioned; ${failedAttempts.length} failed and remain queued; ${deferred} deferred to the next sweep.`
+          : needingWork.length === 0
+            ? 'Every account already has a complete Servicio hybrid and VGC Recovery Yard.'
+            : `${provisionedNow} of ${results.length} examined accounts were provisioned; ${deferred} deferred to the next sweep.`,
     });
   } catch (error) {
     console.error('[reconcileServicioProvisioning]', error?.message);
