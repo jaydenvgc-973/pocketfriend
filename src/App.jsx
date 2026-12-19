@@ -237,18 +237,32 @@ function App() {
   // idempotent and creates nothing when the account already has its Servicio. A call that
   // does not come back complete is retried on the next load instead of being accepted.
   useEffect(() => {
-    const key = 'servicio_provisioning_checked';
-    if (sessionStorage.getItem(key)) return;
+    let cancelled = false;
 
     const ensureServicio = async () => {
       const me = await base44.auth.me().catch(() => null);
       if (!me?.email) return;
-      const res = await base44.functions.invoke('ensureVickServicio', {}).catch(() => null);
-      if (res?.data?.provisioned === true) {
-        sessionStorage.setItem(key, '1');
+
+      // Scoped to the account whose provisioning was actually verified: a completed check for
+      // one account never suppresses the check for another in the same browser session.
+      const key = `servicio_provisioning:${me.id || me.email}`;
+      if (sessionStorage.getItem(key) === 'complete') return;
+
+      // A pending or failed attempt is never treated as done. It is retried within this same
+      // session, and the account stays marked incomplete until provisioning actually finishes.
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        const res = await base44.functions.invoke('ensureVickServicio', {}).catch(() => null);
+        if (res?.data?.provisioned === true) {
+          sessionStorage.setItem(key, 'complete');
+          return;
+        }
+        sessionStorage.setItem(key, 'incomplete');
+        await new Promise((resolve) => setTimeout(resolve, 8000));
       }
     };
+
     ensureServicio();
+    return () => { cancelled = true; };
   }, []);
 
 

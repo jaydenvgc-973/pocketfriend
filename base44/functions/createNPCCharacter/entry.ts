@@ -202,6 +202,24 @@ async function _linkRelationship(base44, speakingCharId, npc, relationshipType, 
 // LLM integration and the avatar from its existing image generation. The record is a
 // normal npc_fictitious character: same profile, same conversations, same World Phone,
 // same Contacts. is_temporary_npc only starts a 24-hour lifespan.
+/**
+ * An image URL is only an avatar if it is a real, reachable image file. A stand-in file, a
+ * simulated test result or a broken link is treated exactly like having no portrait at all.
+ */
+const usableImageUrl = async (url) => {
+  if (!url || /placeholder/i.test(String(url))) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return null;
+    const type = String(res.headers.get('content-type') || '');
+    if (type && !type.startsWith('image/')) return null;
+    const bytes = await res.arrayBuffer();
+    return bytes.byteLength > 512 ? url : null;
+  } catch (_) {
+    return null;
+  }
+};
+
 const SPAWN_IDENTITY_SCHEMA = {
   type: 'object',
   properties: {
@@ -228,70 +246,62 @@ async function spawnSceneNpc(base44, user, body) {
   const placeName = location?.name || location_name || 'this place';
   const where = zone_name ? `${placeName} — ${zone_name}` : placeName;
 
-  // ── ONE PERSON, NOT A TEMPLATE ───────────────────────────────────────────────
-  // A single fixed prompt makes the model answer with the same person every time: the same
-  // name, the same face, the same occupation — which is how unrelated spawns came out looking
-  // like copies of one service worker. Each spawn therefore gets its own constraints, and the
-  // people already spawned in this account are named so they are never reproduced.
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  const seed = {
-    age: pick(['21 to 26', '27 to 33', '34 to 41', '42 to 49', '50 to 58', '59 to 70']),
-    gender: pick(['male', 'female', 'male', 'female', 'non-binary']),
-    reason: pick([
-      'on vacation', 'here with friends', 'running an errand', 'meeting someone',
-      'just finished a shift somewhere else', 'visiting family nearby', 'killing time',
-      'attending something here', 'staying nearby', 'new to town', 'back in town',
-      'here to eat', 'here to shop', 'taking a walk', 'waiting for someone',
-    ]),
-    detail: pick([
-      'a hobby that matters to them', 'a habit they are not aware of',
-      'a small personal possession they keep with them', 'a way of speaking',
-      'the way they carry themselves',
-    ]),
-  };
+  // ── OPEN-ENDED GENERATION ───────────────────────────────────────────────────
+  // The individual is generated from the place and the moment, never assembled from
+  // predetermined attribute lists. The only thing the generation is told about the world is
+  // who already exists in it, so a new person is never a copy of one who is already here.
 
-  // Who has already walked into this account's world, so a new spawn is never a repeat of one.
+  // ── WHO ALREADY EXISTS HERE ────────────────────────────────────────────────
+  // The people already in this world are read from the records themselves. They are given to
+  // the generation so a new individual is measured against them and cannot be a variation of
+  // someone who already exists — the repetition this generation had fallen into.
   const ownerEmail = String(user.email || '').toLowerCase();
   const recentSpawns = await base44.asServiceRole.entities.Character
     .filter({ owner_email: ownerEmail, is_temporary_npc: true }, '-created_date', 20)
-    .catch(() => []);
-  // The account's own people are named too, so a new spawn never arrives wearing an
-  // established character's name.
+    .catch((err) => { console.error('[createNPCCharacter] Recent spawns unavailable:', err?.message); return []; });
   const ownCharacters = await base44.asServiceRole.entities.Character
     .filter({ owner_email: ownerEmail }, '-created_date', 60)
-    .catch(() => []);
+    .catch((err) => { console.error('[createNPCCharacter] Own characters unavailable:', err?.message); return []; });
+
+  const existingPeople = [...new Map(
+    [...(recentSpawns || []), ...(ownCharacters || [])]
+      .filter((c) => c?.name)
+      .map((c) => [c.name, c])
+  ).values()].slice(0, 14);
+
+  const existingList = existingPeople
+    .map((c) => `${c.name}${c.age ? `, ${c.age}` : ''}${c.gender ? `, ${c.gender}` : ''}${c.occupation ? `, ${c.occupation}` : ''}`)
+    .join('; ') || 'none';
+
   const avoidNames = [...new Set([
     ...(existing_names || []),
-    ...(recentSpawns || []).map((r) => r.name),
-    ...(ownCharacters || []).map((r) => r.name),
+    ...existingPeople.map((c) => c.name),
   ])].filter(Boolean).slice(0, 60).join(', ') || 'none';
 
   const identity = await base44.asServiceRole.integrations.Core.InvokeLLM({
-    prompt: `Create ONE ordinary person who happens to be at ${where} right now.
-They are an ordinary member of the public — a visitor, a customer, a guest, a neighbour, a tourist, someone passing through, someone who works somewhere else and is off duty. Not a celebrity and not a stereotype.
+    prompt: `Create ONE ordinary person who is physically present at ${where} right now.
+They are someone passing through — a customer, a worker off shift, a visitor, a neighbor — not a celebrity and not a stereotype.
 
 ${scene_context ? `What is happening around them: ${scene_context}\n` : ''}
-THIS PERSON IS NOT DEFINED BY THE PLACE
-- Being at ${placeName} does not make them an employee, student, resident, owner or worker of it.
-- Do not make them a maintenance worker, electrician, plumber, technician, repair worker, construction worker, architect or any other trade or service role unless the scene itself shows them doing that work here right now.
-- Their occupation is one part of their life, not their costume. Do not default to a service, trade or uniformed job, and do not assume this place employs them.
+PEOPLE WHO ALREADY EXIST IN THIS WORLD: ${existingList}
 
-THIS PERSON'S OWN CONSTRAINTS (follow them exactly):
-- Age: ${seed.age}
-- gender: "${seed.gender}"
-- What brought them here today: ${seed.reason}
-- Give them one individual detail of their own (${seed.detail}) that nobody else here would have.
+Create someone who is unmistakably a different individual from every person above. A different name (never a surname already used above), a different age, a different occupation (never the same job as anyone above), and a different temperament. If the people above are mostly one gender, this person is not that gender. This person must not read as a variation, colleague or relative of anyone above.
+
+Being here does not make them staff: do not assume this person works at, studies at, manages or lives in ${placeName} unless what is happening around them shows it. They may be here for any reason a real person would be.
 
 Rules:
-- Full name: a believable everyday name that fits their background. Never reuse any of these: ${avoidNames}.
-- occupation: one specific, ordinary job of their own, never "worker".
-- archetype: two or three words describing this individual.
+- Full name: a believable everyday American first and last name. Never reuse any of these names: ${avoidNames}.
+- Age: an adult between 21 and 70 that fits the place.
+- gender: "male", "female", or "non-binary".
+- occupation: a specific real job (e.g. "line cook", "pharmacy technician"), not "worker".
+- archetype: two or three words (e.g. "quietly observant local").
 - personality_summary: 2-3 sentences about who this person actually is.
 - communication_style: how they talk, one sentence.
-- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, and the ordinary everyday clothes they are actually wearing at ${placeName} right now, suited to the weather, the place and what they are doing. Never a work uniform, coveralls, hard hat, safety glasses, high-visibility vest, tool belt, work boots or any occupational equipment unless the scene shows them doing that job right now. Never mention camera, art style or lighting.
+- appearance_description: precise physical description for a photo — height/build, skin tone, hair, eyes, clothing they would be wearing at ${placeName} right now. Never mention camera, art style or lighting.
 - background_story: 3-4 sentences of real life history.
 - current_situation: one sentence about what brought them here today.
 Do not base them on any existing named person.`,
+    model: 'claude-sonnet-5',
     response_json_schema: SPAWN_IDENTITY_SCHEMA,
   });
 
@@ -305,11 +315,9 @@ Do not base them on any existing named person.`,
   for (let attempt = 0; attempt < 2 && !avatarUrl; attempt += 1) {
     try {
       const imageRes = await base44.asServiceRole.integrations.Core.GenerateImage({
-        prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Dress them exactly as described for this moment — ordinary everyday clothing. No work uniform, no tools, no safety equipment and no occupational gear unless the description itself says so. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
+        prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
       });
-      const candidate = imageRes?.url || null;
-      // A stand-in file is not a face. It is treated exactly like having no avatar.
-      avatarUrl = candidate && !/placeholder/i.test(candidate) ? candidate : null;
+      avatarUrl = await usableImageUrl(imageRes?.url);
     } catch (imgErr) {
       console.error(`[createNPCCharacter] Avatar generation attempt ${attempt + 1} failed:`, imgErr.message);
     }
@@ -367,7 +375,6 @@ Do not base them on any existing named person.`,
     resolved_presence_status: 'visiting',
     resolved_source_reason: 'invited_to_scene',
     resolved_last_updated_at: now.toISOString(),
-    current_home_location_id: location_id,
     location_status: 'at_location',
     location_visibility_state: 'in_scene',
     travel_status: 'not_traveling',

@@ -554,7 +554,7 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
           }
         }),
         base44.integrations.Core.GenerateImage({
-          prompt: `Portrait photo of a real person. ${randomAge} ${randomEthnicity} descent. Gender: ${randomGender}. ${randomVibes.join(", ")} energy. ${randomArchetype.label} personality. Natural lighting, realistic, photographic, candid feel. Ordinary everyday clothing that fits who they are — never a work uniform, coveralls, tools or safety equipment. Photorealistic, cinematic, high-resolution. Not an illustration, not a painting, natural skin texture.`
+          prompt: `Portrait photo of a real person. ${randomAge} ${randomEthnicity} descent. Gender: ${randomGender}. ${randomVibes.join(", ")} energy. ${randomArchetype.label} personality. Natural lighting, realistic, photographic, candid feel. Photorealistic, cinematic, high-resolution. Not an illustration, not a painting, natural skin texture.`
         }),
         base44.integrations.Core.InvokeLLM({
           prompt: `Write a 2-sentence backstory for a ${randomAge} ${randomGender} who is ${randomEthnicity}, ${randomLiving}, works in ${randomJob}, and has a ${randomArchetype.label} personality. Third person, grounded, no names for other people.`
@@ -726,7 +726,7 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
       let finalAvatarUrl = avatarUrl;
       if (!finalAvatarUrl) {
         const ethnicityPart = data.ethnicities.length > 0 ? `${data.ethnicities.join(" and ")} descent, clearly reflecting their cultural background` : "";
-        const prompt = `Portrait photo of a real person. ${data.age_range || "adult"} ${ethnicityPart ? ethnicityPart + "." : ""} Gender: ${data.gender || "person"}. ${data.vibes.join(", ")} energy. ${data.archetype ? data.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person. Ordinary everyday clothing that fits who they are — never a work uniform, coveralls, tools or safety equipment unless their own description calls for it.\n\n📸 STYLE DIRECTIVE: Photorealistic, cinematic, ultra-detailed, high-resolution professional photography. RAW photo quality. Natural lighting. No illustrations or artistic renderings — this must look like a real photograph. CRITICAL: Not an illustration, not a painting, not a digital render, not uncanny valley, natural skin texture, real human proportions.`;
+        const prompt = `Portrait photo of a real person. ${data.age_range || "adult"} ${ethnicityPart ? ethnicityPart + "." : ""} Gender: ${data.gender || "person"}. ${data.vibes.join(", ")} energy. ${data.archetype ? data.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person.\n\n📸 STYLE DIRECTIVE: Photorealistic, cinematic, ultra-detailed, high-resolution professional photography. RAW photo quality. Natural lighting. No illustrations or artistic renderings — this must look like a real photograph. CRITICAL: Not an illustration, not a painting, not a digital render, not uncanny valley, natural skin texture, real human proportions.`;
         const result = await base44.integrations.Core.GenerateImage({ prompt });
         finalAvatarUrl = result.url;
       }
@@ -1729,7 +1729,7 @@ RULES:
             onClick={async () => {
               setIsGeneratingAvatar(true);
               const ethnicityPart = data.ethnicities.length > 0 ? `${data.ethnicities.join(" and ")} descent, clearly reflecting their cultural background` : "";
-              const prompt = `Portrait photo of a real person. ${data.age_range || "adult"} ${ethnicityPart ? ethnicityPart + "." : ""} Gender: ${data.gender || "person"}. ${data.vibes.join(", ")} energy. ${data.archetype ? data.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person. Ordinary everyday clothing that fits who they are — never a work uniform, coveralls, tools or safety equipment unless their own description calls for it.\n\n📸 STYLE DIRECTIVE: Photorealistic, cinematic, ultra-detailed, high-resolution professional photography. RAW photo quality. Natural lighting. No illustrations or artistic renderings — this must look like a real photograph. CRITICAL: Not an illustration, not a painting, not a digital render, not uncanny valley, natural skin texture, real human proportions.`;
+              const prompt = `Portrait photo of a real person. ${data.age_range || "adult"} ${ethnicityPart ? ethnicityPart + "." : ""} Gender: ${data.gender || "person"}. ${data.vibes.join(", ")} energy. ${data.archetype ? data.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person.\n\n📸 STYLE DIRECTIVE: Photorealistic, cinematic, ultra-detailed, high-resolution professional photography. RAW photo quality. Natural lighting. No illustrations or artistic renderings — this must look like a real photograph. CRITICAL: Not an illustration, not a painting, not a digital render, not uncanny valley, natural skin texture, real human proportions.`;
               const result = await base44.integrations.Core.GenerateImage({ prompt });
               setAvatarUrl(result.url);
               setReferenceUrls([]);

@@ -311,6 +311,24 @@ const collectAllCharacters = async (base44, query) => {
 const isRealPortrait = (url) => !!url && !/placeholder/i.test(String(url));
 
 /**
+ * A portrait only counts when it is an actual, reachable image file. A non-empty URL proves
+ * nothing: a simulated result, a stand-in file or a broken link is treated as no portrait.
+ */
+const isReachablePortrait = async (url) => {
+  if (!isRealPortrait(url)) return false;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return false;
+    const type = String(res.headers.get('content-type') || '');
+    if (type && !type.startsWith('image/')) return false;
+    const bytes = await res.arrayBuffer();
+    return bytes.byteLength > 512;
+  } catch (_) {
+    return false;
+  }
+};
+
+/**
  * Generate this character's own portrait, retrying once. Returns null when no real image could
  * be produced — the caller then treats the character as having no avatar rather than pretending.
  */
@@ -318,7 +336,7 @@ const generateServicioPortrait = async (base44, prompt) => {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const portrait = await base44.asServiceRole.integrations.Core.GenerateImage({ prompt });
-      if (isRealPortrait(portrait?.url)) return portrait.url;
+      if (await isReachablePortrait(portrait?.url)) return portrait.url;
     } catch (portraitError) {
       console.warn(`[ensureVickServicio] Portrait attempt ${attempt + 1} failed:`, portraitError?.message);
     }
@@ -531,41 +549,28 @@ Deno.serve(async (req) => {
     // Regular users MUST provision for their own account only (authenticated user email).
     // Non-admins cannot create/repair Vick for another account.
     
-    let ownerEmail = null;
-    let user = null;
+    // ── AUTHORIZATION ─────────────────────────────────────────────────────────
+    // Provisioning is a privileged operation: it creates a character, a property, a
+    // financial record and family relationships. Authority comes from the verified caller
+    // only. The signup workflow invokes this as an app admin, so account creation is
+    // authorized the same way administrative remediation is. An anonymous caller has no
+    // authority here, and an email address in a request payload proves nothing.
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Authentication required' }, { status: 401 });
 
-    user = await base44.auth.me().catch(() => null);
+    const callerEmail = String(user.email || '').toLowerCase();
+    let ownerEmail = null;
 
     if (payloadEmail) {
       const target = String(payloadEmail).trim().toLowerCase();
-      if (user) {
-        // A signed-in caller may provision their own account. Another account is
-        // admin-only (backfill and repair).
-        if (user.role !== 'admin' && String(user.email || '').toLowerCase() !== target) {
-          return Response.json({
-            error: 'Non-admin users cannot provision Vick for other accounts',
-          }, { status: 403 });
-        }
-        ownerEmail = target;
-      } else {
-        // ── ACCOUNT-CREATION PATH ──────────────────────────────────────────────
-        // The signup workflow runs with no user session. It is allowed to provision
-        // ONLY for an account that actually exists, and only that account's own
-        // Servicio — so an account created a moment ago is completed by the same
-        // call that created it, instead of waiting for something else to happen.
-        const account = await base44.asServiceRole.entities.User
-          .filter({ email: target }, null, 1)
-          .catch(() => []);
-        if (!(account || [])[0]) {
-          return Response.json({ error: 'No such account' }, { status: 403 });
-        }
-        ownerEmail = target;
+      if (user.role !== 'admin' && callerEmail !== target) {
+        return Response.json({
+          error: 'Non-admin users cannot provision another account',
+        }, { status: 403 });
       }
+      ownerEmail = target;
     } else {
-      if (!user) {
-        return Response.json({ error: 'Authentication required' }, { status: 401 });
-      }
-      ownerEmail = String(user.email || '').toLowerCase();
+      ownerEmail = callerEmail;
     }
 
     if (!ownerEmail) {
@@ -640,7 +645,16 @@ Deno.serve(async (req) => {
         claimHeld = true;
       }
     } catch (claimError) {
-      console.warn('[ensureVickServicio] Claim check failed:', claimError?.message);
+      // A claim that cannot be established must never be treated as permission to provision.
+      // Without reliable protection against a simultaneous run, nothing is created.
+      console.error('[ensureVickServicio] Claim check failed — refusing to provision:', claimError?.message);
+      return Response.json({
+        success: false,
+        provisioned: false,
+        error: 'Concurrency protection could not be established. Nothing was created.',
+        detail: claimError?.message,
+        ownerEmail,
+      }, { status: 503 });
     }
 
     const now = new Date().toISOString();
@@ -660,25 +674,51 @@ Deno.serve(async (req) => {
     // SEARCH EXHAUSTIVELY before creating any Recovery Yard.
     // Truth source: Recovery Yard for this owner_email
     
+    // A FAILED READ IS NOT PROOF THAT NOTHING EXISTS. Reading the account's yards must
+    // succeed before anything is created: a rate-limited read previously looked like "no yard
+    // exists" and produced duplicate yards beside a perfectly valid one. Existence is
+    // established by a successful read or the run stops.
+    const readAll = async (fn, attempts = 4) => {
+      let lastError = null;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try {
+          const res = await fn();
+          return Array.isArray(res) ? res : (res?.items || []);
+        } catch (error) {
+          lastError = error;
+          const msg = String(error?.message || '');
+          if (!/429|rate limit|timed? ?out|fetch failed|network/i.test(msg)) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+        }
+      }
+      throw lastError;
+    };
+
     let recoveryYard = null;
-    
-    // PRIMARY: query by owner_email + name
+    let yardCandidates = [];
     try {
-      const existing = await base44.asServiceRole.entities.LocationReference.filter({
-        owner_email: ownerEmail,
-        name: 'VGC Recovery Yard',
-      });
-      recoveryYard = existing[0] || null;
-    } catch (_) {}
-    
-    // SECONDARY: if not found, query all yards for this owner and find Recovery Yard
-    if (!recoveryYard) {
-      try {
-        const allYards = await base44.asServiceRole.entities.LocationReference.filter({
-          owner_email: ownerEmail,
-        }, '-created_date', 100);
-        recoveryYard = allYards.find(y => y.name === 'VGC Recovery Yard') || null;
-      } catch (_) {}
+      yardCandidates = (await readAll(() => base44.asServiceRole.entities.LocationReference
+        .filter({ owner_email: ownerEmail }, '-created_date', 200)))
+        .filter((y) => /^vGC Recovery Yard$/i.test(String(y.name || '').trim()));
+    } catch (readError) {
+      console.error('[ensureVickServicio] Recovery Yard lookup failed — nothing was created:', readError?.message);
+      return Response.json({
+        success: false,
+        provisioned: false,
+        error: 'Could not establish whether this account already has its Recovery Yard. Nothing was created.',
+        detail: readError?.message,
+        ownerEmail,
+      }, { status: 503 });
+    }
+
+    // The canonical yard is the oldest one — the yard this account was actually provisioned
+    // with. A later duplicate is never preferred over it, and none is ever created beside it.
+    if (yardCandidates.length > 0) {
+      const sorted = [...yardCandidates].sort((a, b) => String(a.created_date || '').localeCompare(String(b.created_date || '')));
+      recoveryYard = sorted[0];
+      if (yardCandidates.length > 1) {
+        console.warn(`[ensureVickServicio] ${yardCandidates.length} Recovery Yards exist for ${ownerEmail}; using the oldest (${recoveryYard.id}). No new yard was created.`);
+      }
     }
 
     if (!recoveryYard) {
@@ -794,56 +834,58 @@ Deno.serve(async (req) => {
       // Anchor is set: use it. No creation needed. Return immediately.
     }
 
-    // SECONDARY: if user session is available, try a user-scoped read for existing Vick
+    // SECONDARY: this account's established Servicio. A failed read is never treated as
+    // "no Servicio exists" — that is exactly what produced a second character beside one.
     if (!vick) {
       try {
-        const authenticatedUser = await base44.auth.me().catch(() => null);
-        if (authenticatedUser && authenticatedUser.email === ownerEmail) {
-          // Search for any active Vick for this owner_email
-          const userScopedChars = await base44.entities.Character.filter(
-            { character_type: 'npc_world_service', status: 'active', owner_email: ownerEmail },
-            null, 50
-          ).catch(() => []);
-          
-          if (userScopedChars.length > 0) {
-            vick = userScopedChars[0]; // Use first found (prefer oldest)
-            console.log(`[ensureVickServicio] Found existing Vick via user-scoped read: id=${vick.id} for ${ownerEmail}`);
-          }
-        }
-      } catch (_) {}
-    }
-
-    // TERTIARY: service-role exhaustive search for ANY active npc_world_service
-    if (!vick) {
-      try {
-        const allWorldService = await base44.asServiceRole.entities.Character.filter(
+        const worldService = await readAll(() => base44.asServiceRole.entities.Character.filter(
           { character_type: 'npc_world_service', owner_email: ownerEmail, status: 'active' },
           '-created_date',
           100
-        ).catch(() => []);
-        
-        if (allWorldService.length > 0) {
-          vick = allWorldService[0]; // Use oldest (most canonical by creation order)
-          console.log(`[ensureVickServicio] Found existing Vick via service-role exhaustive search: id=${vick.id} for ${ownerEmail}`);
-        }
-      } catch (_) {}
+        ));
+        vick = worldService[0] || null;
+        if (vick) console.log(`[ensureVickServicio] Found this account's Servicio: id=${vick.id} (${vick.name})`);
+      } catch (readError) {
+        console.error('[ensureVickServicio] Servicio lookup failed — nothing was created:', readError?.message);
+        return Response.json({
+          success: false,
+          provisioned: false,
+          error: 'Could not establish whether this account already has its Servicio. Nothing was created.',
+          detail: readError?.message,
+          ownerEmail,
+        }, { status: 503 });
+      }
     }
 
-    // QUATERNARY: final duplicate check - ALL Vick candidates regardless of status
+    // TERTIARY: any established Servicio designation on this account, by any family name.
     if (!vick) {
+      let owned = null;
       try {
-        const allVicks = await base44.asServiceRole.entities.Character.filter(
-          { name: 'Vick Servicio', owner_email: ownerEmail },
-          '-created_date',
-          100
-        ).catch(() => []);
-        
-        const activeVicks = allVicks.filter(c => c.status === 'active');
-        if (activeVicks.length > 0) {
-          vick = activeVicks[0];
-          console.log(`[ensureVickServicio] DUPLICATE GUARD (Stage 4): Found existing active Vick: id=${vick.id} for ${ownerEmail}`);
-        }
-      } catch (_) {}
+        owned = await readAll(() => base44.asServiceRole.entities.Character.filter(
+          { owner_email: ownerEmail }, '-created_date', 200
+        ));
+      } catch (readError) {
+        console.error('[ensureVickServicio] Character lookup failed — nothing was created:', readError?.message);
+        return Response.json({
+          success: false,
+          provisioned: false,
+          error: 'Could not establish which characters this account already has. Nothing was created.',
+          detail: readError?.message,
+          ownerEmail,
+        }, { status: 503 });
+      }
+      vick = owned.find((c) => c.servicio_hybrid === true
+        || c.is_world_service === true
+        || c.diagnostic_only === true
+        || c.character_type === 'npc_world_service'
+        || /servicio$/i.test(String(c.name || '').trim())) || null;
+      if (vick) console.log(`[ensureVickServicio] Found established Servicio by designation: id=${vick.id} (${vick.name})`);
+    }
+
+    // The yard this Servicio actually lives and works at is the canonical one.
+    if (vick && yardCandidates.length > 1) {
+      const matching = yardCandidates.find((y) => y.id === vick.current_home_location_id || y.id === vick.occupation_location_id);
+      if (matching) recoveryYard = matching;
     }
 
     // FINAL GUARD: Absolute duplicate prevention before creation
@@ -1445,10 +1487,12 @@ Deno.serve(async (req) => {
     const missing = [];
     if (!verifiedVick) missing.push('servicio_character');
     if (!recoveryYard?.id) missing.push('recovery_yard');
-    // Provisioning includes his face: a Servicio with no real portrait is incomplete.
-    if (verifiedVick && !isProtectedOriginal
-      && !isRealPortrait(verifiedVick.avatar_url) && !isRealPortrait(verifiedVick.image_avatar_url)) {
-      missing.push('servicio_avatar');
+    // Provisioning includes his face: a Servicio whose portrait is not a real, reachable image
+    // is incomplete. A stored URL alone is not evidence that a portrait exists.
+    if (verifiedVick && !isProtectedOriginal) {
+      const portraitOk = (await isReachablePortrait(verifiedVick.avatar_url))
+        || (await isReachablePortrait(verifiedVick.image_avatar_url));
+      if (!portraitOk) missing.push('servicio_avatar');
     }
     if (verifiedVick && recoveryYard?.id) {
       // The original Vick's record is never a write target, and an investigative hybrid is
