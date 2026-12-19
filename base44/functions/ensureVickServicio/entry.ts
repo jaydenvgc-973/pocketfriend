@@ -304,6 +304,28 @@ const collectAllCharacters = async (base44, query) => {
   throw new Error('Character retrieval did not complete — page limit reached');
 };
 
+/**
+ * A portrait that is actually an image of this person. A stand-in/placeholder file is not a
+ * face, so it is treated exactly like having no avatar at all.
+ */
+const isRealPortrait = (url) => !!url && !/placeholder/i.test(String(url));
+
+/**
+ * Generate this character's own portrait, retrying once. Returns null when no real image could
+ * be produced — the caller then treats the character as having no avatar rather than pretending.
+ */
+const generateServicioPortrait = async (base44, prompt) => {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const portrait = await base44.asServiceRole.integrations.Core.GenerateImage({ prompt });
+      if (isRealPortrait(portrait?.url)) return portrait.url;
+    } catch (portraitError) {
+      console.warn(`[ensureVickServicio] Portrait attempt ${attempt + 1} failed:`, portraitError?.message);
+    }
+  }
+  return null;
+};
+
 const SERVICIO_IDENTITY_SCHEMA = {
   type: 'object',
   properties: {
@@ -511,28 +533,39 @@ Deno.serve(async (req) => {
     
     let ownerEmail = null;
     let user = null;
-    
-    try {
-      user = await base44.auth.me();
+
+    user = await base44.auth.me().catch(() => null);
+
+    if (payloadEmail) {
+      const target = String(payloadEmail).trim().toLowerCase();
+      if (user) {
+        // A signed-in caller may provision their own account. Another account is
+        // admin-only (backfill and repair).
+        if (user.role !== 'admin' && String(user.email || '').toLowerCase() !== target) {
+          return Response.json({
+            error: 'Non-admin users cannot provision Vick for other accounts',
+          }, { status: 403 });
+        }
+        ownerEmail = target;
+      } else {
+        // ── ACCOUNT-CREATION PATH ──────────────────────────────────────────────
+        // The signup workflow runs with no user session. It is allowed to provision
+        // ONLY for an account that actually exists, and only that account's own
+        // Servicio — so an account created a moment ago is completed by the same
+        // call that created it, instead of waiting for something else to happen.
+        const account = await base44.asServiceRole.entities.User
+          .filter({ email: target }, null, 1)
+          .catch(() => []);
+        if (!(account || [])[0]) {
+          return Response.json({ error: 'No such account' }, { status: 403 });
+        }
+        ownerEmail = target;
+      }
+    } else {
       if (!user) {
         return Response.json({ error: 'Authentication required' }, { status: 401 });
       }
-    } catch (_) {
-      return Response.json({ error: 'Authentication failed' }, { status: 401 });
-    }
-
-    // Determine which account to provision for
-    if (payloadEmail) {
-      // Payload override requested — only admin may do this
-      if (user.role !== 'admin') {
-        return Response.json({ 
-          error: 'Non-admin users cannot provision Vick for other accounts' 
-        }, { status: 403 });
-      }
-      ownerEmail = payloadEmail;
-    } else {
-      // Normal path: use authenticated user's email only
-      ownerEmail = user.email;
+      ownerEmail = String(user.email || '').toLowerCase();
     }
 
     if (!ownerEmail) {
@@ -1051,16 +1084,12 @@ Deno.serve(async (req) => {
       results.identity = { generated: true, avatar_generated: false };
 
       // THIS character's own portrait. If it cannot be generated he has no avatar — another
-      // character's portrait is never substituted.
-      let servicioAvatar = null;
-      try {
-        const portrait = await base44.asServiceRole.integrations.Core.GenerateImage({
-          prompt: `${servicioIdentity.avatar_prompt} Photorealistic portrait, head and shoulders, natural daylight, sharp detail, no text, no other people.`,
-        });
-        servicioAvatar = portrait?.url || null;
-      } catch (portraitError) {
-        console.warn('[ensureVickServicio] Portrait generation failed:', portraitError?.message);
-      }
+      // character's portrait is never substituted, and a stand-in image is never accepted as
+      // his face.
+      const servicioAvatar = await generateServicioPortrait(
+        base44,
+        `${servicioIdentity.avatar_prompt} Photorealistic portrait, head and shoulders, natural daylight, sharp detail, no text, no other people.`
+      );
       results.identity.avatar_generated = !!servicioAvatar;
 
       // The original Vick is identified by his authoritative character ID — never by name.
@@ -1270,6 +1299,19 @@ Deno.serve(async (req) => {
           }
         }
 
+        // A Servicio without a face is not provisioned. His own portrait is generated here when
+        // it is missing or was never a real image. The original Vick is never a write target.
+        if (!isRealPortrait(vick.avatar_url) && !isRealPortrait(vick.image_avatar_url)) {
+          const portraitPrompt = `${String(vick.avatar_description_text || vick.appearance_notes || `${vick.name}, a Latino man in his forties, recovery yard operator`)} Photorealistic portrait, head and shoulders, natural daylight, sharp detail, no text, no other people.`;
+          const portrait = await generateServicioPortrait(base44, portraitPrompt);
+          if (portrait) {
+            repairData.avatar_url = portrait;
+            repairData.image_avatar_url = portrait;
+            repairData.reference_image_urls = [portrait];
+            results.repaired.push('avatar');
+          }
+        }
+
         if (Object.keys(repairData).length > 0) {
           // Use user-scoped write — this is the only write path that works for user-owned characters
           await base44.entities.Character.update(vick.id, repairData)
@@ -1403,6 +1445,11 @@ Deno.serve(async (req) => {
     const missing = [];
     if (!verifiedVick) missing.push('servicio_character');
     if (!recoveryYard?.id) missing.push('recovery_yard');
+    // Provisioning includes his face: a Servicio with no real portrait is incomplete.
+    if (verifiedVick && !isProtectedOriginal
+      && !isRealPortrait(verifiedVick.avatar_url) && !isRealPortrait(verifiedVick.image_avatar_url)) {
+      missing.push('servicio_avatar');
+    }
     if (verifiedVick && recoveryYard?.id) {
       // The original Vick's record is never a write target, and an investigative hybrid is
       // never moved: their established home and workplace are their own, not an assignment

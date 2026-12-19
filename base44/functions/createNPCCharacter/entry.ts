@@ -237,13 +237,6 @@ async function spawnSceneNpc(base44, user, body) {
   const seed = {
     age: pick(['21 to 26', '27 to 33', '34 to 41', '42 to 49', '50 to 58', '59 to 70']),
     gender: pick(['male', 'female', 'male', 'female', 'non-binary']),
-    line: pick([
-      'healthcare', 'teaching or education', 'hospitality or food service', 'retail',
-      'office or administrative work', 'the arts or design', 'technology', 'public service',
-      'transport or logistics', 'finance or accounting', 'science or research',
-      'fitness or sport', 'media or journalism', 'law', 'a non-profit', 'a skilled trade',
-      'self-employment or a small business', 'studying', 'between jobs', 'retirement',
-    ]),
     reason: pick([
       'on vacation', 'here with friends', 'running an errand', 'meeting someone',
       'just finished a shift somewhere else', 'visiting family nearby', 'killing time',
@@ -272,8 +265,6 @@ async function spawnSceneNpc(base44, user, body) {
     ...(recentSpawns || []).map((r) => r.name),
     ...(ownCharacters || []).map((r) => r.name),
   ])].filter(Boolean).slice(0, 60).join(', ') || 'none';
-  const avoidOccupations = [...new Set((recentSpawns || []).map((r) => r.occupation).filter(Boolean))]
-    .slice(0, 12).join(', ') || 'none';
 
   const identity = await base44.asServiceRole.integrations.Core.InvokeLLM({
     prompt: `Create ONE ordinary person who happens to be at ${where} right now.
@@ -288,13 +279,12 @@ THIS PERSON IS NOT DEFINED BY THE PLACE
 THIS PERSON'S OWN CONSTRAINTS (follow them exactly):
 - Age: ${seed.age}
 - gender: "${seed.gender}"
-- Their own line of work is in ${seed.line} — their job is somewhere else in their life.
 - What brought them here today: ${seed.reason}
 - Give them one individual detail of their own (${seed.detail}) that nobody else here would have.
 
 Rules:
 - Full name: a believable everyday name that fits their background. Never reuse any of these: ${avoidNames}.
-- occupation: one specific, ordinary job of their own, never "worker". Do not repeat these recent ones unless their own life genuinely calls for it: ${avoidOccupations}.
+- occupation: one specific, ordinary job of their own, never "worker".
 - archetype: two or three words describing this individual.
 - personality_summary: 2-3 sentences about who this person actually is.
 - communication_style: how they talk, one sentence.
@@ -308,14 +298,28 @@ Do not base them on any existing named person.`,
   if (!identity?.name) throw new Error('NPC identity generation returned no name');
 
   // Avatar — the app's existing image generation, from the generated appearance.
+  // The portrait is part of creating this person, not an optional extra: a spawned NPC
+  // nobody can picture is an unfinished spawn. It is retried, and if it still cannot be
+  // made, no one is created — an avatarless person is never saved.
   let avatarUrl = null;
-  try {
-    const imageRes = await base44.asServiceRole.integrations.Core.GenerateImage({
-      prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Dress them exactly as described for this moment — ordinary everyday clothing. No work uniform, no tools, no safety equipment and no occupational gear unless the description itself says so. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
-    });
-    avatarUrl = imageRes?.url || null;
-  } catch (imgErr) {
-    console.error('[createNPCCharacter] Avatar generation failed:', imgErr.message);
+  for (let attempt = 0; attempt < 2 && !avatarUrl; attempt += 1) {
+    try {
+      const imageRes = await base44.asServiceRole.integrations.Core.GenerateImage({
+        prompt: `Photorealistic candid portrait photograph of a real person, head and shoulders: ${identity.appearance_description}. Dress them exactly as described for this moment — ordinary everyday clothing. No work uniform, no tools, no safety equipment and no occupational gear unless the description itself says so. Natural available light, neutral background, sharp focus on the face, no text, no watermark, no illustration, no stylized filter.`,
+      });
+      const candidate = imageRes?.url || null;
+      // A stand-in file is not a face. It is treated exactly like having no avatar.
+      avatarUrl = candidate && !/placeholder/i.test(candidate) ? candidate : null;
+    } catch (imgErr) {
+      console.error(`[createNPCCharacter] Avatar generation attempt ${attempt + 1} failed:`, imgErr.message);
+    }
+  }
+  if (!avatarUrl) {
+    return Response.json({
+      success: false,
+      error: 'This person\'s portrait could not be created, so no one was spawned. Nothing was saved.',
+      reason: 'avatar_required',
+    }, { status: 502 });
   }
 
   const now = new Date();

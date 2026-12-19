@@ -231,6 +231,26 @@ function App() {
     checkHolidaysSetting();
   }, []);
 
+  // Every account must actually end up with its Servicio hybrid and its VGC Recovery Yard.
+  // The signup workflow does this at account creation; this call is the guarantee that it is
+  // FINISHED for the account that is signed in, even if that trigger never fired. It is
+  // idempotent and creates nothing when the account already has its Servicio. A call that
+  // does not come back complete is retried on the next load instead of being accepted.
+  useEffect(() => {
+    const key = 'servicio_provisioning_checked';
+    if (sessionStorage.getItem(key)) return;
+
+    const ensureServicio = async () => {
+      const me = await base44.auth.me().catch(() => null);
+      if (!me?.email) return;
+      const res = await base44.functions.invoke('ensureVickServicio', {}).catch(() => null);
+      if (res?.data?.provisioned === true) {
+        sessionStorage.setItem(key, '1');
+      }
+    };
+    ensureServicio();
+  }, []);
+
 
 
   return (
