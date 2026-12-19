@@ -566,6 +566,50 @@ Deno.serve(async (req) => {
       }, { status: 400 });
     }
 
+    // ── SIMULTANEOUS-RUN CLAIM ───────────────────────────────────────────────
+    // Signup, login, character creation and a recovery sweep can arrive at the same moment.
+    // Only one run may create this account's Servicio and Recovery Yard: a run that finds a
+    // live claim waits for that run's record instead of creating a second one beside it.
+    const claimKey = `servicio_provisioning_claim:${ownerEmail}`;
+    const CLAIM_TTL_MS = 30000;
+    let claimHeld = false;
+    try {
+      const claimRows = await base44.asServiceRole.entities.AppWorldState.filter({ key: claimKey }, null, 1).catch(() => []);
+      const claimRow = (claimRows || [])[0] || null;
+      const claimAt = claimRow?.value ? Date.parse(claimRow.value) : NaN;
+      const liveClaim = Number.isFinite(claimAt) && (Date.now() - claimAt) < CLAIM_TTL_MS;
+
+      if (liveClaim) {
+        let provisionedElsewhere = false;
+        for (let attempt = 0; attempt < 8 && !provisionedElsewhere; attempt += 1) {
+          const rows = await base44.asServiceRole.entities.Character
+            .filter({ owner_email: ownerEmail, character_type: 'npc_world_service' }, '-created_date', 5)
+            .catch(() => []);
+          if ((rows || []).length > 0) provisionedElsewhere = true;
+          else await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        if (!provisionedElsewhere) {
+          console.warn(`[ensureVickServicio] Another run holds provisioning for ${ownerEmail} — not creating alongside it`);
+          return Response.json({
+            success: false,
+            provisioned: false,
+            in_progress: true,
+            ownerEmail,
+            message: 'Another provisioning run is creating this account\'s Servicio. No second record was created.',
+          }, { status: 409 });
+        }
+      } else {
+        if (claimRow) {
+          await base44.asServiceRole.entities.AppWorldState.update(claimRow.id, { value: new Date().toISOString() }).catch(() => {});
+        } else {
+          await base44.asServiceRole.entities.AppWorldState.create({ key: claimKey, value: new Date().toISOString() }).catch(() => {});
+        }
+        claimHeld = true;
+      }
+    } catch (claimError) {
+      console.warn('[ensureVickServicio] Claim check failed:', claimError?.message);
+    }
+
     const now = new Date().toISOString();
     let ownerCharacterId = null; // Track canonical Vick ID across all paths
     const results = {
@@ -873,27 +917,54 @@ Deno.serve(async (req) => {
       }
     }
 
-    // CREATION SAFETY CHECK: If any uncertainty remains, block creation
-    if (!vick && recoveryYard && (recoveryYard.owner_character_id || 
-                                  (recoveryYard.worker_character_ids?.length > 0) ||
-                                  (recoveryYard.resident_character_ids?.length > 0))) {
-      // Recovery Yard exists and has character references, but we couldn't resolve them
-      // This is uncertain state — do NOT create
-      console.error(`[ensureVickServicio] CREATION BLOCKED: Recovery Yard exists but Vick candidate unresolvable. Yard anchors/arrays present but lookup failed.`);
-      return Response.json({
-        success: false,
-        error: 'Cannot safely create Vick: Recovery Yard exists with character references, but resolution failed. RLS may be blocking user-scoped queries. Rely on yard anchor.',
-        ownerEmail,
-        recoveryYard: { id: recoveryYard.id, name: recoveryYard.name },
-      }, { status: 409 });
-    }
-
     // A duplicate guard may have resolved only the canonical ID. Re-read the real record so
     // an established hybrid keeps its own name, avatar and background: the account-scoped ID
     // is the authority for recognising an initialized Servicio, never the name.
+    //
+    // A stub whose record does not exist is a DANGLING ANCHOR, not an established Servicio.
+    // Treating it as existing is exactly what leaves an account with no Servicio at all: the
+    // anchor points at nothing, so nothing is ever created and nothing is ever repaired.
+    let danglingAnchorId = null;
     if (vick?.id && !vick.owner_email) {
       const hydrated = await base44.asServiceRole.entities.Character.get(vick.id).catch(() => null);
-      if (hydrated) vick = hydrated;
+      if (hydrated) {
+        vick = hydrated;
+      } else {
+        danglingAnchorId = vick.id;
+        console.warn(`[ensureVickServicio] Dangling anchor ${vick.id} for ${ownerEmail} — the record does not exist. Treating the account as unprovisioned.`);
+        vick = null;
+      }
+    }
+
+    // CREATION SAFETY CHECK: block creation only when a reference that ACTUALLY RESOLVES
+    // suggests an existing Servicio. A reference to a record that does not exist is not
+    // evidence of anything, and must not block provisioning forever.
+    if (!vick && recoveryYard) {
+      const yardRefs = [...new Set([
+        recoveryYard.owner_character_id,
+        ...(recoveryYard.worker_character_ids || []),
+        ...(recoveryYard.resident_character_ids || []),
+      ].filter(Boolean))].filter((ref) => ref !== danglingAnchorId);
+
+      const resolvedRows = [];
+      for (const ref of yardRefs) {
+        const row = await base44.asServiceRole.entities.Character.get(ref).catch(() => null);
+        if (row) resolvedRows.push(row);
+      }
+
+      // A person already living or working at this account's Recovery Yard who carries an
+      // established hybrid designation IS this account's Servicio hybrid. Creating another
+      // one beside them would duplicate an established character's household.
+      const establishedHybrid = resolvedRows.find((row) =>
+        row.servicio_hybrid === true ||
+        row.is_world_service === true ||
+        row.diagnostic_only === true ||
+        row.character_type === 'npc_world_service'
+      );
+      if (establishedHybrid) {
+        vick = establishedHybrid;
+        console.log(`[ensureVickServicio] Adopted the account's established hybrid from its Recovery Yard: ${vick.id} (${vick.name})`);
+      }
     }
 
     let servicioDesignation = null;
@@ -1168,18 +1239,26 @@ Deno.serve(async (req) => {
       const isOriginalVick = vick.id === ORIGINAL_VICK_ID;
       if (isOriginalVick) {
         console.log('[ensureVickServicio] Original Vick is protected — no character-record writes.');
-      } else if (vick.is_world_service !== undefined) {
-        const needsRepair = !vick.is_world_service || !vick.is_protected || vick.character_type !== 'npc_world_service';
-        const locationMismatch = vick.current_home_location_id !== recoveryYard.id || vick.occupation_location_id !== recoveryYard.id;
-        if (needsRepair || locationMismatch) {
-          const repairData = {};
-          if (needsRepair) {
-            repairData.is_world_service = true;
-            repairData.is_protected = true;
-            repairData.protected_active = true;
-            repairData.character_type = 'npc_world_service';
-            results.repaired.push('protection_flags');
-          }
+      } else if (vick.is_world_service !== undefined || vick.diagnostic_only !== undefined || vick.servicio_hybrid !== undefined) {
+        // ESTABLISHED DESIGNATIONS ARE NEVER REWRITTEN. Any of the persisted designations
+        // (world-service, investigative, explicit) already establishes this character as a
+        // Servicio hybrid, so a repair may restore missing protection — never a classification,
+        // and never a home, workplace or location of a character who already lives their life.
+        // This is what keeps Vincent Servicio, Victoria Servicio and Vickiel Hammer untouched.
+        const establishedHybrid = vick.servicio_hybrid === true || vick.is_world_service === true
+          || vick.diagnostic_only === true || vick.character_type === 'npc_world_service';
+        const repairData = {};
+
+        if (vick.is_protected !== true || vick.protected_active !== true) {
+          repairData.is_protected = true;
+          repairData.protected_active = true;
+          results.repaired.push('protection_flags');
+        }
+
+        if (!establishedHybrid) {
+          repairData.is_world_service = true;
+          repairData.character_type = 'npc_world_service';
+          const locationMismatch = vick.current_home_location_id !== recoveryYard.id || vick.occupation_location_id !== recoveryYard.id;
           if (locationMismatch) {
             repairData.current_home_location_id = recoveryYard.id;
             repairData.occupation_location_id = recoveryYard.id;
@@ -1189,6 +1268,9 @@ Deno.serve(async (req) => {
             repairData.resolved_current_location_name = recoveryYard.name;
             results.repaired.push('location_ids');
           }
+        }
+
+        if (Object.keys(repairData).length > 0) {
           // Use user-scoped write — this is the only write path that works for user-owned characters
           await base44.entities.Character.update(vick.id, repairData)
             .catch(e => console.warn(`[ensureVickServicio] Repair write failed (non-fatal): ${e.message}`));
@@ -1293,8 +1375,85 @@ Deno.serve(async (req) => {
       console.warn(`[ensureVickServicio] Non-fatal: CharacterFinancial create failed — ${finErr.message}`);
     }
 
+    // ── VERIFICATION — WHAT ACTUALLY EXISTS, NOT WHAT WAS ATTEMPTED ───────────
+    // Success is decided by the persisted records: this account's Servicio, its Recovery
+    // Yard, its ownership, and the home and workplace assignment. A run that attempted
+    // provisioning but left any of them missing is reported as a failure, recorded where an
+    // administrator can see it — never as "initialized".
+    const verifiedRows = await base44.asServiceRole.entities.Character
+      .filter({ owner_email: ownerEmail, character_type: 'npc_world_service' }, '-created_date', 5)
+      .catch(() => []);
+    // An established Servicio may predate the npc_world_service classification and still be
+    // recorded as an active_created_character. The Recovery Yard's own owner anchor is the
+    // account-scoped identity, so an established Servicio is never reported as missing.
+    // The yard is re-read here: a dangling anchor corrected by this very run only counts once
+    // it is actually persisted.
+    const verifiedYard = recoveryYard?.id
+      ? (await base44.asServiceRole.entities.LocationReference.get(recoveryYard.id).catch(() => null)) || recoveryYard
+      : recoveryYard;
+    const verifiedById = verifiedYard?.owner_character_id
+      ? await base44.asServiceRole.entities.Character.get(verifiedYard.owner_character_id).catch(() => null)
+      : null;
+    const verifiedVick = (verifiedRows || [])[0] || verifiedById || null;
+    const isProtectedOriginal = verifiedVick?.id === ORIGINAL_VICK_ID;
+    // An investigative hybrid (the diagnostic designation) is never moved: his own home and
+    // workplace are his life, not an assignment this function may rewrite.
+    const isInvestigativeHybrid = verifiedVick?.diagnostic_only === true;
+    const requireLocationAssignment = !isProtectedOriginal && !isInvestigativeHybrid;
+    const missing = [];
+    if (!verifiedVick) missing.push('servicio_character');
+    if (!recoveryYard?.id) missing.push('recovery_yard');
+    if (verifiedVick && recoveryYard?.id) {
+      // The original Vick's record is never a write target, and an investigative hybrid is
+      // never moved: their established home and workplace are their own, not an assignment
+      // this function may rewrite or re-verify against.
+      if (requireLocationAssignment) {
+        if (verifiedVick.current_home_location_id !== recoveryYard.id) missing.push('home_assignment');
+        if (verifiedVick.occupation_location_id !== recoveryYard.id) missing.push('workplace_assignment');
+      }
+      if (verifiedVick.owner_email !== ownerEmail) missing.push('character_ownership');
+      if (recoveryYard.owner_email && recoveryYard.owner_email !== ownerEmail) missing.push('yard_ownership');
+    }
+    const provisioned = missing.length === 0;
+
+    if (!provisioned) {
+      console.error(`[ensureVickServicio] PROVISIONING INCOMPLETE for ${ownerEmail}: ${missing.join(', ')}`);
+      await base44.asServiceRole.entities.ImplementationRecord.create({
+        record_type: 'regression',
+        title: `Servicio provisioning incomplete — ${ownerEmail}`,
+        description: `Mandatory account provisioning did not produce a complete Servicio hybrid for ${ownerEmail}. Missing: ${missing.join(', ')}.`,
+        affected_functionality: 'Mandatory Servicio hybrid and VGC Recovery Yard provisioning',
+        affected_systems: ['character', 'locations', 'account_provisioning'],
+        affected_function_names: ['ensureVickServicio', 'onCharacterCreated'],
+        reported_status: 'failed',
+        verified_status: 'verified_still_failing',
+        evidence: JSON.stringify({
+          missing,
+          vick_id: verifiedVick?.id || null,
+          recovery_yard_id: recoveryYard?.id || null,
+          home: verifiedVick?.current_home_location_id || null,
+          workplace: verifiedVick?.occupation_location_id || null,
+        }),
+        verification_method: 'Re-read the persisted Character and LocationReference records after provisioning.',
+        recorded_by: 'ensureVickServicio',
+        recorded_at: new Date().toISOString(),
+        owner_email: ownerEmail,
+        source: 'ensureVickServicio',
+      }).catch((recordError) => console.error('[ensureVickServicio] Could not record provisioning failure:', recordError?.message));
+    }
+
+    // Release the claim so a later run may provision a genuinely missing component.
+    if (claimHeld) {
+      await base44.asServiceRole.entities.AppWorldState
+        .filter({ key: claimKey }, null, 1)
+        .then((rows) => rows?.[0] && base44.asServiceRole.entities.AppWorldState.update(rows[0].id, { value: `done:${new Date().toISOString()}` }))
+        .catch(() => {});
+    }
+
     return Response.json({
-      success: true,
+      success: provisioned,
+      provisioned,
+      missing,
       ownerEmail,
       vick: results.vick,
       recoveryYard: results.recoveryYard,
@@ -1308,12 +1467,14 @@ Deno.serve(async (req) => {
         !INSPECTION_AREA_URL && 'Inspection & Review Area',
         !WORKSHOP_URL && 'Restoration & Repair Workshop',
       ].filter(Boolean),
-      message: results.created.vick || results.created.recoveryYard
-        ? `World service initialized: Vick=${results.created.vick ? 'created' : 'existed'}, RecoveryYard=${results.created.recoveryYard ? 'created' : 'existed'}`
-        : results.repaired.length > 0
-          ? `World service repaired: ${results.repaired.join(', ')}`
-          : 'World service already fully initialized — no changes made.',
-    });
+      message: !provisioned
+        ? `Servicio provisioning incomplete: ${missing.join(', ')}`
+        : results.created.vick || results.created.recoveryYard
+          ? `World service initialized: Vick=${results.created.vick ? 'created' : 'existed'}, RecoveryYard=${results.created.recoveryYard ? 'created' : 'existed'}`
+          : results.repaired.length > 0
+            ? `World service repaired: ${results.repaired.join(', ')}`
+            : 'World service already fully initialized — no changes made.',
+    }, provisioned ? undefined : { status: 500 });
 
   } catch (error) {
     console.error('[ensureVickServicio]', error.message);

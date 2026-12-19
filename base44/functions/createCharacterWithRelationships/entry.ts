@@ -116,6 +116,37 @@ Deno.serve(async (req) => {
     // Merge: safe defaults → provided data (provided data wins)
     const normalizedData = { ...SAFE_DEFAULTS, ...characterData };
 
+    // ── INITIAL RELATIONSHIP VALUES ───────────────────────────────────────────
+    // The values the user selected during Create a Character are the authority. This
+    // initializes ONLY the meters the caller did not provide: a deliberate 0 (or 5, or 100)
+    // is a chosen value and is never replaced, normalized or reset here or anywhere after.
+    //
+    // Established starting points, unchanged:
+    //   • the account's first personal character (is_default) begins as Friend;
+    //   • every other character begins as an Acquaintance — not a flat 50.
+    const FRIEND_START = {
+      user_respect_level: 50,
+      trust_level: 50,
+      friendship_level: 75,
+      romantic_level: 0,
+      attraction_level: 0,
+      chosen_family_level: 0,
+    };
+    const ACQUAINTANCE_START = {
+      user_respect_level: 40,
+      trust_level: 30,
+      friendship_level: 30,
+      romantic_level: 0,
+      attraction_level: 0,
+      chosen_family_level: 0,
+    };
+    const startLevels = characterData.is_default === true ? FRIEND_START : ACQUAINTANCE_START;
+    for (const [field, value] of Object.entries(startLevels)) {
+      if (characterData[field] === undefined || characterData[field] === null) {
+        normalizedData[field] = value;
+      }
+    }
+
     // Track which expected new fields were absent (for completion prompt later)
     const COMPLETION_FIELDS = [
       'gender', 'age_range', 'ethnicities', 'occupation', 'appearance_notes',

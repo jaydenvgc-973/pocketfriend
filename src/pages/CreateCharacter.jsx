@@ -453,6 +453,25 @@ Return ONLY a JSON object with a "members" array. Each item: { name: string, rel
 
   const [isRandomCreating, setIsRandomCreating] = useState(false);
 
+  /**
+   * Is this the account's FIRST PERSONAL character?
+   *
+   * The established defaults follow the account's own characters: the first one begins as
+   * Friend, every later one as an Acquaintance. The mandatory Servicio hybrid is provisioned
+   * by the account itself and is never counted here — it does not consume the first-character
+   * designation, and it never shortens this creation flow.
+   */
+  const isFirstPersonalCharacter = async () => {
+    const existing = await base44.entities.Character.filter(
+      { owner_email: currentUser.email, character_type: "active_created_character" },
+      null,
+      10
+    ).catch(() => []);
+    return !(existing || []).some(
+      (c) => !["deleted", "soft_deleted", "merged"].includes(c.status)
+    );
+  };
+
   const handleRandomCreate = async () => {
     if (!canCreateCharacter && !isAdmin) {
       alert('You have reached the maximum of 4 active characters. Delete or archive one to create another.');
@@ -471,7 +490,9 @@ Return ONLY a JSON object with a "members" array. Each item: { name: string, rel
     const lockedActingUserEmail = currentUser.email;
     const lockedActingUserId = currentUser.id;
     const lockedActingUserRole = currentUser.role || 'user';
-    
+
+    const isFirstPersonal = await isFirstPersonalCharacter();
+
     setIsRandomCreating(true);
     try {
       // Pick random attributes
@@ -564,11 +585,10 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
         avatar_url: avatarResult?.url,
         memories: generatedMemories?.memories?.length > 0 ? generatedMemories.memories : undefined,
         work_details: { job_title: "", workplace_type: randomJob, work_environment: "" },
-        user_respect_level: 50,
-        friendship_level: 75,
-        romantic_level: 0,
-        attraction_level: 0,
-        chosen_family_level: 0,
+        // The established starting relationship is applied by the creation function: the
+        // account's first personal character begins as Friend, every later one as an
+        // Acquaintance. A randomly built character is never handed a hand-picked friendship.
+        is_default: isFirstPersonal,
         sleep_start_time: sleepSchedule?.sleep_start_time || "23:00",
         wake_up_time: sleepSchedule?.wake_up_time || "07:00",
         religion: "None",
@@ -640,6 +660,7 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
         queryClient.invalidateQueries({ queryKey: ["characters", currentUser?.email] });
         queryClient.invalidateQueries({ queryKey: ["user"] });
         await queryClient.refetchQueries({ queryKey: ["characters", currentUser?.email] });
+        await markOnboardingComplete();
         navigate("/home");
       } else {
         throw new Error("Failed to create random character");
@@ -651,6 +672,26 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
   };
 
   const removeMemory = (title) => update("memories", data.memories.filter(m => m.title !== title));
+
+  // A finished character creation is also a finished onboarding. Without this an account
+  // that has its own character keeps being treated as new by the readiness screen.
+  const markOnboardingComplete = async () => {
+    try {
+      const list = await base44.entities.UserSettings.filter({ owner_email: currentUser.email });
+      if (list[0]) {
+        if (list[0].has_completed_onboarding !== true) {
+          await base44.entities.UserSettings.update(list[0].id, { has_completed_onboarding: true });
+        }
+      } else {
+        await base44.entities.UserSettings.create({
+          owner_email: currentUser.email,
+          has_completed_onboarding: true,
+        });
+      }
+    } catch (_) {
+      // A settings write failure must never discard the character the user just created.
+    }
+  };
 
   const handleCreate = async () => {
     if (!canCreateCharacter && !isAdmin) {
@@ -672,7 +713,9 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
     const lockedActingUserEmail = currentUser.email;
     const lockedActingUserId = currentUser.id;
     const lockedActingUserRole = currentUser.role || 'user';
-    
+
+    const isFirstPersonal = await isFirstPersonalCharacter();
+
     setIsCreating(true);
     // BACKWARD COMPATIBILITY: merge any missing fields with safe defaults so older
     // draft data never blocks creation after a schema update
@@ -845,6 +888,9 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
         }) : undefined,
         city: data.city || undefined,
         state: data.state || undefined,
+        // The account's first personal character begins as Friend; every later one as an
+        // Acquaintance. The user's selected levels below are always the authority.
+        is_default: isFirstPersonal,
         user_respect_level: data.user_respect_level,
         friendship_level: data.friendship_level,
         romantic_level: data.romantic_level,
@@ -934,6 +980,7 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
          queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
          // Force a fresh refetch before navigating
          await queryClient.refetchQueries({ queryKey: ["characters", currentUser?.email] });
+         await markOnboardingComplete();
          navigate("/home");
        } else {
          throw new Error(res?.data?.error || "Failed to create character");

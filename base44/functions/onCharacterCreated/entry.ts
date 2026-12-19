@@ -180,12 +180,35 @@ Deno.serve(async (req) => {
     // npc_world_service characters are excluded from this path to prevent recursion.
     const isWorldService = character.character_type === 'npc_world_service' || character.is_world_service === true;
     if (!isWorldService && ownerEmail) {
+      // Provisioning is VERIFIED, never assumed. The call's own result says whether the
+      // account's Servicio and Recovery Yard actually exist; an attempt that produced
+      // nothing is a failure that gets recorded where an administrator can see it. It is
+      // never treated as done because character creation itself succeeded.
       try {
-        await base44.asServiceRole.functions.invoke('ensureVickServicio', { ownerEmail });
-        console.log(`[onCharacterCreated] World service init triggered for ${ownerEmail}`);
+        const wsRes = await base44.asServiceRole.functions.invoke('ensureVickServicio', { ownerEmail });
+        const wsData = wsRes?.data || wsRes || {};
+        if (wsData.provisioned === true) {
+          console.log(`[onCharacterCreated] Servicio provisioning verified for ${ownerEmail}`);
+        } else {
+          console.error(`[onCharacterCreated] Servicio provisioning NOT complete for ${ownerEmail}:`, wsData.missing || wsData.error || wsData.message);
+        }
       } catch (wsErr) {
-        // Non-fatal — world service init failures must not block character creation
-        console.warn(`[onCharacterCreated] World service init non-fatal error for ${ownerEmail}:`, wsErr.message);
+        console.error(`[onCharacterCreated] Servicio provisioning call failed for ${ownerEmail}:`, wsErr.message);
+        await base44.asServiceRole.entities.ImplementationRecord.create({
+          record_type: 'regression',
+          title: `Servicio provisioning call failed — ${ownerEmail}`,
+          description: `The account provisioning call failed while a character was being created for ${ownerEmail}.`,
+          affected_functionality: 'Mandatory Servicio hybrid and VGC Recovery Yard provisioning',
+          affected_systems: ['character', 'account_provisioning'],
+          affected_function_names: ['onCharacterCreated', 'ensureVickServicio'],
+          reported_status: 'failed',
+          verified_status: 'verified_still_failing',
+          evidence: String(wsErr?.message || wsErr),
+          recorded_by: 'onCharacterCreated',
+          recorded_at: new Date().toISOString(),
+          owner_email: ownerEmail,
+          source: 'onCharacterCreated',
+        }).catch(() => {});
       }
     }
 
