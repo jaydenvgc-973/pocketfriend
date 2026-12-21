@@ -75,19 +75,16 @@ Deno.serve(async (req) => {
           balance_after: newBalance,
         });
 
-        // Increase user revenue (character's creator benefits from this)
-        if (char.created_by) {
-          const userSettingsList = await base44.asServiceRole.entities.UserSettings.filter({}, null, 1);
-          let userSettings = userSettingsList[0];
-          
-          if (!userSettings) {
-            userSettings = await base44.asServiceRole.entities.UserSettings.create({
-              vgc_mobile_revenue: VGC_MOBILE_MONTHLY_COST,
-            });
-          } else {
-            const currentRevenue = userSettings.vgc_mobile_revenue || 0;
+        // Revenue belongs to the account that OWNS this character — resolved from its own
+        // ownership. It is never the first settings record in the app, and an owner that
+        // cannot be resolved credits nobody rather than the wrong account.
+        const ownerEmail = String(char.owner_email || '').trim().toLowerCase();
+        if (ownerEmail) {
+          const userSettingsList = await base44.asServiceRole.entities.UserSettings.filter({ owner_email: ownerEmail }, null, 1);
+          const userSettings = userSettingsList[0];
+          if (userSettings) {
             await base44.asServiceRole.entities.UserSettings.update(userSettings.id, {
-              vgc_mobile_revenue: currentRevenue + VGC_MOBILE_MONTHLY_COST,
+              vgc_mobile_revenue: (userSettings.vgc_mobile_revenue || 0) + VGC_MOBILE_MONTHLY_COST,
             });
           }
         }

@@ -128,6 +128,9 @@ Deno.serve(async (req) => {
         // already used by transferMoneyBetweenCharacters and processVGCMobileBills.
         character_id: target_character_id || 'user',
         character_name: target_character_id ? (target_character_name || null) : (user.full_name || 'Player'),
+        // The account whose ledger this row is. A user-ledger row belongs to this account only,
+        // so no other account's Transaction History can ever read it.
+        owner_email: user.email,
         sender_id: user.id,
         sender_type: 'user',
         sender_name: user.full_name || user.email,
@@ -221,6 +224,37 @@ Deno.serve(async (req) => {
       // Character pays — the character's own established finances are charged through the
       // existing character expense pipeline (recordCharacterExpense), which writes the
       // FinancialTransaction ledger entry and deducts the character's balance.
+      //
+      // THE SELECTED PAYER IS THE PAYER. The payer's own record is read, so its own class and
+      // its own account decide what happens — never the person operating the interface.
+      const payerCharacter = await base44.asServiceRole.entities.Character.get(character_id).catch(() => null);
+      if (!payerCharacter) {
+        return Response.json({ error: 'Character not found' }, { status: 404 });
+      }
+      // An account's money may only be spent by that account (administrators excepted).
+      if (payerCharacter.owner_email && payerCharacter.owner_email !== user.email && user.role !== 'admin') {
+        return Response.json({ error: 'Transaction rejected: this character does not belong to your account' }, { status: 403 });
+      }
+
+      // ── NPC EXEMPTION ────────────────────────────────────────────────────────
+      // An NPC purchase completes without deducting money from the NPC's balance, and that
+      // exemption NEVER falls back to the account holder's balance.
+      const NPC_PAYER_CLASSES = ['npc_regular', 'npc_family_member', 'npc_fictitious'];
+      if (NPC_PAYER_CLASSES.includes(payerCharacter.character_type)) {
+        console.log(`[executeSceneTransaction] NPC purchase exempt from deduction: ${payerCharacter.name} (${character_id}) — ${action_class} "${action_label}". No balance was touched.`);
+        return Response.json({
+          success: true,
+          transaction_class: action_class,
+          action_id,
+          transaction_id: null,
+          amount_charged: 0,
+          balance_after: null,
+          payer: 'character',
+          character_id,
+          exempt: true,
+        });
+      }
+
       const financial = await base44.asServiceRole.entities.CharacterFinancial
         .filter({ character_id })
         .then((rows) => rows[0]);

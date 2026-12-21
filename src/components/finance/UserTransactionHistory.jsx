@@ -43,9 +43,26 @@ const etDateTime = (iso) =>
 export default function UserTransactionHistory() {
   const [isOpen, setIsOpen] = useState(false);
 
+  // Only THIS account's own ledger. Rows carry the account they belong to; a row written before
+  // that field existed is attributed by this account's own user id as sender or receiver. Rows
+  // belonging to another account are never read, so another account's VGC Mobile payments or
+  // character purchases can never appear here.
   const { data: transactions = [], isLoading } = useQuery({
     queryKey: ["userTransactionHistory"],
-    queryFn: () => base44.entities.FinancialTransaction.filter({ character_id: "user" }, "-timestamp", 100),
+    queryFn: async () => {
+      const me = await base44.auth.me().catch(() => null);
+      if (!me?.email) return [];
+      const [owned, sent, received] = await Promise.all([
+        base44.entities.FinancialTransaction.filter({ character_id: "user", owner_email: me.email }, "-timestamp", 100),
+        base44.entities.FinancialTransaction.filter({ character_id: "user", sender_id: me.id }, "-timestamp", 100),
+        base44.entities.FinancialTransaction.filter({ character_id: "user", receiver_id: me.id }, "-timestamp", 100),
+      ]);
+      const merged = new Map();
+      [...owned, ...sent, ...received].forEach((row) => merged.set(row.id, row));
+      return [...merged.values()]
+        .sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")))
+        .slice(0, 100);
+    },
     enabled: isOpen,
     staleTime: 0,
   });

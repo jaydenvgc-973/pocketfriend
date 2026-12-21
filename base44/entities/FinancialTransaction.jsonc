@@ -2,6 +2,10 @@
   "name": "FinancialTransaction",
   "type": "object",
   "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account whose ledger this row belongs to: the owning account of the character the row is about, or the account holder's own account for a user-ledger row (character_id 'user'). This is what makes an account holder's Transaction History their own \u2014 a row is never presented to an account that does not own it. Legacy rows may not carry it; attribution for those is read from sender_id / receiver_id."
+    },
     "character_id": {
       "type": "string",
       "description": "ID of the character this transaction belongs to"

@@ -27,10 +27,16 @@ Deno.serve(async (req) => {
     const financial = financialRecords[0];
     const newBalance = financial.current_balance - amount;
 
+    // The character's own record supplies the account this expense belongs to. It is recorded
+    // on the row so the ledger is attributable to exactly one account.
+    const character = await base44.asServiceRole.entities.Character.get(characterId).catch(() => null);
+
     // Create transaction record
     const transaction = await base44.entities.FinancialTransaction.create({
       character_id: characterId,
       character_name: financial.character_name,
+      owner_email: character?.owner_email || financial.owner_email || null,
+      sender_id: characterId,
       sender_type: 'character',
       sender_name: financial.character_name,
       receiver_type: 'system',
