@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { buildFallbackPlacePool } from './fallbackPremises.ts';
 import { buildFallbackPrompt } from './fallbackPrompt.ts';
+import { buildSupplementPrompt } from './supplementPrompt.ts';
 
 /**
  * generateWeeklyPublication
@@ -361,13 +362,20 @@ Deno.serve(async (req) => {
       editionNumber = (latestOfficial?.edition_number || 0) + 1;
     }
 
-    // ── NOTHING ELIGIBLE TO REPORT — THE PAPER STILL PRINTS ───────────────
-    // A period with no eligible Public Story Event (none created at all, or only Private
-    // ones) no longer produces an empty edition. The existing newsletter generation
-    // process develops original articles from the fallback premise collection instead.
-    // This is CONDITIONAL, never supplemental: if even one eligible Public Story Event
-    // exists, allMaterial is non-empty and the story-event path below runs unchanged.
+    // ── IS THERE ENOUGH NEWS TO PRINT? ───────────────────────────────────
+    // A distinct story is what fills a paper — one event with five participants is still
+    // one story. So the measure is how many different things there are to report, not how
+    // many source rows there are.
+    //
+    //   enough stories            → report them, exactly as they are (unchanged path)
+    //   eligible but too few      → report them AND supplement with original stories
+    //   nothing eligible          → the existing complete autonomous edition (unchanged)
+    const MIN_DISTINCT_STORIES = 4;
+    const distinctStoryTitles = new Set(
+      allMaterial.map((m) => String(m.title || '').trim().toLowerCase()).filter(Boolean)
+    );
     const useFallback = allMaterial.length === 0;
+    const useSupplement = !useFallback && distinctStoryTitles.size < MIN_DISTINCT_STORIES;
 
     if (useFallback && mode === 'manual_refresh') {
       // A refresh that finds nothing must never publish an empty edition: an empty
@@ -395,7 +403,7 @@ Deno.serve(async (req) => {
     // can never collide with a real person — never as source material for an invented
     // experience involving them.
     let fallbackContext = null;
-    if (useFallback) {
+    if (useFallback || useSupplement) {
       // The edition's settings are the world's own listed places, resolved against the
       // records that exist: their real names, their own descriptions, the districts they
       // contain and the positions they already fill. Nothing is created or changed.
@@ -518,7 +526,16 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // Reached only when no eligible Public Story Event exists. The editorial direction
     // lives in fallbackPrompt.ts: original stories set in the authorized places, with
     // their own established character, and no established character taking part.
-    const llmPrompt = useFallback ? buildFallbackPrompt(fallbackContext) : storyEventPrompt;
+    const llmPrompt = useFallback
+      ? buildFallbackPrompt(fallbackContext)
+      : useSupplement
+        ? buildSupplementPrompt({
+            storyEventPrompt,
+            context: fallbackContext,
+            distinctStoryCount: distinctStoryTitles.size,
+            targetArticles: 6,
+          })
+        : storyEventPrompt;
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
@@ -591,6 +608,25 @@ If no story is strong enough to be a headliner, set headliner to null.`;
       editionData.sections = (editionData.sections || []).map(stripRecordIds);
     }
 
+    // ── SUPPLEMENTARY ARTICLES TOUCH NO RECORD EITHER ─────────────────────
+    // The real stories keep the source links that identify their actual participants. The
+    // original stories written to fill the edition have no source at all: their ids are
+    // dropped, and because the people in them exist only inside the article, no established
+    // character is ever resolved into them — not by an id, and not by a name in the prose.
+    const supplementaryArticles = new Set();
+    if (useSupplement) {
+      const sourceIds = new Set(allMaterial.map((m) => m.id).filter(Boolean));
+      const isOriginal = (article) => !!article && typeof article === 'object'
+        && !(article.story_event_ids || []).some((id) => sourceIds.has(id));
+      const cleanOriginal = (article) => {
+        if (!isOriginal(article)) return article;
+        supplementaryArticles.add(article);
+        return { ...article, character_ids: [], character_names: [], story_event_ids: [], image_depicts_characters: false };
+      };
+      editionData.headliner = cleanOriginal(editionData.headliner);
+      editionData.sections = (editionData.sections || []).map(cleanOriginal);
+    }
+
     // ── AUTHORITATIVE PARTICIPANTS, FROM THE SOURCE RECORDS ──────────────
     // The Weekly already knows which established characters each story involved:
     // the StoryEvent's participant/focus character IDs, and the character ID carried
@@ -635,6 +671,9 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // Every established character an article is about, by authoritative ID.
     const articleParticipantIds = (article) => {
       const ids = new Set();
+      // An original story written to fill the edition has no established participant:
+      // its people exist only inside the article, so nothing is resolved into it.
+      if (supplementaryArticles.has(article)) return ids;
       const linkedSources = (article?.story_event_ids || []).filter((sid) => participantsBySourceId.has(sid));
       for (const sourceId of linkedSources) {
         for (const person of participantsBySourceId.get(sourceId) || []) ids.add(person.id);
