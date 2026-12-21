@@ -81,6 +81,19 @@ import JobApplicationsPanel from "@/components/location/JobApplicationsPanel";
 
 // Zone presets, categories, subtypes and assignable types live in src/lib/locationFormConfig.js
 
+/**
+ * ACCOUNT INFRASTRUCTURE IS PERMANENT.
+ *
+ * Each account is provisioned with its own VGC Recovery Yard. It is identified by its
+ * PROVISIONING IDENTITY — system-managed, not user-created, and owned by this account —
+ * never by its displayed name, so renaming it can never make it deletable and no other
+ * account's layout is imposed. Expansion stays available; deletion does not.
+ */
+const isProtectedInfrastructure = (loc) => !!loc
+  && loc.is_system_managed === true
+  && loc.is_user_created === false
+  && !!loc.owner_email;
+
 function LocationCard({ location, onDelete, onEdit, characters = [], currentUser = {}, onLocationUpdate, sharedOccupancy = null, onManageResidency = null, onManageStudents = null }) {
   const isShared = location.scope === 'shared';
   const isAdmin = currentUser?.role === 'admin';
@@ -288,7 +301,7 @@ function LocationCard({ location, onDelete, onEdit, characters = [], currentUser
               <Pencil className="w-4 h-4" />
             </button>
           )}
-          {canEdit && (
+          {canEdit && !isProtectedInfrastructure(location) && (
             <button onClick={() => onDelete(location.id)} className="p-1.5 text-muted-foreground hover:text-destructive rounded-lg transition-colors">
               <Trash2 className="w-4 h-4" />
             </button>
@@ -2042,6 +2055,8 @@ export default function Locations() {
   const handleDelete = (id) => {
     const loc = locations.find(l => l.id === id);
     if (!loc) return;
+    // PERMANENT ACCOUNT INFRASTRUCTURE: no deletion path may remove it, whatever the UI shows.
+    if (isProtectedInfrastructure(loc)) { alert(`"${loc.name}" is permanent account infrastructure and cannot be deleted.`); return; }
     // OWNERSHIP-AWARE DELETE: The owner can delete their own location (shared or not).
     // Admin can delete any location. Other users cannot delete someone else's location.
     const isOwner = loc.owner_email === currentUser?.email;
@@ -2054,6 +2069,7 @@ export default function Locations() {
     const loc = pendingLocationDelete;
     setPendingLocationDelete(null);
     if (!loc?.id) return;
+    if (isProtectedInfrastructure(loc)) { alert(`"${loc.name}" is permanent account infrastructure and cannot be deleted.`); return; }
     await base44.entities.LocationReference.delete(loc.id);
     queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
   };

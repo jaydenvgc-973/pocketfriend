@@ -705,9 +705,13 @@ export default function Scene() {
 
   // PRISON / JAIL ENTRANCE AND EXTERIOR: the incarcerated population is not offered as
   // selectable participants there — they are inside the facility, not at the gate.
+  // A resident who is not physically here stays in the directory as a residential
+  // placeholder — where they LIVE, never a claim that they are present.
+  const awayResidentIds = new Set(homeResidentsAway.map((c) => c.id));
   const selectableNpcCandidates = allPossibleNpcs
     .filter((n) => !sceneParticipants.some((p) => p.id === n.id))
-    .filter((n) => isSelectableParticipantAtZone(characters.find((c) => c.id === n.id) || n, location, activeZone || locationZones[0]?.zone_name));
+    .filter((n) => isSelectableParticipantAtZone(characters.find((c) => c.id === n.id) || n, location, activeZone || locationZones[0]?.zone_name))
+    .map((n) => ({ ...n, awayResident: awayResidentIds.has(n.id) }));
 
   // ── IMAGE GENERATION HOOK ──
   // Identity authority: participant ID → avatar (the only visual identity image, never a
@@ -740,6 +744,9 @@ export default function Scene() {
   const toggleNpc = async (npcId) => {
     const current = selectedNpcIds ?? [];
     const removing = current.includes(npcId);
+    // A residential placeholder is where someone LIVES, not where they are. It is never
+    // selectable, never an invitation, and never puts them into this scene.
+    if (awayResidentIds.has(npcId)) return;
     // SELECTING SOMEONE WHO IS NOT HERE IS AN INVITATION. The established invitation
     // authority asks them; they join this scene only once their own presence has actually
     // changed. Nobody is added to the cast, the narrative or the picture before they arrive.
@@ -2269,15 +2276,20 @@ export default function Scene() {
   // Where a person LIVES is the heading above their row. What they are actually doing and
   // where they actually are is the row's own status, read from the same authoritative
   // presence the Homepage card and the Travel location card display.
-  const npcStatus = (npc) => whoIsHereStatus({
-    person: npc,
-    record: characters.find((c) => c.id === npc.id) || null,
-    locationMap,
-    inThisSpace: presentHereIds.includes(npc.id),
-    userPresent: !observeMode,
-  });
+  // WHERE THEY LIVE IS NOT WHERE THEY ARE. An absent resident is shown as Out — never as
+  // present — even when the place they are actually in is a vacation home of their own.
+  const npcStatus = (npc) => {
+    const status = whoIsHereStatus({
+      person: npc,
+      record: characters.find((c) => c.id === npc.id) || null,
+      locationMap,
+      inThisSpace: presentHereIds.includes(npc.id),
+      userPresent: !observeMode,
+    });
+    return npc.awayResident ? { state: 'out', label: 'Out', detail: status?.detail || null } : status;
+  };
   const renderNpc = (npc) => (
-    <SceneNpcRow npc={npc} status={npcStatus(npc)} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
+    <SceneNpcRow npc={npc} status={npcStatus(npc)} disabled={!!npc.awayResident} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
   );
 
   if (!location) {

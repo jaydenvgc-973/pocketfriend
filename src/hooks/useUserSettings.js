@@ -108,6 +108,16 @@ export function useUserSettings(ownerEmailOverride = null) {
       const merged = current && saved ? { ...current, ...saved } : (saved || current);
       if (merged && resolvedEmail) lfcWrite(resolvedEmail, 'settings', merged);
       queryClient.invalidateQueries({ queryKey });
+      // The account's own User record carries the same application information, so it is
+      // synchronized from the settings that were just saved. A synchronization that does
+      // not take effect is reported as a failure, never treated as success.
+      base44.functions.invoke('syncUserAccountFields', {}).then((res) => {
+        if (res?.data?.success === false) {
+          console.error('[useUserSettings] Account field synchronization failed:', res.data.error || res.data.reason);
+        }
+      }).catch((error) => {
+        console.error('[useUserSettings] Account field synchronization failed:', error?.message);
+      });
     },
   });
 

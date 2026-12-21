@@ -6,8 +6,12 @@ import { resolveAvatar } from "@/lib/avatarRegistry";
  *
  * Display only: whether this character is selected and what tapping the row does are
  * decided by Scenes and passed in. The row never changes presence itself.
+ *
+ * A DISABLED row is a residential placeholder: somewhere this person LIVES, while they are
+ * actually elsewhere. Their avatar and name are greyed out, the row cannot be tapped, and
+ * tapping it can never put them in the scene.
  */
-export default function SceneNpcRow({ npc, isSelected, onToggle, status = null }) {
+export default function SceneNpcRow({ npc, isSelected, onToggle, status = null, disabled = false }) {
   // Someone who is asleep is still here — they are simply asleep. The row says so with
   // the existing sleep state, so the room reads correctly without hiding anyone.
   const asleep = isCharacterAsleep(npc) || ['sleeping', 'napping', 'passed_out'].includes(npc?.resolved_presence_status);
@@ -18,15 +22,16 @@ export default function SceneNpcRow({ npc, isSelected, onToggle, status = null }
   const statusDetail = status?.detail || (status ? null : (npc.mood ? npc.unit_name : null));
   return (
     <div
-      onClick={onToggle}
+      onClick={disabled ? undefined : onToggle}
       role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle?.(); } }}
-      className="w-full flex items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-secondary cursor-pointer"
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
+      onKeyDown={(e) => { if (disabled) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle?.(); } }}
+      className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${disabled ? "opacity-40 cursor-not-allowed select-none" : "hover:bg-secondary cursor-pointer"}`}
     >
       <div className="w-6 h-6 rounded-full bg-secondary border border-border flex items-center justify-center flex-shrink-0 overflow-hidden">
         {resolveAvatar(npc)
-          ? <img src={resolveAvatar(npc)} alt={npc.name} className="w-full h-full object-cover" />
+          ? <img src={resolveAvatar(npc)} alt={npc.name} className={`w-full h-full object-cover ${disabled ? "grayscale" : ""}`} />
           : <span className="text-[9px] font-bold text-foreground">{npc.name?.[0]}</span>}
       </div>
       <div className="flex-1 min-w-0">

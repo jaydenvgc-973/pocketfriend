@@ -1162,7 +1162,8 @@ RULES:
         </div>
       </div>
       <div>
-        <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">Where do they live?</label>
+        <label className="text-xs text-muted-foreground uppercase tracking-wider mb-2 block">Where are they from?</label>
+        <p className="text-xs text-muted-foreground mb-2">Their place of origin — not where they live in DigiSideLife.</p>
         <div className="grid grid-cols-2 gap-2">
           <Input value={data.city} onChange={e => update("city", e.target.value)} placeholder="City" className="h-11 rounded-xl text-sm" />
           <Input value={data.state} onChange={e => update("state", e.target.value)} placeholder="State" className="h-11 rounded-xl text-sm" />
@@ -1173,8 +1174,8 @@ RULES:
     // Step 2: Work & Places
     <div key="work" className="space-y-5">
       <div>
-        <label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">What do they do for work?</label>
-        <p className="text-xs text-muted-foreground mb-3">This shapes their daily interactions and who they encounter</p>
+        <label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Work history</label>
+        <p className="text-xs text-muted-foreground mb-3">The work they did before DigiSideLife — a résumé entry, not an in-world job or income.</p>
         <div className="grid grid-cols-2 gap-2 mb-3">
           {JOB_TYPES.map(j => (
             <button key={j} onClick={() => update("workplace_type", j)} className={chipClass(data.workplace_type === j)}>{j}</button>
@@ -1183,7 +1184,7 @@ RULES:
         <Input value={data.job_title} onChange={e => update("job_title", e.target.value)} placeholder="Specific job title (e.g. cashier, nurse, designer)" className="h-11 rounded-xl text-sm mt-2" />
         <Textarea value={data.work_environment} onChange={e => update("work_environment", e.target.value)} placeholder="Describe the work environment... (optional)" className="rounded-xl mt-2 min-h-[70px] text-sm resize-none" />
         <div className="flex items-center justify-between mt-3 mb-1">
-          <label className="text-xs text-muted-foreground uppercase tracking-wider">Occupation description (optional)</label>
+          <label className="text-xs text-muted-foreground uppercase tracking-wider">Work history details (optional)</label>
           <button onClick={generateOccupationDescription} disabled={isGeneratingOccupation} className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 disabled:opacity-50">
             <Sparkles className="w-3 h-3" />{isGeneratingOccupation ? "Generating..." : "Auto-generate"}
           </button>

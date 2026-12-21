@@ -25,6 +25,20 @@ Deno.serve(async (req) => {
       invitee = allChars.find(c => c.id === inviteeId) || null;
     }
 
+    // ── A DESTINATION IS NOT REACHED BY AN INVITATION ─────────────────────
+    // Destination is a designation on the record itself. Travel to one is crossed by the
+    // established flight and vacation systems, and accepting an invitation here can never
+    // bypass them.
+    const invitationLocation = await base44.asServiceRole.entities.LocationReference
+      .get(locationId).catch(() => null);
+    if (invitationLocation?.location_type === 'destination') {
+      return Response.json({
+        success: false,
+        error: `${invitationLocation.name || locationName} is a destination — travel there uses the flight and vacation systems.`,
+        reason: 'destination_not_invitable',
+      }, { status: 409 });
+    }
+
     // DECEASED — a dead character cannot be invited anywhere.
     if (invitee && (invitee.life_status === 'deceased' || invitee.status === 'deceased')) {
       return Response.json({

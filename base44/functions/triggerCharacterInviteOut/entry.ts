@@ -47,12 +47,28 @@ Deno.serve(async (req) => {
     const locationsRes = await base44.functions.invoke('fetchAllLocationsForUser', {}).catch(() => null);
     const userLocations = locationsRes?.data?.locations || [];
 
-    // Invite-eligible: must have a name, not generic placeholder, not deleted
+    // ── DESTINATIONS ARE NOT INVITATIONS ───────────────────────────────────
+    // Destination is a specific designation on the record itself, not a synonym for World.
+    // A trip to one is crossed by the established flight and vacation systems, so a
+    // character never invites the account holder there: not a standalone destination, not a
+    // destination World, and not a place inside a destination World. Ordinary Worlds and
+    // ordinary standalone places stay eligible.
+    const destinationWorldNames = new Set(
+      userLocations
+        .filter((l) => l.location_type === 'destination' && (l.venue_types || []).includes('world'))
+        .map((l) => String(l.name || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const isDestinationOrInsideOne = (l) => l.location_type === 'destination'
+      || (!!l.city && destinationWorldNames.has(String(l.city).trim().toLowerCase()));
+
+    // Invite-eligible: must have a name, not generic placeholder, not deleted, not a destination
     const eligibleLocations = userLocations.filter(l =>
       l.name &&
       l.status !== 'deleted' &&
       !l.is_deleted &&
-      !l.is_default_generic
+      !l.is_default_generic &&
+      !isDestinationOrInsideOne(l)
     );
 
     const eligibleLocMap = Object.fromEntries(eligibleLocations.map(l => [l.id, l]));
