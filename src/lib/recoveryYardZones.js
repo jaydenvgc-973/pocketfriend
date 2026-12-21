@@ -21,10 +21,12 @@ const normalize = (name) => String(name ?? '').trim().toLowerCase();
 /** Is this record the VGC Recovery Yard? */
 export function isRecoveryYard(location) {
   if (!location) return false;
-  return (
-    normalize(location.name) === 'vgc recovery yard' ||
-    (location.is_system_managed === true && normalize(location.owner_npc_name) === 'vick servicio')
-  );
+  // Provisioning identity first: a system-managed property the account did not create itself
+  // is provisioned infrastructure, whatever it is called and whoever operates it. A name is
+  // only a last-resort signal for records that predate the provisioning flags.
+  if (location.is_system_managed === true && location.is_user_created === false) return true;
+  if (location.is_system_managed === true && normalize(location.owner_npc_name) === 'vick servicio') return true;
+  return normalize(location.name) === 'vgc recovery yard';
 }
 
 /** May this zone be edited by this user? The facility's own zones are admins-only. */

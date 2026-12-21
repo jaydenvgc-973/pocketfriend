@@ -131,89 +131,13 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      // ── RESIDENTIAL RENT CREDIT ──────────────────────────────────────────────
-      // Rules: owner character → credit them | NPC owner → skip | no owner → credit user as rental income
-      // This is RESIDENTIAL ONLY. Business operating costs are in processLocationOperatingCosts.
-      const ownerCharId = home.owner_character_id || null;
-      const ownerIsNpc = home.owner_is_npc === true;
+      // ── RENT REVENUE IS NOT CREDITED HERE ───────────────────────────────────
+      // This function CHARGES tenants. Crediting the designated recipient is the sole
+      // responsibility of processLandlordRentIncome, which resolves the recipient from
+      // owner_character_id (a Character on any account, or the account holder themselves).
+      // Splitting the two means one rental obligation can never produce two credits.
 
-      if (rentCost > 0) {
-        // ── WHO RECEIVES THIS RENT ───────────────────────────────────────────
-        // The location page signs its own recipient. That signature is stored in
-        // owner_character_id, and it may name a CHARACTER or the ACCOUNT HOLDER themselves
-        // (the page stores the user's own id there). Rent belongs to whoever is signed —
-        // never to the account that happens to own the location record.
-        if (ownerCharId && !ownerIsNpc && ownerCharId === user.id) {
-          const ownSettings = await base44.entities.UserSettings.filter({
-            owner_email: user.email
-          }).catch(() => []);
-          if (ownSettings[0] && typeof ownSettings[0].user_balance === 'number') {
-            const us = ownSettings[0];
-            const newUserBalance = Math.round((us.user_balance + rentCost) * 100) / 100;
-            await base44.entities.UserSettings.update(us.id, {
-              user_balance: newUserBalance,
-            }).catch(err => console.warn('[processHousingCosts] signed account holder credit failed:', err.message));
-
-            await base44.entities.FinancialTransaction.create({
-              character_id: 'user',
-              character_name: home.owner_character_name || user.full_name || user.email,
-              sender_id: char.id,
-              sender_type: 'character',
-              sender_name: char.name,
-              receiver_id: user.id,
-              receiver_type: 'user',
-              receiver_name: user.full_name || user.email,
-              amount: rentCost,
-              direction: 'income',
-              transaction_type: 'rent',
-              description: `Rental income — ${home.name} | tenant: ${char.name} | period: ${billingPeriod}`,
-              location_id: home.id,
-              location_name: home.name,
-              balance_after: newUserBalance,
-              timestamp: paymentDate.toISOString(),
-            }).catch(err => console.warn('[processHousingCosts] account holder rent income txn failed:', err.message));
-          }
-        } else if (ownerCharId && !ownerIsNpc) {
-          // Credit the residential owner character
-          const ownerFinancials = await base44.entities.CharacterFinancial.filter({
-            character_id: ownerCharId
-          }).catch(() => []);
-          if (ownerFinancials[0]) {
-            const ownerFin = ownerFinancials[0];
-            const ownerNewBalance = Math.round((ownerFin.current_balance + rentCost) * 100) / 100;
-            await base44.entities.CharacterFinancial.update(ownerFin.id, {
-              current_balance: ownerNewBalance,
-              total_income: Math.round((ownerFin.total_income + rentCost) * 100) / 100,
-            }).catch(err => console.warn('[processHousingCosts] owner credit update failed:', err.message));
-
-            await base44.entities.FinancialTransaction.create({
-              character_id: ownerCharId,
-              character_name: home.owner_character_name || ownerCharId,
-              sender_id: char.id,
-              sender_type: 'character',
-              sender_name: char.name,
-              receiver_id: ownerCharId,
-              receiver_type: 'character',
-              receiver_name: home.owner_character_name || ownerCharId,
-              amount: rentCost,
-              direction: 'income',
-              transaction_type: 'rent',
-              description: `Rental income — ${home.name} | tenant: ${char.name} | period: ${billingPeriod}`,
-              location_id: home.id,
-              location_name: home.name,
-              balance_after: ownerNewBalance,
-              timestamp: paymentDate.toISOString(),
-            }).catch(err => console.warn('[processHousingCosts] owner rent income txn failed:', err.message));
-          }
-        } else if (ownerIsNpc) {
-          // NPC owner — skip credit, NPC finances not supported
-          console.log(`[processHousingCosts] NPC owner for ${home.name} — rent credit skipped`);
-        } else {
-          // Nobody is signed on the location page as the recipient, so nobody is credited.
-          // Ownership of the location record by the account never stands in for a recipient.
-          console.log(`[processHousingCosts] No revenue recipient signed for ${home.name} — rent not credited to any account | period: ${billingPeriod}`);
-        }
-      }
+      // Revenue for this rent is credited by processLandlordRentIncome alone.
 
       // ── Charge tenant ────────────────────────────────────────────────────────
       const updatedExpenses = financial.recurring_expenses || [];

@@ -1,27 +1,34 @@
 /**
- * processLandlordRentIncome
+ * processLandlordRentIncome — credits residential rent to the recipient DESIGNATED on each
+ * location page.
  *
- * Credits rent income to character landlords/property owners for all locations
- * they own that have active tenants/residents paying rent.
+ * RESPONSIBILITY SPLIT (permanent):
+ *   - processHousingCosts        → CHARGES tenants.
+ *   - processLandlordRentIncome  → CREDITS the designated recipient.
+ * Neither performs the other's work, so one rental obligation can never produce two credits.
  *
- * This is SEPARATE from processHousingCosts (which charges tenants).
- * This function credits the OWNER of each location.
+ * THE RECIPIENT IS THE DESIGNATION, NOT THE ACCOUNT:
+ *   LocationReference.owner_character_id holds whoever the location page signed —
+ *   a Character id (on ANY account) or a User id (the account holder who signed themselves).
+ *   Administrative ownership (owner_email) decides who may manage the location; it never
+ *   decides who is paid. The authenticated caller is likewise not the recipient.
  *
- * Rules:
- *  - Source of truth: LocationReference.owner_character_id + resident_character_ids
- *  - Only credits when rent_or_housing_cost > 0
- *  - Idempotent per billing_period ("YYYY-MM")
- *  - Scoped by owner_email — no cross-account writes
- *  - Does NOT use created_by
- *  - Works for ANY landlord character, not hardcoded names/IDs
+ * INTEGRITY ORDER:
+ *   1. The per-period ledger row is written first and is the idempotency anchor.
+ *   2. The recipient's balance is then updated.
+ *   3. A failed balance update removes the row again and is reported as a failure, so a retry
+ *      can never double-credit and a failure is never reported as success.
+ *
+ * Preserved: NPC owners are skipped (NPC financial treatment is unchanged), the charge side of
+ * rent is untouched, and no historical reconciliation is performed.
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
-    const user = await base44.auth.me();
-    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    const caller = await base44.auth.me().catch((e) => (e?.status === 401 ? null : Promise.reject(e)));
+    if (!caller) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { dry_run = false, backdated = false } = await req.json().catch(() => ({}));
     const paymentDate = new Date();
@@ -30,167 +37,91 @@ Deno.serve(async (req) => {
 
     const results = [];
     const skipped = [];
+    const failed = [];
 
-    // Fetch all locations owned by any character on this account
-    // We look for locations where owner_character_id is set AND owner_email matches
-    // OR where created_by is the user (for legacy records — read-only, not used for writes)
-    const allLocations = await base44.asServiceRole.entities.LocationReference.filter(
-      { owner_email: user.email }
-    ).catch(() => []);
+    // Every location carrying rent is considered. Revenue must reach a recipient on another
+    // account when the residence belongs to that account, so the scan is not limited to the
+    // caller's own administrative ownership. Processing is idempotent per period.
+    const allLocations = await base44.asServiceRole.entities.LocationReference
+      .filter({}, '-created_date', 500).catch(() => []);
 
-    // Collect locations that have an owner character AND active tenants paying rent
-    const landlordLocations = allLocations.filter(loc =>
-      loc.owner_character_id &&
-      loc.rent_or_housing_cost > 0 &&
-      (loc.resident_character_ids || []).length > 0
-    );
+    const rentable = allLocations.filter((loc) => loc.owner_character_id
+      && loc.rent_or_housing_cost > 0
+      && (loc.resident_character_ids || []).length > 0);
 
-    console.log(`[processLandlordRentIncome] Found ${landlordLocations.length} locations with owner + rent + residents | owner_email=${user.email}`);
+    for (const loc of rentable) {
+      const recipientId = loc.owner_character_id;
+      const recipientLabel = loc.owner_character_name || loc.owner_npc_name || recipientId;
 
-    for (const loc of landlordLocations) {
-      const ownerCharId = loc.owner_character_id;
-      const ownerCharName = loc.owner_character_name || ownerCharId;
-
-      // Skip NPC owners — NPC financial system is not supported
+      // NPC owners keep their established treatment: no ledger, no credit.
       if (loc.owner_is_npc === true) {
-        skipped.push({ location: loc.name, reason: 'npc_owner_skipped' });
+        skipped.push({ location: loc.name, owner: recipientLabel, reason: 'npc_owner_skipped' });
         continue;
       }
 
-      // ── THE SIGNED RECIPIENT MAY BE THE ACCOUNT HOLDER THEMSELVES ───────────
-      // The location page stores whoever it signs in owner_character_id — a character, or
-      // the account holder's own User id. When it is the account holder, the rent is their
-      // own income. It is never attributed because the account owns the location record.
-      if (ownerCharId === user.id) {
-        const ownSettingsList = await base44.asServiceRole.entities.UserSettings
-          .filter({ owner_email: user.email }, null, 1).catch(() => []);
-        const ownSettings = ownSettingsList?.[0] || null;
-        if (!ownSettings || typeof ownSettings.user_balance !== 'number') {
-          skipped.push({ location: loc.name, owner: ownerCharName, reason: 'account_holder_settings_unavailable' });
-          continue;
-        }
+      // ── RESOLVE THE DESIGNATED RECIPIENT ───────────────────────────────────
+      // A Character id is credited through that character's own financial record, whichever
+      // account owns them. A User id is credited through that account holder's own balance.
+      const recipientCharacter = await base44.asServiceRole.entities.Character
+        .get(recipientId).catch(() => null);
+      const recipientUser = recipientCharacter
+        ? null
+        : await base44.asServiceRole.entities.User.get(recipientId).catch(() => null);
 
-        const recentUserIncome = await base44.asServiceRole.entities.FinancialTransaction.filter({
-          character_id: 'user',
-          transaction_type: 'rent',
-          location_id: loc.id,
-          direction: 'income',
-        }, '-timestamp', 5).catch(() => []);
-        const alreadyCreditedUser = (recentUserIncome || []).some((txn) => txn.timestamp
-          && txn.timestamp.substring(0, 7) === billingPeriod
-          && txn.description?.includes('Rental income'));
-        if (alreadyCreditedUser) {
-          skipped.push({ location: loc.name, owner: ownerCharName, reason: `already_credited_${billingPeriod}` });
-          continue;
-        }
-
-        const residentCountUser = (loc.resident_character_ids || []).length;
-        if (residentCountUser === 0) {
-          skipped.push({ location: loc.name, owner: ownerCharName, reason: 'no_residents' });
-          continue;
-        }
-
-        if (dry_run) {
-          results.push({
-            location_id: loc.id,
-            location: loc.name,
-            owner_character_id: ownerCharId,
-            owner: ownerCharName,
-            rent_income: loc.rent_or_housing_cost,
-            resident_count: residentCountUser,
-            billing_period: billingPeriod,
-            status: 'dry_run',
-          });
-          continue;
-        }
-
-        const newUserBalance = Math.round((ownSettings.user_balance + loc.rent_or_housing_cost) * 100) / 100;
-        await base44.asServiceRole.entities.UserSettings.update(ownSettings.id, {
-          user_balance: newUserBalance,
-        }).catch(err => console.warn(`[processLandlordRentIncome] account holder balance update failed: ${err.message}`));
-
-        await base44.asServiceRole.entities.FinancialTransaction.create({
-          character_id: 'user',
-          character_name: user.full_name || user.email,
-          sender_id: null,
-          sender_type: 'system',
-          sender_name: 'Rental Income',
-          receiver_id: user.id,
-          receiver_type: 'user',
-          receiver_name: user.full_name || user.email,
-          amount: loc.rent_or_housing_cost,
-          direction: 'income',
-          transaction_type: 'rent',
-          description: `Rental income — ${loc.name} | period: ${billingPeriod}`,
-          location_id: loc.id,
-          location_name: loc.name,
-          balance_after: newUserBalance,
-          timestamp: new Date().toISOString(),
-        }).catch(err => console.warn(`[processLandlordRentIncome] account holder rent txn failed: ${err.message}`));
-
-        results.push({
-          location_id: loc.id,
-          location: loc.name,
-          owner: ownerCharName,
-          rent_income: loc.rent_or_housing_cost,
-          resident_count: residentCountUser,
-          billing_period: billingPeriod,
-          status: 'credited_to_account_holder',
-        });
+      if (!recipientCharacter && !recipientUser) {
+        skipped.push({ location: loc.name, owner: recipientLabel, reason: 'recipient_not_resolvable' });
         continue;
       }
 
-      // Get owner's financial record
-      const ownerFinList = await base44.asServiceRole.entities.CharacterFinancial.filter({
-        character_id: ownerCharId
-      }).catch(() => []);
+      let recipientKind = recipientCharacter ? 'character' : 'user';
+      let financialRecord = null;
+      let userSettings = null;
 
-      if (!ownerFinList[0]) {
-        skipped.push({ location: loc.name, owner: ownerCharName, reason: 'no_financial_record' });
-        continue;
+      if (recipientCharacter) {
+        const fin = await base44.asServiceRole.entities.CharacterFinancial
+          .filter({ character_id: recipientCharacter.id }, null, 1).catch(() => []);
+        financialRecord = fin?.[0] || null;
+        if (!financialRecord) {
+          skipped.push({ location: loc.name, owner: recipientLabel, reason: 'no_financial_record' });
+          continue;
+        }
+      } else {
+        const rows = await base44.asServiceRole.entities.UserSettings
+          .filter({ owner_email: recipientUser.email }, null, 1).catch(() => []);
+        userSettings = rows?.[0] || null;
+        if (!userSettings || typeof userSettings.user_balance !== 'number') {
+          skipped.push({ location: loc.name, owner: recipientLabel, reason: 'account_holder_settings_unavailable' });
+          continue;
+        }
       }
-      const ownerFin = ownerFinList[0];
 
-      // Idempotency: check if we already credited this owner for this location this period
-      const recentIncome = await base44.asServiceRole.entities.FinancialTransaction.filter({
-        character_id: ownerCharId,
+      // ── IDEMPOTENCY: ONE CREDIT PER RECIPIENT, LOCATION AND PERIOD ─────────
+      const ledgerRows = await base44.asServiceRole.entities.FinancialTransaction.filter({
+        character_id: recipientKind === 'user' ? 'user' : recipientCharacter.id,
         transaction_type: 'rent',
         location_id: loc.id,
         direction: 'income',
-      }, '-timestamp', 5).catch(() => []);
+      }, '-timestamp', 20).catch(() => []);
 
-      const alreadyCredited = recentIncome.some(txn => {
-        if (!txn.timestamp) return false;
-        const txnPeriod = txn.timestamp.substring(0, 7);
-        return txnPeriod === billingPeriod && txn.description?.includes('Rental income');
-      });
+      const alreadyCredited = (ledgerRows || []).some((txn) => txn.timestamp
+        && txn.timestamp.substring(0, 7) === billingPeriod
+        && String(txn.description || '').includes('Rental income'));
 
       if (alreadyCredited) {
-        skipped.push({
-          location: loc.name,
-          owner: ownerCharName,
-          reason: `already_credited_${billingPeriod}`,
-        });
+        skipped.push({ location: loc.name, owner: recipientLabel, reason: `already_credited_${billingPeriod}` });
         continue;
       }
 
-      // Calculate total rent from all paying residents
-      const residents = loc.resident_character_ids || [];
-      const residentCount = residents.length;
-      if (residentCount === 0) {
-        skipped.push({ location: loc.name, owner: ownerCharName, reason: 'no_residents' });
-        continue;
-      }
-
-      // Total rent = full location rent (owner receives sum from all tenants)
       const totalRent = loc.rent_or_housing_cost;
+      const residentCount = (loc.resident_character_ids || []).length;
 
       if (dry_run) {
         results.push({
           location_id: loc.id,
           location: loc.name,
-          owner_character_id: ownerCharId,
-          owner: ownerCharName,
+          recipient_id: recipientId,
+          recipient: recipientLabel,
+          recipient_kind: recipientKind,
           rent_income: totalRent,
           resident_count: residentCount,
           billing_period: billingPeriod,
@@ -199,45 +130,85 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const ownerNewBalance = Math.round((ownerFin.current_balance + totalRent) * 100) / 100;
-      const ownerNewIncome = Math.round((ownerFin.total_income + totalRent) * 100) / 100;
+      const balanceBefore = recipientKind === 'character'
+        ? financialRecord.current_balance
+        : userSettings.user_balance;
+      const newBalance = Math.round((balanceBefore + totalRent) * 100) / 100;
 
-      // Update owner's CharacterFinancial balance
-      await base44.asServiceRole.entities.CharacterFinancial.update(ownerFin.id, {
-        current_balance: ownerNewBalance,
-        total_income: ownerNewIncome,
-      }).catch(err => console.warn(`[processLandlordRentIncome] balance update failed for ${ownerCharName}: ${err.message}`));
+      // 1. The ledger row is the idempotency anchor and is written first.
+      let ledgerRow = null;
+      try {
+        ledgerRow = await base44.asServiceRole.entities.FinancialTransaction.create({
+          character_id: recipientKind === 'user' ? 'user' : recipientCharacter.id,
+          character_name: recipientKind === 'user'
+            ? (recipientUser.full_name || recipientUser.email)
+            : recipientLabel,
+          owner_email: recipientKind === 'user' ? recipientUser.email : (recipientCharacter.owner_email || loc.owner_email || null),
+          sender_id: null,
+          sender_type: 'system',
+          sender_name: 'Rental Income',
+          receiver_id: recipientId,
+          receiver_type: recipientKind,
+          receiver_name: recipientLabel,
+          amount: totalRent,
+          direction: 'income',
+          transaction_type: 'rent',
+          description: `Rental income — ${loc.name} | ${residentCount} tenant(s) | period: ${billingPeriod}`,
+          location_id: loc.id,
+          location_name: loc.name,
+          balance_after: newBalance,
+          timestamp: paymentDate.toISOString(),
+        });
+      } catch (ledgerError) {
+        failed.push({ location: loc.name, recipient: recipientLabel, error: `ledger_write_failed: ${ledgerError?.message}` });
+        continue;
+      }
 
-      // Write income transaction
-      await base44.asServiceRole.entities.FinancialTransaction.create({
-        character_id: ownerCharId,
-        character_name: ownerCharName,
-        sender_id: null,
-        sender_type: 'system',
-        sender_name: 'Rental Income',
-        receiver_id: ownerCharId,
-        receiver_type: 'character',
-        receiver_name: ownerCharName,
-        amount: totalRent,
-        direction: 'income',
-        transaction_type: 'rent',
-        description: `Rental income — ${loc.name} | ${residentCount} tenant(s) | period: ${billingPeriod}`,
-        location_id: loc.id,
-        location_name: loc.name,
-        balance_after: ownerNewBalance,
-        timestamp: paymentDate.toISOString(),
-      }).catch(err => console.warn(`[processLandlordRentIncome] txn write failed for ${ownerCharName}: ${err.message}`));
+      // 2. Then the balance. A failure removes the row so nothing is half-applied.
+      try {
+        if (recipientKind === 'character') {
+          await base44.asServiceRole.entities.CharacterFinancial.update(financialRecord.id, {
+            current_balance: newBalance,
+            total_income: Math.round(((financialRecord.total_income || 0) + totalRent) * 100) / 100,
+          });
+        } else {
+          await base44.asServiceRole.entities.UserSettings.update(userSettings.id, {
+            user_balance: newBalance,
+          });
+        }
+      } catch (balanceError) {
+        await base44.asServiceRole.entities.FinancialTransaction.delete(ledgerRow.id).catch(() => {});
+        failed.push({ location: loc.name, recipient: recipientLabel, error: `balance_update_failed: ${balanceError?.message}` });
+        continue;
+      }
 
-      console.log(`[processLandlordRentIncome] ✅ Credited $${totalRent} → ${ownerCharName} for ${loc.name} (${residentCount} tenants) | period=${billingPeriod}`);
+      // 3. Verify the persisted balance actually moved before reporting success.
+      const verified = recipientKind === 'character'
+        ? (await base44.asServiceRole.entities.CharacterFinancial.get(financialRecord.id).catch(() => null))?.current_balance
+        : (await base44.asServiceRole.entities.UserSettings.get(userSettings.id).catch(() => null))?.user_balance;
+
+      if (Math.abs(Number(verified) - newBalance) > 0.009) {
+        failed.push({
+          location: loc.name,
+          recipient: recipientLabel,
+          error: 'balance_verification_failed',
+          expected: newBalance,
+          actual: verified ?? null,
+        });
+        continue;
+      }
+
+      console.log(`[processLandlordRentIncome] Credited $${totalRent} → ${recipientLabel} (${recipientKind}) for ${loc.name} | period=${billingPeriod}`);
 
       results.push({
         location_id: loc.id,
         location: loc.name,
-        owner_character_id: ownerCharId,
-        owner: ownerCharName,
+        recipient_id: recipientId,
+        recipient: recipientLabel,
+        recipient_kind: recipientKind,
         rent_income: totalRent,
         resident_count: residentCount,
-        new_balance: ownerNewBalance,
+        new_balance: newBalance,
         billing_period: billingPeriod,
         payment_date: paymentDate.toISOString(),
         status: 'success',
@@ -245,15 +216,16 @@ Deno.serve(async (req) => {
     }
 
     return Response.json({
-      success: true,
-      credited: results.filter(r => r.status === 'success').length,
-      dry_run_count: results.filter(r => r.status === 'dry_run').length,
+      success: failed.length === 0,
+      credited: results.filter((r) => r.status === 'success').length,
+      dry_run_count: results.filter((r) => r.status === 'dry_run').length,
       skipped: skipped.length,
+      failed: failed.length,
       billing_period: billingPeriod,
       results,
       skipped_details: skipped,
+      failures: failed,
     });
-
   } catch (error) {
     console.error('[processLandlordRentIncome] Fatal:', error.message);
     return Response.json({ error: error.message }, { status: 500 });

@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { ArrowLeft, Cake, BookOpen, BookMarked, Users, User, Ghost, Zap, Wrench, Briefcase, GraduationCap, MapPin, Camera, ZoomIn, Heart, Settings, Clock, X, BarChart3, Home as HomeIcon, Shirt, AlertCircle, MessageCircle, Activity, Globe, Plane, Baby, Skull, Car, Star } from "lucide-react";
 import CharacterFavoritesSection from "@/components/character/CharacterFavoritesSection";
+import WorkHistorySection from "@/components/character/WorkHistorySection";
 import BelongingsPanel from "@/components/property/BelongingsPanel";
 import CollapsibleProfileSection from "@/components/character/CollapsibleProfileSection";
 import { useNavigate } from "react-router-dom";
@@ -937,6 +938,10 @@ export default function CharacterProfile() {
           <CollapsibleProfileSection icon={Plane} title="Vacation Mode" status={character?.vacation_mode === true ? "On" : "Off"}>
             <VacationModeToggle character={character} />
           </CollapsibleProfileSection>
+
+          <div className="px-4 py-3 border-b border-border/50">
+            <WorkHistorySection character={character} />
+          </div>
 
           <CollapsibleProfileSection icon={Briefcase} title="Income Sources">
             <div className="space-y-2">

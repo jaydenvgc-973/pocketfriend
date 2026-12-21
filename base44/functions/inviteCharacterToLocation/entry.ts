@@ -26,15 +26,34 @@ Deno.serve(async (req) => {
     }
 
     // ── A DESTINATION IS NOT REACHED BY AN INVITATION ─────────────────────
-    // Destination is a designation on the record itself. Travel to one is crossed by the
-    // established flight and vacation systems, and accepting an invitation here can never
-    // bypass them.
+    // Destination is a designation carried by the record itself, never inferred from a name.
+    // A place inside a destination World inherits that designation through the World
+    // membership the record actually carries, so accepting an invitation can never bypass the
+    // established flight and vacation systems.
     const invitationLocation = await base44.asServiceRole.entities.LocationReference
       .get(locationId).catch(() => null);
-    if (invitationLocation?.location_type === 'destination') {
+
+    const destinationMemo = new Map();
+    const isDestinationRecord = async (loc) => {
+      if (!loc) return false;
+      if (destinationMemo.has(loc.id)) return destinationMemo.get(loc.id);
+      destinationMemo.set(loc.id, false); // cycle guard
+      let result = loc.location_type === 'destination';
+      if (!result) {
+        for (const parentId of [loc.source_shared_location_id, loc.same_building_group_id].filter(Boolean)) {
+          const parent = await base44.asServiceRole.entities.LocationReference
+            .get(parentId).catch(() => null);
+          if (parent && await isDestinationRecord(parent)) { result = true; break; }
+        }
+      }
+      destinationMemo.set(loc.id, result);
+      return result;
+    };
+
+    if (await isDestinationRecord(invitationLocation)) {
       return Response.json({
         success: false,
-        error: `${invitationLocation.name || locationName} is a destination — travel there uses the flight and vacation systems.`,
+        error: `${invitationLocation?.name || locationName} is a destination — travel there uses the flight and vacation systems.`,
         reason: 'destination_not_invitable',
       }, { status: 409 });
     }

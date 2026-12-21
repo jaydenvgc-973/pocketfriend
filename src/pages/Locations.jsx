@@ -1818,6 +1818,8 @@ export default function Locations() {
         owner_user_id: currentUser?.id,
       };
       const created = await base44.entities.LocationReference.create(enriched);
+      // Keep the account record's owned-location list in step with the authoritative records.
+      base44.functions.invoke("syncUserAccountFields", {}).catch(() => {});
       locationId = created.id;
       setNewlyCreatedLocation({ id: created.id, name: formData.name, category: formData.category });
     }
@@ -2071,6 +2073,9 @@ export default function Locations() {
     if (!loc?.id) return;
     if (isProtectedInfrastructure(loc)) { alert(`"${loc.name}" is permanent account infrastructure and cannot be deleted.`); return; }
     await base44.entities.LocationReference.delete(loc.id);
+    // Administrative ownership lists come from the location records themselves, so the account
+    // record is kept in step with the deletion instead of waiting for a Settings save.
+    base44.functions.invoke("syncUserAccountFields", {}).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["locationReferences", currentUser?.email] });
   };
 

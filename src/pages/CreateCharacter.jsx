@@ -728,10 +728,16 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
         memories: finalMemories,
         criminal_record: data.criminal_record || undefined,
         zodiac_sign: data.zodiac_sign || undefined,
+        // ── WORK HISTORY IS BACKGROUND, NOT EMPLOYMENT ─────────────────────
+        // What was entered here is a résumé entry: professional background. It is stored in
+        // its own place and never becomes a job, a workplace, a schedule or income. Current
+        // employment is established only through the employment and hiring pathways.
         work_details: (data.job_title || data.workplace_type) ? {
-          job_title: data.job_title,
-          workplace_type: data.workplace_type,
-          work_environment: data.occupation_description || data.work_environment,
+          history: {
+            job_title: data.job_title || "",
+            workplace_type: data.workplace_type || "",
+            work_environment: data.occupation_description || data.work_environment || "",
+          },
         } : undefined,
         frequented_places: data.frequented_places.length > 0 ? data.frequented_places : undefined,
         family_members: (data.family_members || []).filter(m => m.name.trim()).length > 0 ? data.family_members.filter(m => m.name.trim()) : [],
@@ -843,6 +849,9 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
          // Force a fresh refetch before navigating
          await queryClient.refetchQueries({ queryKey: ["characters", currentUser?.email] });
          await markOnboardingComplete();
+         // The account record reflects its own characters and locations; keep it in step with
+         // the authoritative records rather than waiting for a Settings save.
+         base44.functions.invoke("syncUserAccountFields", {}).catch(() => {});
          navigate("/home");
        } else {
          throw new Error(res?.data?.error || "Failed to create character");

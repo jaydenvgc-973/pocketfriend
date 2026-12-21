@@ -230,6 +230,95 @@ Deno.serve(async (req) => {
         continue;
       }
 
+      // ── THE DESIGNATED RECIPIENT MAY BE THE ACCOUNT HOLDER THEMSELVES ────
+      // The location page stores whoever it signed in owner_character_id: a character, or a
+      // User id (the account holder who signed themselves). A User recipient is charged
+      // through that account's own balance instead of being reported as a missing character.
+      // Administrative ownership (owner_email) never decides who pays.
+      if (!financialsByChar[ownerCharId]) {
+        const ownerUser = await base44.asServiceRole.entities.User.get(ownerCharId).catch(() => null);
+        if (ownerUser) {
+          const settingsRows = await base44.asServiceRole.entities.UserSettings
+            .filter({ owner_email: ownerUser.email }, null, 1).catch(() => []);
+          const userSettings = settingsRows?.[0] || null;
+          if (!userSettings || typeof userSettings.user_balance !== 'number') {
+            results.push({
+              location_id: loc.id,
+              location_name: loc.name,
+              category: cat,
+              status: 'skipped_account_holder_settings_unavailable',
+              reason: `Designated recipient ${ownerCharName} has no usable balance record. Nothing was charged.`,
+              owner_character_id: ownerCharId,
+              total_cost: totalCost,
+            });
+            continue;
+          }
+
+          const newUserBalance = Math.round((userSettings.user_balance - totalCost) * 100) / 100;
+
+          let opRow = null;
+          try {
+            opRow = await base44.asServiceRole.entities.FinancialTransaction.create({
+              character_id: 'user',
+              character_name: ownerUser.full_name || ownerUser.email,
+              owner_email: ownerUser.email,
+              sender_type: 'system',
+              sender_name: 'Location Operating Costs',
+              receiver_id: ownerCharId,
+              receiver_type: 'user',
+              receiver_name: ownerUser.full_name || ownerUser.email,
+              amount: totalCost,
+              direction: 'expense',
+              transaction_type: 'location_operating_cost',
+              description: `Business operating costs — ${loc.name} | base: $${baseCost} | utilities: $${utilities.toFixed(2)} | staff payroll: $${staffPayroll.toFixed(2)} | period: ${billingPeriod}`,
+              location_id: loc.id,
+              location_name: loc.name,
+              balance_after: newUserBalance,
+              timestamp: new Date().toISOString(),
+            });
+          } catch (rowError) {
+            results.push({
+              location_id: loc.id,
+              location_name: loc.name,
+              category: cat,
+              status: 'failed',
+              reason: `ledger_write_failed: ${rowError?.message}`,
+              total_cost: totalCost,
+            });
+            continue;
+          }
+
+          try {
+            await base44.asServiceRole.entities.UserSettings.update(userSettings.id, {
+              user_balance: newUserBalance,
+            });
+          } catch (balanceError) {
+            await base44.asServiceRole.entities.FinancialTransaction.delete(opRow.id).catch(() => {});
+            results.push({
+              location_id: loc.id,
+              location_name: loc.name,
+              category: cat,
+              status: 'failed',
+              reason: `balance_update_failed: ${balanceError?.message}`,
+              total_cost: totalCost,
+            });
+            continue;
+          }
+
+          results.push({
+            location_id: loc.id,
+            location_name: loc.name,
+            category: cat,
+            status: 'success',
+            charged_to: 'account_holder',
+            owner_character_id: ownerCharId,
+            total_cost: totalCost,
+            new_balance: newUserBalance,
+          });
+          continue;
+        }
+      }
+
       // ── Charge the owner's financial account ───────────────────────────
       const ownerFinancial = financialsByChar[ownerCharId];
       if (!ownerFinancial) {

@@ -1,0 +1,53 @@
+{
+  "name": "FirstCharacterOnboarding",
+  "type": "object",
+  "description": "Persistent account-level record that the one-time first-character explanation has been shown and acknowledged. Its existence is what makes the explanation a one-time event: it survives refreshes, navigation, restarts and later sessions. One record per account. It never creates, changes or hides a character.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account this one-time explanation belongs to."
+    },
+    "character_id": {
+      "type": "string",
+      "description": "The account's first Active Created Character that prompted the explanation."
+    },
+    "character_name": {
+      "type": "string",
+      "description": "Display name of that character at the time."
+    },
+    "acknowledged_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the account holder dismissed the explanation. Presence of this record means it is never shown again."
+    }
+  },
+  "required": [
+    "owner_email",
+    "acknowledged_at"
+  ]
+}

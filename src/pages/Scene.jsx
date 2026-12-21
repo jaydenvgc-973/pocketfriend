@@ -73,6 +73,7 @@ import { buildWatchContextLabel } from "@/lib/videoEmbedSanitizer";
 import { resolveSceneRole } from "@/lib/sceneRoleResolver";
 import { isSelectableParticipantAtZone, isIncarceratedCharacter, isJailOrPrison } from "@/lib/jailSceneRules";
 import { buildSceneCircumstances, describeSceneEnvironmentLine } from "@/lib/sceneCircumstances";
+import useSceneDepartures from "@/hooks/useSceneDepartures";
 import { isInfantCharacter, childSpeechLimit } from "@/lib/characterAgeStage";
 import { sceneRecipientTargets } from "@/lib/sceneRecipientTargets";
 import { isAdultCharacter } from "@/lib/characterAgeSystem";
@@ -671,6 +672,7 @@ export default function Scene() {
 
   const [outfitVersion, setOutfitVersion] = useState(0);
   const [sceneParticipants, setSceneParticipants] = useState(() => baseSceneParticipants.map((p) => ({ ...p, resolvedOutfit: null })));
+  useSceneDepartures({ location, characters, setSceneParticipants, setMessages });
   const [participantsReady, setParticipantsReady] = useState(false);
   // A person's presence changes without their ID changing — waking, falling asleep,
   // starting work. The scene's participants are rebuilt from the new record whenever that

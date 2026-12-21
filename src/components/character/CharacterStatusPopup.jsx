@@ -182,7 +182,7 @@ export default function CharacterStatusPopup({ character, onClose, previousLevel
 
         {(character.city || character.state) && (
           <p className="text-xs text-muted-foreground">
-            📍 {[character.city, character.state].filter(Boolean).join(", ")}
+            From {[character.city, character.state].filter(Boolean).join(", ")}
           </p>
         )}
       </motion.div>

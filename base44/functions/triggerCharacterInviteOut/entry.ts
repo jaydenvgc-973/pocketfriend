@@ -48,19 +48,27 @@ Deno.serve(async (req) => {
     const userLocations = locationsRes?.data?.locations || [];
 
     // ── DESTINATIONS ARE NOT INVITATIONS ───────────────────────────────────
-    // Destination is a specific designation on the record itself, not a synonym for World.
-    // A trip to one is crossed by the established flight and vacation systems, so a
-    // character never invites the account holder there: not a standalone destination, not a
-    // destination World, and not a place inside a destination World. Ordinary Worlds and
-    // ordinary standalone places stay eligible.
-    const destinationWorldNames = new Set(
-      userLocations
-        .filter((l) => l.location_type === 'destination' && (l.venue_types || []).includes('world'))
-        .map((l) => String(l.name || '').trim().toLowerCase())
+    // Destination is a designation carried by the record itself — never a synonym for World,
+    // and never inferred from a name or a city string. A place inside a destination World
+    // inherits the exclusion through the World membership the record actually carries (its
+    // shared-source or building-group link), so an internal place can never become eligible
+    // merely because its own record does not repeat the designation.
+    const locationsById = new Map(userLocations.map((l) => [l.id, l]));
+    const destinationMemo = new Map();
+    const isDestinationRecord = (loc) => {
+      if (!loc) return false;
+      if (destinationMemo.has(loc.id)) return destinationMemo.get(loc.id);
+      destinationMemo.set(loc.id, false); // cycle guard while following links
+      const ownDesignation = loc.location_type === 'destination';
+      const inherited = [loc.source_shared_location_id, loc.same_building_group_id]
         .filter(Boolean)
-    );
-    const isDestinationOrInsideOne = (l) => l.location_type === 'destination'
-      || (!!l.city && destinationWorldNames.has(String(l.city).trim().toLowerCase()));
+        .map((id) => locationsById.get(id))
+        .filter(Boolean)
+        .some((parent) => isDestinationRecord(parent));
+      const result = ownDesignation || inherited;
+      destinationMemo.set(loc.id, result);
+      return result;
+    };
 
     // Invite-eligible: must have a name, not generic placeholder, not deleted, not a destination
     const eligibleLocations = userLocations.filter(l =>
@@ -68,7 +76,7 @@ Deno.serve(async (req) => {
       l.status !== 'deleted' &&
       !l.is_deleted &&
       !l.is_default_generic &&
-      !isDestinationOrInsideOne(l)
+      !isDestinationRecord(l)
     );
 
     const eligibleLocMap = Object.fromEntries(eligibleLocations.map(l => [l.id, l]));
