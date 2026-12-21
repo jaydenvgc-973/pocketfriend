@@ -1,7 +1,12 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { buildFallbackPlacePool } from './fallbackPremises.ts';
 import { buildFallbackPrompt } from './fallbackPrompt.ts';
-import { buildSupplementPrompt } from './supplementPrompt.ts';
+import { assessStoryCoverage, classifyEditionArticles, isOriginalReporting } from './origin.ts';
+import {
+  buildParticipantIndex,
+  resolveArticleParticipants,
+  resolveArticleDepictedIds,
+} from './participants.ts';
 
 /**
  * generateWeeklyPublication
@@ -126,6 +131,43 @@ Deno.serve(async (req) => {
     try { payload = await req.json(); } catch (_) {}
     const mode = payload.mode === 'manual_refresh' ? 'manual_refresh' : 'official';
 
+    // ── VERIFICATION RUN ──────────────────────────────────────────────────
+    // A dry run executes the real pipeline — the real prompt, the real writer, the real
+    // classification, participant resolution and photograph decisions — and writes
+    // nothing: no edition record, no public-profile stamp, no image, no world change.
+    // It exists so a generation pathway can be exercised with isolated, clearly
+    // non-canon material instead of being "verified" by inspection or by an early return.
+    const dryRun = payload.dry_run === true;
+    const fixture = dryRun && payload.fixture && typeof payload.fixture === 'object' ? payload.fixture : null;
+    const imageDiagnostics: any[] = [];
+
+    // A verification run may instead hand in finished article objects, to exercise the
+    // real classification and the real participant resolution against deliberately
+    // adversarial input — an original article carrying an established id, a real story
+    // whose returned associations were left empty. Nothing is generated and nothing is
+    // written; the outcome is the actual behaviour of the code under test.
+    if (dryRun && Array.isArray(fixture?.articles)) {
+      const protectionIndex = buildParticipantIndex(fixture.material || []);
+      const classified = classifyEditionArticles(
+        { headliner: null, sections: fixture.articles },
+        { supplement: fixture.supplement !== false },
+      );
+      return Response.json({
+        success: true,
+        dry_run: true,
+        branch: 'article_protection',
+        articles: (classified.sections || []).map((a) => ({
+          title: a.title || null,
+          origin: isOriginalReporting(a) ? 'original' : 'actual',
+          character_ids_after_classification: a.character_ids || [],
+          story_event_ids_after_classification: a.story_event_ids || [],
+          image_depicts_characters_after_classification: a.image_depicts_characters,
+          resolved_participant_ids: resolveArticleParticipants(a, protectionIndex),
+          depicted_ids: resolveArticleDepictedIds(a, protectionIndex),
+        })),
+      });
+    }
+
     // ── EASTERN TIME DATE WINDOW ──────────────────────────────────────────
     const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
     const dayOfWeek = nowET.getDay(); // 0=Sun
@@ -156,7 +198,7 @@ Deno.serve(async (req) => {
     const nowIso = new Date().toISOString();
 
     // ── CHECK FOR EXISTING EDITION ────────────────────────────────────────
-    if (mode === 'official') {
+    if (mode === 'official' && !dryRun) {
       // Don't create duplicate official editions for the same week
       const existing = await base44.asServiceRole.entities.WeeklyPublication.filter(
         { week_start: weekStartStr, publication_type: 'official' }, null, 1
@@ -263,7 +305,7 @@ Deno.serve(async (req) => {
     // ── CHECK FOR MANUAL REFRESH: NO NEW MATERIAL ────────────────────────
     // If manual refresh and there's no new material beyond what's already in the
     // existing edition, return the existing edition without creating a new one.
-    if (mode === 'manual_refresh') {
+    if (mode === 'manual_refresh' && !dryRun) {
       const existingRefresh = await base44.asServiceRole.entities.WeeklyPublication.filter(
         { week_start: weekStartStr, publication_type: 'manual_refresh' }, null, 1
       );
@@ -362,22 +404,26 @@ Deno.serve(async (req) => {
       editionNumber = (latestOfficial?.edition_number || 0) + 1;
     }
 
-    // ── IS THERE ENOUGH NEWS TO PRINT? ───────────────────────────────────
-    // A distinct story is what fills a paper — one event with five participants is still
-    // one story. So the measure is how many different things there are to report, not how
-    // many source rows there are.
-    //
-    //   enough stories            → report them, exactly as they are (unchanged path)
-    //   eligible but too few      → report them AND supplement with original stories
-    //   nothing eligible          → the existing complete autonomous edition (unchanged)
-    const MIN_DISTINCT_STORIES = 4;
-    const distinctStoryTitles = new Set(
-      allMaterial.map((m) => String(m.title || '').trim().toLowerCase()).filter(Boolean)
-    );
-    const useFallback = allMaterial.length === 0;
-    const useSupplement = !useFallback && distinctStoryTitles.size < MIN_DISTINCT_STORIES;
+    // A verification run supplies its own isolated material instead of reading records.
+    if (fixture && Array.isArray(fixture.material)) {
+      allMaterial.length = 0;
+      allMaterial.push(...fixture.material);
+    }
 
-    if (useFallback && mode === 'manual_refresh') {
+    // ── IS THERE ENOUGH NEWS TO PRINT? ───────────────────────────────────
+    // Sufficiency is the paper's own established fullness — a headliner and two secondary
+    // stories — measured in distinct developments, not in source rows and not in a fixed
+    // article quota (see origin.ts). Several records describing one development are one
+    // story; a substantial development may support more than one article.
+    //
+    //   sufficient      → report the real stories, exactly as they are (unchanged path)
+    //   eligible, thin  → report them AND fill the issue from the newsroom's own list
+    //   nothing at all  → the existing complete autonomous edition (unchanged)
+    const coverage = assessStoryCoverage(allMaterial);
+    const useFallback = allMaterial.length === 0;
+    const useSupplement = !useFallback && !coverage.sufficient;
+
+    if (useFallback && mode === 'manual_refresh' && !dryRun) {
       // A refresh that finds nothing must never publish an empty edition: an empty
       // record carries a newer published_at than the real edition and would replace it
       // on screen with nothing. The reader keeps the newest edition that actually has
@@ -407,11 +453,15 @@ Deno.serve(async (req) => {
       // The edition's settings are the world's own listed places, resolved against the
       // records that exist: their real names, their own descriptions, the districts they
       // contain and the positions they already fill. Nothing is created or changed.
-      const places = await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || [];
-      const placeContext = buildFallbackPlacePool(places);
+      const places = fixture?.places
+        || await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || [];
+      const placeContext = fixture?.places || buildFallbackPlacePool(places);
 
-      const roster = await base44.asServiceRole.entities.Character.list(null, 400).catch(() => []) || [];
-      const establishedNames = [...new Set(
+      // Established character names are collected for BOTH the complete autonomous edition
+      // and a supplemented one: an invented person must never be given a name that already
+      // belongs to someone in this world.
+      const roster = fixture ? [] : (await base44.asServiceRole.entities.Character.list(null, 400).catch(() => []) || []);
+      const establishedNames = fixture?.established_names || [...new Set(
         roster.map((c) => c?.name || c?.display_name).filter(Boolean)
       )].slice(0, 200);
 
@@ -432,7 +482,7 @@ Deno.serve(async (req) => {
       fallbackContext = {
         places: placeContext,
         established_names: establishedNames,
-        previous_articles: previousArticles.slice(0, 50),
+        previous_articles: fixture?.previous_articles || previousArticles.slice(0, 50),
       };
     }
 
@@ -526,16 +576,17 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // Reached only when no eligible Public Story Event exists. The editorial direction
     // lives in fallbackPrompt.ts: original stories set in the authorized places, with
     // their own established character, and no established character taking part.
-    const llmPrompt = useFallback
-      ? buildFallbackPrompt(fallbackContext)
-      : useSupplement
-        ? buildSupplementPrompt({
-            storyEventPrompt,
-            context: fallbackContext,
-            distinctStoryCount: distinctStoryTitles.size,
-            targetArticles: 6,
-          })
-        : storyEventPrompt;
+    // ── ONE COHERENT EDITORIAL POLICY ─────────────────────────────────────
+    // A week with enough real news uses the established actual-reporting instruction
+    // unchanged. A week that needs filling — or has no news at all — uses the paper's own
+    // autonomous editorial mechanism, which now states all three circumstances in one
+    // request: report the eligible stories as they are, add original reporting to fill the
+    // issue, and never let an original article touch an established person. No instruction
+    // telling the writer to invent nothing is ever combined with one telling it to invent
+    // something, so there is nothing for the writer to reconcile.
+    const llmPrompt = useFallback || useSupplement
+      ? buildFallbackPrompt(fallbackContext, { actualStories: useSupplement ? allMaterial : null })
+      : storyEventPrompt;
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
@@ -558,6 +609,7 @@ If no story is strong enough to be a headliner, set headliner to null.`;
               character_ids: { type: "array", items: { type: "string" } },
               character_names: { type: "array", items: { type: "string" } },
               story_event_ids: { type: "array", items: { type: "string" } },
+              is_original_reporting: { type: "boolean" },
             }
           },
           sections: {
@@ -576,6 +628,7 @@ If no story is strong enough to be a headliner, set headliner to null.`;
                 character_ids: { type: "array", items: { type: "string" } },
                 character_names: { type: "array", items: { type: "string" } },
                 story_event_ids: { type: "array", items: { type: "string" } },
+                is_original_reporting: { type: "boolean" },
                 impact_tier: { type: "string" },
               }
             }
@@ -593,39 +646,13 @@ If no story is strong enough to be a headliner, set headliner to null.`;
       }
     });
 
-    const editionData = llmResult;
-
-    // ── A FALLBACK EDITION TOUCHES NO RECORD ──────────────────────────────
-    // Fallback articles are original reporting about article-only people. Whatever the
-    // writer returns, no record id rides along from them: dropping the ids here means no
-    // character is resolved, no public profile is stamped and no story link is made, so
-    // generating an edition can never alter world state.
-    if (useFallback) {
-      const stripRecordIds = (article) => (article && typeof article === 'object')
-        ? { ...article, character_ids: [], character_names: [], story_event_ids: [] }
-        : article;
-      editionData.headliner = stripRecordIds(editionData.headliner);
-      editionData.sections = (editionData.sections || []).map(stripRecordIds);
-    }
-
-    // ── SUPPLEMENTARY ARTICLES TOUCH NO RECORD EITHER ─────────────────────
-    // The real stories keep the source links that identify their actual participants. The
-    // original stories written to fill the edition have no source at all: their ids are
-    // dropped, and because the people in them exist only inside the article, no established
-    // character is ever resolved into them — not by an id, and not by a name in the prose.
-    const supplementaryArticles = new Set();
-    if (useSupplement) {
-      const sourceIds = new Set(allMaterial.map((m) => m.id).filter(Boolean));
-      const isOriginal = (article) => !!article && typeof article === 'object'
-        && !(article.story_event_ids || []).some((id) => sourceIds.has(id));
-      const cleanOriginal = (article) => {
-        if (!isOriginal(article)) return article;
-        supplementaryArticles.add(article);
-        return { ...article, character_ids: [], character_names: [], story_event_ids: [], image_depicts_characters: false };
-      };
-      editionData.headliner = cleanOriginal(editionData.headliner);
-      editionData.sections = (editionData.sections || []).map(cleanOriginal);
-    }
+    // ── WHERE EACH ARTICLE CAME FROM ──────────────────────────────────────
+    // The writer declares it, the declaration travels on the article object, and only an
+    // article that declared itself original is stripped of record ids (origin.ts). A real
+    // story is never stripped — including one whose returned associations were incomplete,
+    // which the existing recovery pathway still resolves — and an original article can
+    // never acquire an established person, whatever ids or names it came back with.
+    const editionData = classifyEditionArticles(llmResult, { supplement: useSupplement });
 
     // ── AUTHORITATIVE PARTICIPANTS, FROM THE SOURCE RECORDS ──────────────
     // The Weekly already knows which established characters each story involved:
@@ -635,84 +662,14 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // appears in an article's photograph. The IDs are preserved from the source; the
     // editor's own character_ids are accepted only when they validate against a real
     // record (a bare name is never treated as an identity).
-    const participantsBySourceId = new Map(); // source record id → [{ id, name }]
-    const knownPeople = new Map();            // character id → name from the source
-    const rememberPerson = (id, name) => {
-      if (!id || typeof id !== 'string') return;
-      if (!knownPeople.has(id) || (!knownPeople.get(id) && name)) knownPeople.set(id, name || '');
-    };
-    for (const m of allMaterial) {
-      if (m.type === 'story_event') {
-        const people = [...(m.participants || []), ...(m.focus_characters || [])].filter((p) => p && p.id);
-        participantsBySourceId.set(m.id, people);
-        people.forEach((p) => rememberPerson(p.id, p.name));
-      } else if (m.character_id) {
-        participantsBySourceId.set(m.id, [{ id: m.character_id, name: m.character_name || '' }]);
-        rememberPerson(m.character_id, m.character_name);
-      }
-    }
-
-    // Deterministic name→id map built from those source associations.
-    const nameToIdMap = {};
-    for (const [id, name] of knownPeople) { if (name) nameToIdMap[name] = id; }
-
-    const LOOKS_LIKE_ID = /^[0-9a-f]{20,}$/i;
-    const normalize = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const nameMentioned = (text, name) => {
-      const body = normalize(text);
-      const wanted = normalize(name);
-      if (!body || !wanted) return false;
-      if (body.includes(wanted)) return true;
-      const words = wanted.split(' ').filter((w) => w.length > 2);
-      const last = words[words.length - 1];
-      return !!last && new RegExp(`(^| )${last}( |$)`).test(body);
-    };
-
-    // Every established character an article is about, by authoritative ID.
-    const articleParticipantIds = (article) => {
-      const ids = new Set();
-      // An original story written to fill the edition has no established participant:
-      // its people exist only inside the article, so nothing is resolved into it.
-      if (supplementaryArticles.has(article)) return ids;
-      const linkedSources = (article?.story_event_ids || []).filter((sid) => participantsBySourceId.has(sid));
-      for (const sourceId of linkedSources) {
-        for (const person of participantsBySourceId.get(sourceId) || []) ids.add(person.id);
-      }
-      for (const token of article?.character_ids || []) {
-        const value = typeof token === 'string' ? token.trim() : '';
-        if (!value) continue;
-        if (nameToIdMap[value]) { ids.add(nameToIdMap[value]); continue; }
-        if (knownPeople.has(value)) { ids.add(value); continue; }
-        if (LOOKS_LIKE_ID.test(value)) ids.add(value);
-      }
-      // No authoritative story link survived onto the article: identify its people by
-      // the exact names the source records already carry. Still resolved to real
-      // records — never to a name the image generator has to guess at.
-      if (linkedSources.length === 0 && ids.size === 0) {
-        const prose = normalize([article?.title, article?.subtitle, article?.body].filter(Boolean).join(' '));
-        if (prose) {
-          for (const [id, name] of knownPeople) {
-            const wanted = normalize(name);
-            if (wanted && prose.includes(wanted)) ids.add(id);
-          }
-        }
-      }
-      return [...ids];
-    };
-
-    // Who is in this photograph. A participant the scene description actually names
-    // is depicted, whatever the editorial flag says — the scene prompt is the closest
-    // statement of what the image shows. Otherwise the flag decides, and an article
-    // with no identified person stays a general event photograph. Everyone mentioned
-    // in the prose is not dragged into the frame.
-    const articleDepictedIds = (article) => {
-      if (!article?.image_prompt) return [];
-      const ids = articleParticipantIds(article);
-      const named = ids.filter((id) => nameMentioned(article.image_prompt, knownPeople.get(id) || ''));
-      if (named.length) return named.slice(0, 4);
-      if (article.image_depicts_characters === false) return [];
-      return ids.slice(0, 4);
-    };
+    // Both rules are enforced in participants.ts, on the same article objects the rest of
+    // this run uses: a real story keeps the people who were actually there (recovered by
+    // name when the writer returned incomplete associations), and an article written from
+    // the newsroom's own list resolves nobody.
+    const participantIndex = buildParticipantIndex(allMaterial);
+    const { knownPeople } = participantIndex;
+    const articleParticipantIds = (article) => resolveArticleParticipants(article, participantIndex);
+    const articleDepictedIds = (article) => resolveArticleDepictedIds(article, participantIndex);
 
     // characterId → { id, record, name, refUrls, appearanceLockText }
     // Resolved with the service role — the existing authorized cross-account pathway
@@ -920,6 +877,22 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
         existingImageUrls = undefined;
       }
 
+      // A verification run records the photograph decision it would have made and spends
+      // nothing: which people were depicted, whose reference imagery would be attached.
+      if (dryRun) {
+        imageDiagnostics.push({
+          title: article.title || null,
+          origin: isOriginalReporting(article) ? 'original' : 'actual',
+          depicts_characters: article.image_depicts_characters === true,
+          depicted_ids: depictedIds,
+          resolved_ids: charEntries.map((e) => e.id),
+          reference_images_attached: existingImageUrls?.length || 0,
+          prompt_chars: prompt.length,
+        });
+        article.image_url = null;
+        return;
+      }
+
       try {
         const imgResult = await base44.asServiceRole.integrations.Core.GenerateImage({
           prompt,
@@ -942,6 +915,30 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
       if (section.image_prompt) {
         await generateArticleImage(section);
       }
+    }
+
+    // ── VERIFICATION RUN: REPORT, WRITE NOTHING ───────────────────────────
+    if (dryRun) {
+      return Response.json({
+        success: true,
+        dry_run: true,
+        branch: useFallback ? 'complete_autonomous' : useSupplement ? 'supplement' : 'sufficient',
+        coverage,
+        prompt_chars: llmPrompt.length,
+        has_conflicting_instructions: /DO NOT FABRICATE[\s\S]*SUPPLEMENT/i.test(llmPrompt),
+        around_town_count: (editionData.around_town || []).length,
+        image_diagnostics: imageDiagnostics,
+        article_summary: [editionData.headliner, ...(editionData.sections || [])].filter(Boolean).map((a) =>
+          [
+            useFallback ? 'AUTONOMOUS_EDITION' : isOriginalReporting(a) ? 'ORIGINAL' : 'ACTUAL',
+            String(a.title || '').slice(0, 44),
+            `chars=${String(a.body || '').length}`,
+            `ids=${(a.story_event_ids || []).join(',') || '-'}`,
+            `participants=${articleParticipantIds(a).length}`,
+            `depicted=${articleDepictedIds(a).length}`,
+          ].join(' | ')
+        ),
+      });
     }
 
     // ── UPDATE PUBLIC PROFILE — last_publication_appearance_at ───────────
