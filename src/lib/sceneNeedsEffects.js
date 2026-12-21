@@ -15,8 +15,8 @@
  */
 import { base44 } from "@/api/base44Client";
 import { computeActionNeedUpdates } from "./actionExpirationEngine";
-import { EATING_ACTION_IDS } from "./sceneActionConfig";
-import { purchasedMealFor, consumeMealByEventId } from "./sceneMealAvailability";
+import { EATING_ACTION_IDS, FOOD_ACQUISITION_ACTION_IDS } from "./sceneActionConfig";
+import { purchasedMealFor, consumeMealByEventId, markPurchasedMeal } from "./sceneMealAvailability";
 
 /** How long one established event is treated as the same event (purchase + its narrative). */
 const SAME_EVENT_WINDOW_MS = 10 * 60 * 1000;
@@ -94,6 +94,8 @@ const DRINK_ONLY_SENTENCE = /\b(coffee|tea|drink|drank|water|juice|soda|sip|sipp
 const FOOD_WORD = /\b(meal|breakfast|lunch|dinner|supper|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|taco|sushi|bread|fruit|bite)\b/i;
 
 /** Eating as a narrative records it: only a finished act, never a plan or an intention. */
+/** A sentence that records food being obtained or prepared — not yet eaten. */
+const FOOD_ACQUIRED_SENTENCE = /\b(ordered|cooks|cooked|baking|baked|prepared|preparing|made|making|picked up|picks up|brought|brings|got|gets|grabbed|grabs|received|receives)\b[^.!?\n]{0,30}\b(takeout|breakfast|lunch|dinner|supper|meal|food|pizza|burger|sandwich|soup|pasta|salad|noodles|tacos?)\b/i;
 const EATEN_SENTENCE = /\b(ate|eats|eating|finished|had)\b[^.!?\n]{0,40}\b(meal|breakfast|lunch|dinner|snack|food|plate|burger|sandwich|soup|pasta|pizza|salad|fries|dessert|coffee|drink|water|taco|sushi|bread|fruit|bite|sip)\b|\b(took|takes) a (bite|sip)\b|\b(bit|bites) into\b|\b(drank|drinks|sipping|sipped)\b/i;
 
 const isWorldService = (character) =>
@@ -193,10 +195,27 @@ export async function applySceneNeedEvent({
 }
 
 /** A completed strip activity, applied to everyone who actually performed or experienced it. */
+/**
+ * Activities that OBTAIN food rather than eat it. Ordering takeout, ordering food and
+ * cooking something put food in front of the person; the food is still waiting to be eaten,
+ * so the contextual Eat activity becomes available and the one canonical hunger writer
+ * credits the meal when it is actually eaten. Nothing is charged again and nothing is
+ * credited twice for the same meal.
+ */
 export function applySceneActionNeeds({ action, people = [], locationName, queryClient, ownerEmail }) {
   if (!action?.id) return Promise.resolve([]);
+  const acquisition = FOOD_ACQUISITION_ACTION_IDS.includes(action.id);
+  if (acquisition) {
+    // The food now exists and belongs to whoever obtained it — selected, unselected, on
+    // screen or off. One meal, identified by this action's own event.
+    (people || []).forEach((person) => {
+      if (!person?.id) return;
+      markPurchasedMeal({ characterId: person.id, label: action.label, locationName, mealEventId: `action:${action.id}:${person.id}:${Date.now()}` });
+    });
+  }
   const statement = ACTION_STATEMENTS[action.id] || null;
-  const mealSize = mealSizeForAction(action);
+  // Obtained food is not yet eaten: Hunger moves when the person eats it.
+  const mealSize = acquisition ? null : mealSizeForAction(action);
   if (!statement && !mealSize) return Promise.resolve([]);
   return Promise.all((people || [])
     .filter((p, i, arr) => p?.id && arr.findIndex((x) => x.id === p.id) === i)
@@ -230,6 +249,16 @@ export function applySceneNarrativeNeeds({ text, people = [], locationName, quer
           return meal;
         })());
         continue;
+      }
+      // Food obtained or prepared is not eaten yet: it waits, and the contextual Eat
+      // activity becomes available for it. Eating it later credits the meal once.
+      if (FOOD_ACQUIRED_SENTENCE.test(sentence)) {
+        markPurchasedMeal({
+          characterId: person.id,
+          label: sentence,
+          locationName,
+          mealEventId: `narrative:${eventId || hashOf(sentence)}:${person.id}`,
+        });
       }
       const matched = NARRATIVE_STATEMENTS.find(([pattern]) => pattern.test(sentence));
       if (matched) {

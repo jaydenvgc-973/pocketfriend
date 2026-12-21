@@ -120,6 +120,14 @@ Deno.serve(async (req) => {
       deletion_type: 'soft_delete',
     });
 
+    // 3. The owning account's Dashboard fields reflect the deletion now — the owned-character
+    // list is built from the records themselves. A synchronization failure never reports the
+    // deletion as failed: the deletion already happened and the next load retries the sync.
+    if (char.owner_email) {
+      await base44.asServiceRole.functions.invoke('syncUserAccountFields', { ownerEmail: char.owner_email })
+        .catch((e) => console.error(`[deleteCharacter] Account synchronization failed for ${char.owner_email}: ${e?.message}`));
+    }
+
     return Response.json({
       success: true,
       character_id: characterId,

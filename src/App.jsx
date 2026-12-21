@@ -255,6 +255,10 @@ function App() {
         const res = await base44.functions.invoke('ensureVickServicio', {}).catch(() => null);
         if (res?.data?.provisioned === true) {
           sessionStorage.setItem(key, 'complete');
+          // Account initialization: once the account exists with its provisioning, the
+          // Dashboard fields are populated from the authoritative settings rather than
+          // waiting for the account holder to open and save Settings.
+          base44.functions.invoke('syncUserAccountFields', {}).catch(() => {});
           return;
         }
         sessionStorage.setItem(key, 'incomplete');

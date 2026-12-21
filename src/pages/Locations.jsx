@@ -937,7 +937,17 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     >
       <h3 className="text-sm font-semibold text-foreground">{editingLocation ? "Edit Location" : isWorldMode ? "Add World" : "Add Location"}</h3>
 
-      <Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Jayden's Apartment, Downtown Gym" className="h-11 rounded-xl" />
+      {/* The VGC Recovery Yard is permanent infrastructure: provisioning established its
+          name and an account holder never changes it. Every other part of the property —
+          description, zones they add, hours, residents — stays editable. */}
+      {isRecoveryYard(editingLocation) ? (
+        <div>
+          <Input value={form.name} disabled className="h-11 rounded-xl opacity-70" />
+          <p className="text-[11px] text-muted-foreground mt-1">The VGC Recovery Yard is permanent infrastructure. Its name cannot be changed.</p>
+        </div>
+      ) : (
+        <Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Jayden's Apartment, Downtown Gym" className="h-11 rounded-xl" />
+      )}
 
       {/* ── CITY ──
           One city for the entire property. Its workspaces, apartments, residences, rooms
@@ -1785,6 +1795,10 @@ export default function Locations() {
       ),
       worker_shifts: guaranteedShifts,
     };
+    // A save never renames the VGC Recovery Yard: provisioning established its name, so it
+    // is written back exactly as stored while every permitted field saves normally.
+    const editingRecord = locations.find(l => l.id === editingLocationId);
+    if (isRecoveryYard(editingRecord)) saveData.name = editingRecord.name;
     // ────────────────────────────────────────────────────────────────────────
 
     // ── WORLD SPACE CITIES ────────────────────────────────────────────────────

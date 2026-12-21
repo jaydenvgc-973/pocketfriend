@@ -23,7 +23,8 @@
 import { base44 } from '@/api/base44Client';
 import { extractSceneItemLabel } from './sceneItemResolver.js';
 import { pickMerchandise } from './venueMerchandise.js';
-import { EATING_ACTION_IDS } from './sceneActionConfig.js';
+import { EATING_ACTION_IDS, FOOD_ACQUISITION_ACTION_IDS } from './sceneActionConfig.js';
+import { markPurchasedMeal } from './sceneMealAvailability.js';
 
 /**
  * checkImageTrigger
@@ -71,6 +72,16 @@ export function presentOfferInWatchedScene({ action, names, actorId, locationNam
   if (EATING_ACTION_IDS.includes(action.id) && actorId) {
     const mealSize = ['buy_round', 'char_buy_round', 'drinks', 'drink'].includes(action.id) ? 'snack' : 'meal';
     base44.functions.invoke('recordEatingEvent', { characterId: actorId, mealSize, foodDescription: action.label, locationName }).catch(() => {});
+  }
+  // Food ORDERED here is obtained, not eaten: it waits as a meal the character can eat,
+  // and Hunger moves when they actually eat it.
+  if (FOOD_ACQUISITION_ACTION_IDS.includes(action.id) && actorId) {
+    markPurchasedMeal({
+      characterId: actorId,
+      label: action.label,
+      locationName,
+      mealEventId: `offer:${action.id}:${actorId}:${Date.now()}`,
+    });
   }
   setMessages((prev) => [...prev, {
     id: `obs_act_${Date.now()}`,

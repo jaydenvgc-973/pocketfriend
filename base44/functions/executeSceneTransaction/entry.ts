@@ -208,6 +208,11 @@ Deno.serve(async (req) => {
 
       console.log(`[executeSceneTransaction] USER transaction approved + ledger created: ${action_class} "${action_label}" at ${location_name} — $${numericCost} deducted. Balance: ${currentBalance} → ${newBalance}`);
 
+      // The account holder's Dashboard balance reflects the authoritative settings balance
+      // immediately. A sync failure never turns an approved transaction into a failure.
+      await base44.asServiceRole.functions.invoke('syncUserAccountFields', { ownerEmail: user.email })
+        .catch((e) => console.error(`[executeSceneTransaction] Account synchronization failed for ${user.email}: ${e?.message}`));
+
       return Response.json({
         success: true,
         transaction_class: action_class,

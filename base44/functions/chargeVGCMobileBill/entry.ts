@@ -167,6 +167,10 @@ Deno.serve(async (req) => {
       timestamp: now.toISOString(),
     });
 
+    // The owning account's Dashboard balance and VGC Mobile revenue reflect this payment now.
+    await base44.asServiceRole.functions.invoke('syncUserAccountFields', { ownerEmail: owner.email })
+      .catch((e) => console.error(`[chargeVGCMobileBill] Account synchronization failed for ${owner.email}: ${e?.message}`));
+
     return Response.json({
       success: true,
       characterId,

@@ -11,7 +11,7 @@ import SceneMediaArea from "@/components/scene/SceneMediaArea";
 import { useSceneViewportHeight } from "@/hooks/useSceneViewportHeight";
 import { filterDashes } from "@/lib/dashFilter";
 import { getPrivateSpaceOccupantIds } from "@/lib/sceneImmediateArea";
-import { isCharacterHome } from "@/lib/travelAvailability";
+import { isResidentPhysicallyHere } from "@/lib/residentPresence";
 import { isLocationOpen } from "@/lib/locationHoursUtils";
 import { getPresenceAtLocation, resolveTravelPresenceEntities } from "@/lib/travelPresenceResolver";
 import ConversationTypeSelector from "@/components/scene/ConversationTypeSelector";
@@ -366,8 +366,12 @@ export default function Scene() {
   const isGatewayHouse = location?.canonical_location_key === 'gateway_house';
   const isVGCTowers = location?.name === 'VGC Towers';
   const homeResidents = isResidentialSpace ? characters.filter((c) => c.current_home_location_id === location.id) : [];
-  const homeResidentsPresent = homeResidents.filter((c) => isCharacterHome(c, locationMap));
-  const homeResidentsAway = homeResidents.filter((c) => !isCharacterHome(c, locationMap));
+  // A resident is present only when they are ACTUALLY here — their own schedule, sleep,
+  // travel and vacation decide it, never their dwelling assignment alone. This is what the
+  // Who's Here rows and the feed's "is home" line both read, so an absent resident is
+  // never offered as available and never announced as home.
+  const homeResidentsPresent = homeResidents.filter((c) => isResidentPhysicallyHere(c, location, locationMap));
+  const homeResidentsAway = homeResidents.filter((c) => !isResidentPhysicallyHere(c, location, locationMap));
 
   // ── APARTMENT (RESIDENTIAL UNIT) ──
   // The apartment being visited — never the whole building — decides who is selected on
