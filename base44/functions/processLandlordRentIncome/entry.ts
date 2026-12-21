@@ -57,6 +57,89 @@ Deno.serve(async (req) => {
         continue;
       }
 
+      // ── THE SIGNED RECIPIENT MAY BE THE ACCOUNT HOLDER THEMSELVES ───────────
+      // The location page stores whoever it signs in owner_character_id — a character, or
+      // the account holder's own User id. When it is the account holder, the rent is their
+      // own income. It is never attributed because the account owns the location record.
+      if (ownerCharId === user.id) {
+        const ownSettingsList = await base44.asServiceRole.entities.UserSettings
+          .filter({ owner_email: user.email }, null, 1).catch(() => []);
+        const ownSettings = ownSettingsList?.[0] || null;
+        if (!ownSettings || typeof ownSettings.user_balance !== 'number') {
+          skipped.push({ location: loc.name, owner: ownerCharName, reason: 'account_holder_settings_unavailable' });
+          continue;
+        }
+
+        const recentUserIncome = await base44.asServiceRole.entities.FinancialTransaction.filter({
+          character_id: 'user',
+          transaction_type: 'rent',
+          location_id: loc.id,
+          direction: 'income',
+        }, '-timestamp', 5).catch(() => []);
+        const alreadyCreditedUser = (recentUserIncome || []).some((txn) => txn.timestamp
+          && txn.timestamp.substring(0, 7) === billingPeriod
+          && txn.description?.includes('Rental income'));
+        if (alreadyCreditedUser) {
+          skipped.push({ location: loc.name, owner: ownerCharName, reason: `already_credited_${billingPeriod}` });
+          continue;
+        }
+
+        const residentCountUser = (loc.resident_character_ids || []).length;
+        if (residentCountUser === 0) {
+          skipped.push({ location: loc.name, owner: ownerCharName, reason: 'no_residents' });
+          continue;
+        }
+
+        if (dry_run) {
+          results.push({
+            location_id: loc.id,
+            location: loc.name,
+            owner_character_id: ownerCharId,
+            owner: ownerCharName,
+            rent_income: loc.rent_or_housing_cost,
+            resident_count: residentCountUser,
+            billing_period: billingPeriod,
+            status: 'dry_run',
+          });
+          continue;
+        }
+
+        const newUserBalance = Math.round((ownSettings.user_balance + loc.rent_or_housing_cost) * 100) / 100;
+        await base44.asServiceRole.entities.UserSettings.update(ownSettings.id, {
+          user_balance: newUserBalance,
+        }).catch(err => console.warn(`[processLandlordRentIncome] account holder balance update failed: ${err.message}`));
+
+        await base44.asServiceRole.entities.FinancialTransaction.create({
+          character_id: 'user',
+          character_name: user.full_name || user.email,
+          sender_id: null,
+          sender_type: 'system',
+          sender_name: 'Rental Income',
+          receiver_id: user.id,
+          receiver_type: 'user',
+          receiver_name: user.full_name || user.email,
+          amount: loc.rent_or_housing_cost,
+          direction: 'income',
+          transaction_type: 'rent',
+          description: `Rental income — ${loc.name} | period: ${billingPeriod}`,
+          location_id: loc.id,
+          location_name: loc.name,
+          balance_after: newUserBalance,
+          timestamp: new Date().toISOString(),
+        }).catch(err => console.warn(`[processLandlordRentIncome] account holder rent txn failed: ${err.message}`));
+
+        results.push({
+          location_id: loc.id,
+          location: loc.name,
+          owner: ownerCharName,
+          rent_income: loc.rent_or_housing_cost,
+          resident_count: residentCountUser,
+          billing_period: billingPeriod,
+          status: 'credited_to_account_holder',
+        });
+        continue;
+      }
+
       // Get owner's financial record
       const ownerFinList = await base44.asServiceRole.entities.CharacterFinancial.filter({
         character_id: ownerCharId

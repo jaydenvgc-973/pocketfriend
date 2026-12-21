@@ -138,7 +138,42 @@ Deno.serve(async (req) => {
       const ownerIsNpc = home.owner_is_npc === true;
 
       if (rentCost > 0) {
-        if (ownerCharId && !ownerIsNpc) {
+        // ── WHO RECEIVES THIS RENT ───────────────────────────────────────────
+        // The location page signs its own recipient. That signature is stored in
+        // owner_character_id, and it may name a CHARACTER or the ACCOUNT HOLDER themselves
+        // (the page stores the user's own id there). Rent belongs to whoever is signed —
+        // never to the account that happens to own the location record.
+        if (ownerCharId && !ownerIsNpc && ownerCharId === user.id) {
+          const ownSettings = await base44.entities.UserSettings.filter({
+            owner_email: user.email
+          }).catch(() => []);
+          if (ownSettings[0] && typeof ownSettings[0].user_balance === 'number') {
+            const us = ownSettings[0];
+            const newUserBalance = Math.round((us.user_balance + rentCost) * 100) / 100;
+            await base44.entities.UserSettings.update(us.id, {
+              user_balance: newUserBalance,
+            }).catch(err => console.warn('[processHousingCosts] signed account holder credit failed:', err.message));
+
+            await base44.entities.FinancialTransaction.create({
+              character_id: 'user',
+              character_name: home.owner_character_name || user.full_name || user.email,
+              sender_id: char.id,
+              sender_type: 'character',
+              sender_name: char.name,
+              receiver_id: user.id,
+              receiver_type: 'user',
+              receiver_name: user.full_name || user.email,
+              amount: rentCost,
+              direction: 'income',
+              transaction_type: 'rent',
+              description: `Rental income — ${home.name} | tenant: ${char.name} | period: ${billingPeriod}`,
+              location_id: home.id,
+              location_name: home.name,
+              balance_after: newUserBalance,
+              timestamp: paymentDate.toISOString(),
+            }).catch(err => console.warn('[processHousingCosts] account holder rent income txn failed:', err.message));
+          }
+        } else if (ownerCharId && !ownerIsNpc) {
           // Credit the residential owner character
           const ownerFinancials = await base44.entities.CharacterFinancial.filter({
             character_id: ownerCharId
@@ -174,17 +209,9 @@ Deno.serve(async (req) => {
           // NPC owner — skip credit, NPC finances not supported
           console.log(`[processHousingCosts] NPC owner for ${home.name} — rent credit skipped`);
         } else {
-          // No owner assigned — credit the user account as labeled rental income
-          const userSettings = await base44.entities.UserSettings.filter({
-            owner_email: user.email
-          }).catch(() => []);
-          if (userSettings[0] && userSettings[0].user_balance !== undefined) {
-            const us = userSettings[0];
-            await base44.entities.UserSettings.update(us.id, {
-              user_balance: Math.round((us.user_balance + rentCost) * 100) / 100,
-            }).catch(err => console.warn('[processHousingCosts] user balance rental income update failed:', err.message));
-            console.log(`[processHousingCosts] Rental income (no owner) +$${rentCost} → user account | location: ${home.name} | period: ${billingPeriod}`);
-          }
+          // Nobody is signed on the location page as the recipient, so nobody is credited.
+          // Ownership of the location record by the account never stands in for a recipient.
+          console.log(`[processHousingCosts] No revenue recipient signed for ${home.name} — rent not credited to any account | period: ${billingPeriod}`);
         }
       }
 

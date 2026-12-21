@@ -135,6 +135,87 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── LOCATIONS WHOSE SIGNED RECIPIENT IS THE ACCOUNT HOLDER ───────────────
+    // The location page signs its own recipient in owner_character_id: a character, or the
+    // account holder themselves (the page stores their User id). When it is the account
+    // holder, that business income is theirs because they are the SIGNED RECIPIENT — never
+    // because the account owns the location record. Character recipients were paid above.
+    const allLocations = await retryWithBackoff(() =>
+      base44.asServiceRole.entities.LocationReference.filter({}, null, 1000)
+    ).catch(() => []);
+    const allUsers = await retryWithBackoff(() =>
+      base44.asServiceRole.entities.User.list('-created_date', 200)
+    ).catch(() => []);
+    const userById = new Map((allUsers || []).map(u => [u.id, u]));
+    const characterIds = new Set(allCharacters.map(c => c.id));
+
+    for (const loc of allLocations) {
+      try {
+        const income = loc.income_generated || 0;
+        const recipientId = loc.owner_character_id;
+        if (income <= 0 || !recipientId) continue;
+        if (loc.owner_is_npc === true) continue;        // NPC owner — no ledger
+        if (characterIds.has(recipientId)) continue;     // character recipient — paid above
+
+        const recipient = userById.get(recipientId);
+        if (!recipient) continue;                        // nothing resolvable — nobody is paid
+        // The signed recipient must be the account that owns the location record.
+        if (String(loc.owner_email || '').toLowerCase() !== String(recipient.email || '').toLowerCase()) continue;
+
+        const settingsList = await retryWithBackoff(() =>
+          base44.asServiceRole.entities.UserSettings.filter({ owner_email: recipient.email }, null, 1)
+        ).catch(() => []);
+        const settings = settingsList?.[0] || null;
+        if (!settings || typeof settings.user_balance !== 'number') {
+          results.failed++;
+          results.details.push({
+            location: loc.name,
+            recipient: recipient.email,
+            error: 'account holder has no settings balance',
+            status: 'failed',
+          });
+          continue;
+        }
+
+        const newBalance = Math.round((settings.user_balance + income) * 100) / 100;
+        await retryWithBackoff(() =>
+          base44.asServiceRole.entities.UserSettings.update(settings.id, { user_balance: newBalance })
+        );
+
+        await retryWithBackoff(() => base44.asServiceRole.entities.FinancialTransaction.create({
+          character_id: 'user',
+          character_name: recipient.full_name || recipient.email,
+          owner_email: recipient.email,
+          sender_id: 'system',
+          sender_type: 'system',
+          sender_name: 'Business System',
+          receiver_id: recipient.id,
+          receiver_type: 'user',
+          receiver_name: recipient.full_name || recipient.email,
+          amount: income,
+          direction: 'income',
+          transaction_type: 'income',
+          description: `Monthly business income from ${loc.name}`,
+          location_id: loc.id,
+          location_name: loc.name,
+          balance_after: newBalance,
+          timestamp: new Date().toISOString(),
+        }));
+
+        results.businesses++;
+        results.details.push({
+          location: loc.name,
+          recipient: recipient.email,
+          amount: income,
+          newBalance,
+          status: 'credited_to_account_holder',
+        });
+      } catch (locErr) {
+        results.failed++;
+        results.details.push({ location: loc.name, error: locErr.message, status: 'failed' });
+      }
+    }
+
     return Response.json({
       success: true,
       ...results,
