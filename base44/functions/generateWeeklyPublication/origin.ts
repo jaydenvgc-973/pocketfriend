@@ -82,6 +82,27 @@ export function classifyEditionArticles(editionData, { supplement } = {}) {
     }
 
     if (!isOriginalReporting(article)) return article;
+
+    // A DECLARATION CONTRADICTED BY THE WRITER'S OWN IDS IS NOT TRUSTED.
+    //
+    // Record identifiers cannot be invented: they only ever come from the eligible material
+    // the writer was given. So an article that calls itself original while returning a
+    // character or story-event id is an established story the writer mislabelled — the exact
+    // weakness that removed real people from a real story. The ids are the evidence, so they
+    // win, and the article keeps its associations and its imagery.
+    //
+    // The opposite direction is unaffected: an article the newsroom wrote from its own list
+    // has no record id to return, so it still cannot acquire anyone's associations.
+    const returnedRecordIds = [
+      ...(Array.isArray(article.character_ids) ? article.character_ids : []),
+      ...(Array.isArray(article.story_event_ids) ? article.story_event_ids : []),
+    ].filter((id) => typeof id === 'string' && id.trim().length > 0);
+
+    if (returnedRecordIds.length > 0) {
+      const { is_original_reporting, ...rest } = article;
+      return rest;
+    }
+
     return {
       ...article,
       character_ids: [],

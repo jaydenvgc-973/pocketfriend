@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { MessageCircle, Gamepad2, Camera, MapPin, CalendarDays, Images, Newspaper, X, Wifi, BatteryFull } from "lucide-react";
+import { MessageCircle, Gamepad2, Camera, MapPin, CalendarDays, Images, Newspaper, X, Wifi, BatteryFull, Sofa } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import PocketMessageApp from "@/components/scene/phone/PocketMessageApp";
 import PhoneGamesApp from "@/components/scene/phone/PhoneGamesApp";
 import PhoneMapApp from "@/components/scene/phone/PhoneMapApp";
@@ -35,6 +36,7 @@ export default function OpenPhoneModal({
   onClose,
 }) {
   const [screen, setScreen] = useState("home");
+  const navigate = useNavigate();
 
   const clock = new Date().toLocaleTimeString("en-US", {
     timeZone: "America/New_York",
@@ -52,11 +54,19 @@ export default function OpenPhoneModal({
     // News reads the existing The Weekly edition inside the phone — the same publication the
     // Home page shows, never a second feed and never a new edition.
     { id: "news", label: "News", Icon: Newspaper, tint: "from-stone-300 to-stone-600" },
+    // Interior design lives in the app drawer beside the existing games. A challenge is free
+    // and never touches a location; decorating a real room opens the same studio on that room.
+    { id: "design", label: "Interior Design", Icon: Sofa, tint: "from-teal-400 to-cyan-700" },
   ];
 
   const openApp = (id) => {
     if (id === "photo") {
       onOpenScenePhoto?.();
+      return;
+    }
+    if (id === "design") {
+      onClose?.();
+      navigate("/design-studio?mode=recreation");
       return;
     }
     setScreen(id);

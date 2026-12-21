@@ -1,0 +1,197 @@
+{
+  "name": "DesignCompetition",
+  "type": "object",
+  "description": "One recreational interior design competition, belonging to the account that opened it. Its brief, its judging characters and its standings are that account's own: other users never judge a design and never enter this record. Finishing a competition never grants authority to alter any property, and prizes are paid through the existing character financial system.",
+  "rls": {
+    "create": {
+      "data.host_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.host_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.host_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.host_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "host_email": {
+      "type": "string",
+      "description": "The account that opened the competition."
+    },
+    "host_character_id": {
+      "type": "string",
+      "description": "The character whose brief this is, when the competition belongs to one."
+    },
+    "host_character_name": {
+      "type": "string"
+    },
+    "brief": {
+      "type": "object",
+      "description": "What every entry must serve: the room's purpose, the direction asked for, the pieces required and the client's stated wishes.",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "required_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client_name": {
+          "type": "string"
+        }
+      }
+    },
+    "judging_characters": {
+      "type": "array",
+      "default": [],
+      "description": "The characters who judge entries, each from their own established preferences. Other users never judge.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "owner_email": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "entry_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "judging",
+        "closed"
+      ],
+      "default": "open",
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ]
+    },
+    "prizes": {
+      "type": "object",
+      "description": "The standard approved prize amounts, kept on the competition so a larger event may raise them deliberately.",
+      "properties": {
+        "first": {
+          "type": "number",
+          "default": 500
+        },
+        "second": {
+          "type": "number",
+          "default": 250
+        },
+        "third": {
+          "type": "number",
+          "default": 100
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "default": [],
+      "description": "Final standings, with each entry's character judging, automated judging and combined competition score kept distinct.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "entry_title": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "owner_email": {
+            "type": "string"
+          },
+          "character_score": {
+            "type": "number"
+          },
+          "automated_score": {
+            "type": "number"
+          },
+          "combined_score": {
+            "type": "number"
+          },
+          "place": {
+            "type": "number"
+          },
+          "prize": {
+            "type": "number"
+          },
+          "prize_paid": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "closed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "title",
+    "host_email",
+    "status"
+  ]
+}

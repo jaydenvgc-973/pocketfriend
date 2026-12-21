@@ -1,0 +1,236 @@
+{
+  "name": "DesignProject",
+  "type": "object",
+  "description": "One room design \u2014 either a design for an actual space or an entry in a recreational challenge. A preview is never this record: it exists only once a design is deliberately kept, submitted or committed, so previewing costs nothing and changes nothing.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "data.is_competition_entry": true
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "personal",
+        "recreation"
+      ],
+      "default": "personal",
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "description": "personal = a design for an actual space the account is authorized to decorate. recreation = a design challenge, which never modifies any location."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account that owns this design."
+    },
+    "character_id": {
+      "type": "string",
+      "description": "The character the design belongs to \u2014 the resident whose room it is, or the entrant in a challenge."
+    },
+    "character_name": {
+      "type": "string"
+    },
+    "location_id": {
+      "type": "string",
+      "description": "The actual place being decorated. Empty for a recreational challenge."
+    },
+    "location_name": {
+      "type": "string"
+    },
+    "space_id": {
+      "type": "string",
+      "description": "The exact space decorated, when it is a space inside a property."
+    },
+    "space_name": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "purpose": {
+      "type": "string",
+      "description": "What the room is for (living, bedroom, dining, office, kitchen, lounge)."
+    },
+    "style": {
+      "type": "string",
+      "description": "The design direction the room was composed in. A room may mix directions; this is the starting direction."
+    },
+    "brief": {
+      "type": "object",
+      "description": "The design brief a challenge set \u2014 what the room must serve, the direction asked for and the pieces it requires. Empty for a personal design.",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        },
+        "required_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client_name": {
+          "type": "string"
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "default": [],
+      "description": "The arranged pieces, exactly as the design was left.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "item_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "owned_item_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uid",
+          "item_id"
+        ]
+      }
+    },
+    "automated_score": {
+      "type": "number",
+      "description": "Automated judging, 100 points across the five approved criteria. Written by the judging pathway, never entered by hand."
+    },
+    "automated_criteria": {
+      "type": "object",
+      "description": "The five criteria, each out of 20."
+    },
+    "character_scores": {
+      "type": "array",
+      "default": [],
+      "description": "Character judging \u2014 one entry per judging character, on the same 100-point scale, judged from that character's own preferences. Characters may disagree, and none of them is a universal standard.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "judged_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "competition_id": {
+      "type": "string"
+    },
+    "is_competition_entry": {
+      "type": "boolean",
+      "default": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "submitted",
+        "judged",
+        "committed"
+      ],
+      "default": "draft",
+      "enumColors": [
+        "gray",
+        "yellow",
+        "blue",
+        "green"
+      ],
+      "description": "committed = the design was saved into the actual space and is now that room's decoration."
+    },
+    "created_by_email": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "mode",
+    "owner_email",
+    "title",
+    "layers"
+  ]
+}

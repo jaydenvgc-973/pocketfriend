@@ -13,6 +13,7 @@ import { buildResidentialImageConstraint } from "@/lib/residentialSceneFiltering
 import { buildAppearanceLockBlock } from "@/lib/appearanceLockValidator";
 import { getBackgroundPopulationDiversityDirective } from "@/lib/imageDiversityConstraints";
 import { getEasternLightingDescriptor, buildZoneLockEnvNote, buildActionEnvNote, buildFacilityEnvNote, buildTimeOfDayLock, resolveExistingObjectCueForZone, buildPhysicalSettingNote } from "@/lib/sceneImagePromptBuilder";
+import { loadSavedDecoration, buildSavedDecorationNote } from "@/lib/savedDecoration";
 import { physicalSettingFor } from "@/lib/physicalSetting";
 import { resolveSpaceDescription, buildSpaceDescriptionNote } from "@/lib/spaceDescription";
 import { districtContextNote, accessPointNote } from "@/lib/spaceDesignations";
@@ -539,9 +540,14 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
         petCue = ` ${label}, lives here too and may be somewhere in the room in a natural, unposed way — lying on the floor or furniture, following them, half asleep. Never held up, never posed for the camera, never the subject of the picture, and not present in every frame.`;
       }
     }
+    // A room that has been deliberately decorated is that room. Its saved pieces are stated
+    // so the picture shows the furniture that actually exists instead of inventing a version
+    // of the same kind of room.
+    const savedDecoration = await loadSavedDecoration(location.id, currentZoneForAction?.zone_name || null);
+    const savedDecorationNote = buildSavedDecorationNote(savedDecoration);
     const envNote = spaceDescriptionNote + buildPhysicalSettingNote(physicalSettingFor(location, activeZoneName)) + (currentZoneForAction
       ? buildZoneLockEnvNote(activeZoneName, authoratativeEnvRefs.length > 0, lightingDesc, existingObjectCue)
-      : buildFacilityEnvNote(location.name, authoratativeEnvRefs.length > 0, lightingDesc)) + petCue;
+      : buildFacilityEnvNote(location.name, authoratativeEnvRefs.length > 0, lightingDesc)) + petCue + (savedDecorationNote ? ` ${savedDecorationNote}` : '');
 
     let prompt;
     if (isHomeLocation) {

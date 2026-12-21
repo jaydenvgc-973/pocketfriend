@@ -45,6 +45,7 @@ import MediaGallery from './pages/MediaGallery';
 import Locations from './pages/Locations';
 import TheWeekly from './pages/TheWeekly';
 import NovelReader from './pages/NovelReader';
+import DesignStudio from './pages/DesignStudio';
 import SettingsErrorBoundary from '@/components/SettingsErrorBoundary';
 
 
@@ -179,6 +180,7 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
       <Route path="/media-gallery" element={<MediaGallery />} />
       <Route path="/locations" element={<SettingsErrorBoundary pageTitle="Location References"><Locations /></SettingsErrorBoundary>} />
       <Route path="/the-weekly" element={<TheWeekly />} />
+      <Route path="/design-studio" element={<DesignStudio />} />
       <Route path="/novel/:novelId" element={<NovelReader />} />
 
 

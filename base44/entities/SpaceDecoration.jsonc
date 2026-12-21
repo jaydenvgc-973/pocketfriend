@@ -1,0 +1,155 @@
+{
+  "name": "SpaceDecoration",
+  "type": "object",
+  "description": "The saved decoration of one actual space \u2014 an apartment, a bedroom, a lounge, a business floor. It is the visual identity of that space once an authorized person commits a design: the pieces, where they sit, the palette and the style. Scene imagery for that space must respect it and must never independently redesign the room. It is not an ownership system: it holds no permission of its own, and who may commit a decoration is decided by the location's existing ownership and editing authority.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "data.is_shared_space": true
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "location_id": {
+      "type": "string",
+      "description": "The place this space belongs to."
+    },
+    "location_name": {
+      "type": "string"
+    },
+    "space_id": {
+      "type": "string",
+      "description": "The exact space decorated, using the identifiers Places already uses: a residential unit's unit_id, a business's 'workspace:<workplace_id>', a communal space's 'communal:<environment_id>', or a zone name for a room of the property itself."
+    },
+    "space_name": {
+      "type": "string",
+      "description": "Display name of the space exactly as Places names it."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account whose authority committed this decoration \u2014 the location's own owner. Written only after that authority was verified."
+    },
+    "is_shared_space": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when this space is shared with other accounts, so the committed room can be read by the people who use it. It never grants editing."
+    },
+    "style": {
+      "type": "string",
+      "description": "The design direction the room was decorated in. Informational: a room may mix directions."
+    },
+    "palette": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "The finishes used, kept so later imagery keeps the room's colour story."
+    },
+    "purpose": {
+      "type": "string",
+      "description": "What the room is for (living, bedroom, dining, office, kitchen, lounge)."
+    },
+    "layers": {
+      "type": "array",
+      "default": [],
+      "description": "The placed pieces, in their saved arrangement. Each entry is one piece of furniture or decoration with its catalogue identity, finish and position.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string",
+            "description": "The catalogue item this piece is."
+          },
+          "item_type": {
+            "type": "string",
+            "description": "The piece's kind (sofa, rug, artwork, plant\u2026), kept so imagery can describe the room without reading the catalogue."
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "owned_item_id": {
+            "type": "string",
+            "description": "When the piece came from the owner's existing belongings, the belonging it is. A piece that is already owned is never purchased again."
+          }
+        },
+        "required": [
+          "uid",
+          "item_id"
+        ]
+      }
+    },
+    "summary": {
+      "type": "string",
+      "description": "A short description of the finished room, composed from the placed pieces. Used to keep later imagery faithful to this room."
+    },
+    "updated_by_email": {
+      "type": "string"
+    },
+    "committed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "location_id",
+    "space_id",
+    "owner_email",
+    "layers"
+  ]
+}

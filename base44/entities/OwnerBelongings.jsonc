@@ -1,7 +1,7 @@
 {
   "name": "OwnerBelongings",
   "type": "object",
-  "description": "Property / Belongings for one owner \u2014 the account holder or one character. Holds the owner's car (with its five consistent visual references) and the owner's pet. One record per owner, keyed by owner_type + owner_id, so the car or pet always belongs to the correct identity.",
+  "description": "Property / Belongings for one owner \u2014 the account holder or one character. Holds the owner's car (with its five consistent visual references), the owner's pet and the furniture and decorative pieces the owner has actually bought. One record per owner, keyed by owner_type + owner_id, so every belonging always belongs to the correct identity.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -115,6 +115,54 @@
         "notes": {
           "type": "string"
         }
+      }
+    },
+    "furniture": {
+      "type": "array",
+      "default": [],
+      "description": "The furniture and decorative pieces this owner actually bought. An owned piece is theirs: it can be placed in a room, moved, stored and used again without ever being purchased a second time. Placing a piece that is already here costs nothing.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "belonging_id": {
+            "type": "string",
+            "description": "Stable identity of this owned piece. A placed piece keeps it, which is how reuse is recognised."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "The catalogue item this piece is."
+          },
+          "item_type": {
+            "type": "string",
+            "description": "The piece's kind (sofa, rug, artwork, plant\u2026)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "price_paid": {
+            "type": "number"
+          },
+          "acquired_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acquired_for_location_id": {
+            "type": "string",
+            "description": "Where the piece was first placed, when it was bought for a specific room."
+          },
+          "stored": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the piece is not currently in a room. Storing a piece never removes it from the owner."
+          }
+        },
+        "required": [
+          "belonging_id",
+          "item_id"
+        ]
       }
     }
   },
