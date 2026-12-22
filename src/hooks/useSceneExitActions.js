@@ -93,6 +93,14 @@ export function useSceneExitActions({
   // exactly as the presence authority recorded them, and their schedules, needs, operating
   // hours and return-home behaviour keep applying as normal. The place is not made their
   // residence and no overnight stay is authorized.
+  //
+  // ── A STAY HERE IS A VISIT, NOT CONFINEMENT ───────────────────────────────
+  // Choosing to leave someone at this place means they stay when the account holder goes.
+  // It does not suspend their own life: their visit, their activity, their needs, their
+  // obligations and their eventual departure keep applying. A stay lock used to be written
+  // here, and because nothing ever released it they could remain for days — unable to go
+  // home to sleep or to continue their own day. Their committed presence is what keeps them
+  // here now, and Stay Overnight remains the separate, explicit overnight commitment.
   const handleLeaveCharactersBehind = async () => {
     setShowLeaveModal(false);
     await Promise.all([
@@ -107,9 +115,6 @@ export function useSceneExitActions({
           // residence the World's shared id would otherwise imply.
           requested_space_id: sceneSpaceId || null,
           requested_space_name: sceneSpaceName || null,
-          requested_stay_lock: true, presence_stay_lock_reason: "user_scene_stay",
-          presence_stay_lock_authority: "SceneExit", presence_stay_lock_release_condition: "scene_end",
-          presence_stay_lock_created_by: "user",
         }).catch(() => {})
       )),
       writeSceneExitMemories(exitMemoryArgs("stayed_behind")).catch(() => {}),

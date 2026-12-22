@@ -68,6 +68,22 @@ export default function validatePresenceStayLock(character, context) {
   const lockAuthority = character.presence_stay_lock_authority || null;
   const lockExpiresAt = character.presence_stay_lock_expires_at || null;
 
+  // ── AN ORDINARY SCENES-EXIT STAY IS A VISIT, NOT CONFINEMENT ───────────
+  // Leaving someone at a place means they stay when the account holder leaves. It never
+  // suspends their own life, so this lock is released and their visit, activity, needs and
+  // return-home behaviour resume. An intentional Stay Overnight ('overnight_stay…') is a
+  // different commitment and keeps its lock.
+  if (lockReason === 'user_scene_stay') {
+    return {
+      shouldRespectLock: false,
+      shouldReleaseLock: true,
+      releaseReason: 'ordinary_visit_not_confinement',
+      authority: lockAuthority,
+      lockReason: lockReason,
+      proof: 'An ordinary visit continues independently — it does not confine',
+    };
+  }
+
   // ── LEGACY LOCK HANDLING ───────────────────────────────────────────────
   if (isLegacyLock(character)) {
     const lockSetAt = character.presence_stay_lock_set_at
@@ -206,20 +222,8 @@ export default function validatePresenceStayLock(character, context) {
     }
   }
 
-  // ── RELEASE CONDITION CHECK ─────────────────────────────────────────────
-  const releaseCondition = character.presence_stay_lock_release_condition || null;
-  if (releaseCondition === 'scene_end' && lockReason === 'user_scene_stay') {
-    if (character.resolved_current_location_id !== character.presence_stay_lock_location_id) {
-      return {
-        shouldRespectLock: false,
-        shouldReleaseLock: true,
-        releaseReason: 'scene_ended_user_left',
-        authority: lockAuthority,
-        lockReason: lockReason,
-        proof: 'User left scene location — STAY no longer applies',
-      };
-    }
-  }
+  // An ordinary Scenes-exit stay was already released above: it is a visit, never
+  // confinement, so no release condition of its own is evaluated here.
 
   // ── VALID — RESPECT THE LOCK ────────────────────────────────────────────
   const isLegacy = isLegacyLock(character);

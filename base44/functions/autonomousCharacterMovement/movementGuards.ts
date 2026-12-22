@@ -16,6 +16,15 @@ export function validateStayLock(char, nowET) {
   const lockAuthority = char.presence_stay_lock_authority || null;
   const lockExpiresAt = char.presence_stay_lock_expires_at || null;
 
+  // ── AN ORDINARY SCENES-EXIT STAY IS A VISIT, NOT CONFINEMENT ─────────────
+  // Leaving someone at a place means they stay when the account holder leaves. It never
+  // suspends their own life, so this lock is released and the established visit, activity
+  // completion, needs and return-home behaviour resume. An intentional Stay Overnight
+  // ('overnight_stay…') is a different commitment and keeps its lock.
+  if (lockReason === 'user_scene_stay') {
+    return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'ordinary_visit_not_confinement', authority: lockAuthority, lockReason: lockReason, proof: 'An ordinary visit continues independently — it does not confine' };
+  }
+
   // Legacy lock detection
   const isLegacy = !lockReason && !lockAuthority && !lockExpiresAt && !char.presence_stay_lock_release_condition;
 
@@ -68,12 +77,8 @@ export function validateStayLock(char, nowET) {
     }
   }
 
-  // Scene end release
-  if (char.presence_stay_lock_release_condition === 'scene_end' && lockReason === 'user_scene_stay') {
-    if (char.resolved_current_location_id !== char.presence_stay_lock_location_id) {
-      return { shouldRespectLock: false, shouldReleaseLock: true, releaseReason: 'scene_ended_user_left', authority: lockAuthority, lockReason: lockReason, proof: 'User left scene location' };
-    }
-  }
+  // An ordinary Scenes-exit stay was already released above: it is a visit, never
+  // confinement, so no release condition of its own is evaluated here.
 
   return { shouldRespectLock: true, shouldReleaseLock: false, reason: isLegacy ? 'valid_legacy_lock' : 'valid_active_lock', authority: lockAuthority, lockReason: lockReason, proof: isLegacy ? 'Legacy lock respected' : `Lock '${lockReason}' still active` };
 }
