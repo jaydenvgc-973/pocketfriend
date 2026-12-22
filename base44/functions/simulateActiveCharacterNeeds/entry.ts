@@ -743,18 +743,6 @@ function computeCorrectiveState(needs, character, locationMap) {
 
     const effectiveEnergy = (needs.energy / effectiveDrive) * passOutAmp;
 
-    // ── AN INTENTIONAL WAKE IS NOT IMMEDIATELY UNDONE ────────────────────────
-    // A user-directed wake ends that sleep session. Without this, the person was put
-    // straight back to sleep by their own low energy and stayed unresponsive after being
-    // woken. The marker ages out on its own, so their established schedule resumes; a
-    // genuine collapse still takes precedence.
-    const interruptedMs = character.sleep_interrupted_at
-      ? new Date(character.sleep_interrupted_at).getTime()
-      : null;
-    const recentlyInterrupted = !!interruptedMs
-      && (Date.now() - interruptedMs) < 4 * 3_600_000;
-    if (recentlyInterrupted && effectiveEnergy > T.ENERGY_CRITICAL) return null;
-
     // OBLIGATION CHECK — live schedule authority only. Employment, enrollment,
     // schedule existence, persisted presence, and stale locks do NOT block
     // sleep. Only a currently active scheduled work/school interval blocks.

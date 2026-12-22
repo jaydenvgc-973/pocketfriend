@@ -135,8 +135,9 @@ Deno.serve(async (req) => {
         current_activity: '',
         pending_alarm_time: null,
         last_need_simulated_at: wakeTime,
-        // The intentional wake is recorded so another system cannot put them straight back
-        // to sleep. The marker ages out, so their own sleep schedule resumes normally.
+        // The established marker for a wake that interrupted a session (the same one the
+        // alarm and the early-wake paths write). The session itself is closed canonically by
+        // the authority above; this records that the wake was intentional.
         sleep_interrupted_at: wakeTime,
       };
       if (hadRecentPassOut) {
@@ -152,8 +153,12 @@ Deno.serve(async (req) => {
           transition_type: _transitionEnd, from_status: _presenceReq, to_status: committedWakePresence,
           authority: 'user_directed',
           reason: `User-authorized ${_verb} completed (scheduled wake). last_wake_time reset.`,
-          timestamp: wakeTime, state_start_ref: char.last_nap_time,
-          elapsed_hours: char.last_nap_time ? Math.round(((new Date(wakeTime).getTime() - new Date(char.last_nap_time).getTime()) / 3600000) * 100) / 100 : null,
+          // The session this wake actually ended: a sleep cycle is measured from
+          // last_sleep_start, a nap from last_nap_time.
+          timestamp: wakeTime, state_start_ref: sleepMode ? (char.last_sleep_start || null) : (char.last_nap_time || null),
+          elapsed_hours: (sleepMode ? char.last_sleep_start : char.last_nap_time)
+            ? Math.round(((new Date(wakeTime).getTime() - new Date(sleepMode ? char.last_sleep_start : char.last_nap_time).getTime()) / 3600000) * 100) / 100
+            : null,
           verified_higher_priority_interrupt: false,
         });
       } catch (transitionError) {

@@ -865,6 +865,15 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       resolved_source_reason: requested.requested_source_reason || 'wake',
       resolved_last_updated_at: new Date().toISOString(),
       last_wake_time: requested.requested_timestamp || etTime.toISOString(),
+      // ── THE WOKEN SESSION IS CLOSED HERE ────────────────────────────────
+      // A wake ends the sleep or nap cycle it interrupted. Its start timestamp and its
+      // pending completion are cleared in the same canonical write, so no later reader —
+      // a sleep-window evaluation, a duration display, a six-hour guard — can treat the
+      // ended cycle as still running and put the person back into it. It says nothing
+      // about when they may next sleep: a later cycle simply stamps a new start.
+      last_sleep_start: null,
+      last_nap_time: null,
+      pending_alarm_time: null,
       presence_stay_lock: keepOvernight,
       presence_stay_lock_location_id: keepOvernight ? character.presence_stay_lock_location_id : null,
       presence_stay_lock_reason: keepOvernight ? character.presence_stay_lock_reason : null,

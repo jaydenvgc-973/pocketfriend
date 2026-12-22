@@ -268,7 +268,10 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
             ? { characterId: person.id, napStartTime: new Date().toISOString(), napDurationMinutes: 360, sleepMode: true }
             : { characterId: person.id, action: "wake", sleepMode: person.resolved_presence_status === "sleeping" });
           const data = res?.data || {};
-          if (data.success === false) {
+          // The action is reported as done only when the authority actually committed it.
+          // An absent, incomplete or rejected result is never presented as success — that is
+          // what let a wake read as "she wakes up" while she stayed asleep.
+          if (data.success !== true) {
             lines.push(`${person.name} could not ${type === "sleep" ? "fall asleep" : "wake up"}${data.reason ? ` (${String(data.reason).replace(/_/g, " ")})` : ""}.`);
           } else {
             lines.push(type === "sleep" ? `${person.name} goes to sleep.` : `${person.name} wakes up.`);

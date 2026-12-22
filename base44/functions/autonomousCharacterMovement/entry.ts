@@ -66,6 +66,34 @@ import { chooseInternalSpace, worldSpaceScore } from './internalSpaces.ts';
 // protecting. A fulfilled arrival protects while the character is at the destination.
 // Work/school authority is not re-evaluated here. Timestamps are validated (NaN
 // rejected); query failures are logged and treated as "no protection found".
+// ── WAS THIS VISIT'S DURATION ALREADY STATED? (read-only) ───────────────────
+// A stated activity block governs its own visit. The stay lock that carried it is released
+// when the block ends, so the lock cannot say what happened afterwards — the commitment can:
+// it holds the destination and the stated ending time, and it outlives the lock. A visit with
+// one has already had its duration decided, so the ordinary three hours never begins behind
+// it once the block is over. It starts no lock, moves nobody, and a later visit of its own
+// remains eligible for its own ordinary duration.
+async function hasExplicitActivityVisit(base44, char) {
+  const destId = char?.resolved_current_location_id;
+  if (!char?.id || !char?.owner_email || !destId) return false;
+  let rows = null;
+  try {
+    rows = await base44.asServiceRole.entities.CharacterCommitment.filter(
+      { character_id: char.id, owner_email: char.owner_email }, '-created_at', 20,
+    );
+  } catch { return false; }
+  const destName = String(char.resolved_current_location_name || '').trim().toLowerCase();
+  return (rows || []).some((c) => {
+    if (!c?.activity_end_time) return false;
+    if (c.status !== 'arrived' && c.status !== 'active') return false;
+    if (c.destination_location_id === destId) return true;
+    // An off-screen destination has no record to match; its own name is its identity.
+    return c.destination_location_id === 'rabbit_hole'
+      && !!destName
+      && String(c.destination_location_name || '').trim().toLowerCase() === destName;
+  });
+}
+
 async function getProtectedArrivalCommitment(base44, char) {
   if (!char?.id || !char?.owner_email) return null;
   let cs = null;
@@ -2008,9 +2036,11 @@ Deno.serve(async (req) => {
         // move them — a visit is a stay, never a confinement, and never a pause in their care.
         // Being at their own home is not a visit, and an explicitly established activity has
         // already governed its own duration — neither leaves the ordinary visit in force.
+        // The stated block is still the authority after its lock has been released.
         const onOrdinaryVisit = !explicitDurationGoverned
           && !atOwnHome(char, placeTheyAreIn)
-          && withinDefaultVisit(char, nowET.getTime());
+          && withinDefaultVisit(char, nowET.getTime())
+          && !(await hasExplicitActivityVisit(base44, char));
 
         // The most consequential need decides how urgent this is — by its own scale, never by
         // whichever bar happens to sit lowest.
