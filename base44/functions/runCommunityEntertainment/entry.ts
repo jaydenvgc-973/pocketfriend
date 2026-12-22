@@ -1,0 +1,325 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+
+/**
+ * runCommunityEntertainment
+ *
+ * Runs one community entertainment event — a talent show, a concert, a comedy night, a
+ * showcase — using the records the app already has: the CommunityEvent, its location, the
+ * characters who are actually there, EventParticipation, Memory and the television schedule.
+ * No second event system is created and no duplicate Story Event is required.
+ *
+ * What it does, in order:
+ *   1. Works out who is actually present at the event's own location.
+ *   2. Writes the show: performances, a result and the evening's narration.
+ *   3. Records participation (existing EventParticipation) and what each person remembers
+ *      (existing Memory), for the performers and for the audience.
+ *   4. Stores the outcome on the event itself.
+ *   5. Puts the evening on television as a community broadcast, so an eligible community
+ *      performance can also be watched.
+ *
+ * Attendance alone never creates public recognition, an achievement or news coverage: this
+ * writes no PublicProfile entry and no StoryEvent. The Weekly reaches these evenings through
+ * the participation records it already reads, and only when the development qualifies.
+ */
+
+const ENTERTAINMENT_FORMATS = ['talent_show', 'concert', 'comedy_night', 'competition', 'showcase', 'open_mic'];
+
+const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+
+const speakingLength = (text) => Math.max(10, Math.min(70, Math.round(clean(text).split(' ').length / 2.4)));
+
+Deno.serve(async (req) => {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await req.json().catch(() => ({}));
+    const eventId = body.event_id;
+    if (!eventId) return Response.json({ error: 'event_id is required' }, { status: 400 });
+
+    const event = await base44.asServiceRole.entities.CommunityEvent
+      .get(eventId)
+      .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+    if (!event) return Response.json({ error: 'That community event does not exist.' }, { status: 404 });
+
+    // An event belongs to the account that manages it. A shared/system event with no owner
+    // may be run by any account that can see it.
+    if (event.owner_email && event.owner_email !== user.email && user.role !== 'admin') {
+      return Response.json({ error: 'That event belongs to another account.' }, { status: 403 });
+    }
+
+    // ── WHOSE EVENING THIS IS ───────────────────────────────────────────────
+    // A scheduled run acts for the account that owns the event, so an evening nobody
+    // manually started is still recorded against the right people. A manual run acts for
+    // the account asking for it.
+    const autonomous = body.autonomous === true;
+    const actingEmail = autonomous ? (event.owner_email || null) : user.email;
+    if (!actingEmail) {
+      return Response.json({ success: true, participants: 0, skipped: 'no_owner' });
+    }
+
+    const format = ENTERTAINMENT_FORMATS.includes(event.entertainment_format)
+      ? event.entertainment_format
+      : (event.event_type === 'entertainment' ? 'showcase' : null);
+    if (!format) {
+      return Response.json({ error: 'That event is not an entertainment event.' }, { status: 400 });
+    }
+
+    // Already run: an evening happens once. A second request returns what happened.
+    if (event.outcome?.ran_at) {
+      return Response.json({ success: true, outcome: event.outcome, already_run: true });
+    }
+
+    // ── WHO IS ACTUALLY THERE ─────────────────────────────────────────────
+    const location = event.location_id
+      ? await base44.asServiceRole.entities.LocationReference
+        .get(event.location_id)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+      : null;
+
+    const roster = await base44.asServiceRole.entities.Character
+      .filter({ owner_email: actingEmail }, null, 200)
+      .catch(() => []);
+
+    const residentIds = new Set([
+      ...(location?.resident_character_ids || []),
+      ...(location?.worker_character_ids || []),
+      ...((location?.residential_units || []).flatMap((unit) => unit.occupant_character_ids || [])),
+    ]);
+
+    const present = (roster || []).filter((character) => {
+      if (!character || character.life_status === 'deceased' || character.status === 'deleted') return false;
+      if (character.is_jailed === true || character.house_arrest_active === true) return false;
+      if (!event.location_id) return true;
+      if (character.resolved_current_location_id === event.location_id) return true;
+      if (residentIds.has(character.id)) return true;
+      return false;
+    });
+
+    if (present.length === 0) {
+      return Response.json({
+        success: true,
+        participants: 0,
+        message: 'Nobody is at that location, so nothing happened there yet.',
+      });
+    }
+
+    const cast = present.slice(0, 6).map((c) => ({ id: c.id, name: clean(c.name || c.display_name) }));
+
+    // ── WRITE THE EVENING ─────────────────────────────────────────────────
+    const written = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `You are staging one evening at "${event.name}" — a ${format.replace(/_/g, ' ')} at ${location?.name || event.location_name || 'a local venue'} in a living fictional world.
+
+The people in this world who are actually at the venue tonight are listed below. Write the evening as it happened, using only them and only what the venue and the event already are.
+
+RULES
+- Every performer and every member of the audience is one of the listed people. Never add a named person who is not listed.
+- Write what each performer actually did on stage — specific and concrete, not generic praise.
+- Judge honestly: one winner or first place, with the reasoning a real judge would give. The result must be plausible from what the performances were.
+- Do not create a relationship, a history, a crime, a job or a school change, and do not state anything about these people outside this evening.
+- No invented celebrities, no real-world names, no real-world songs.
+
+LISTED PEOPLE
+${JSON.stringify(cast, null, 2)}
+
+Return the evening: a host, a short summary of what happened, one performance entry per listed person who performed, the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          host_character_id: { type: 'string' },
+          summary: { type: 'string' },
+          performances: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                character_id: { type: 'string' },
+                act: { type: 'string' },
+                note: { type: 'string' },
+              },
+            },
+          },
+          placements: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                character_id: { type: 'string' },
+                place: { type: 'number' },
+                note: { type: 'string' },
+              },
+            },
+          },
+          narration_lines: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    });
+
+    const nameOf = (id) => cast.find((c) => c.id === id)?.name || null;
+    const hostId = cast.some((c) => c.id === written?.host_character_id) ? written.host_character_id : cast[0].id;
+
+    const performances = (Array.isArray(written?.performances) ? written.performances : [])
+      .filter((p) => cast.some((c) => c.id === p.character_id))
+      .map((p) => ({
+        character_id: p.character_id,
+        character_name: nameOf(p.character_id),
+        act: clean(p.act).slice(0, 200),
+        note: clean(p.note).slice(0, 300),
+      }));
+
+    const placements = (Array.isArray(written?.placements) ? written.placements : [])
+      .filter((p) => cast.some((c) => c.id === p.character_id) && Number.isFinite(Number(p.place)))
+      .map((p) => ({
+        character_id: p.character_id,
+        character_name: nameOf(p.character_id),
+        place: Number(p.place),
+        note: clean(p.note).slice(0, 300),
+      }))
+      .sort((a, b) => a.place - b.place);
+
+    const winner = placements.find((p) => p.place === 1) || null;
+    const summary = clean(written?.summary) || `${event.name} took place at ${location?.name || event.location_name || 'the venue'}.`;
+    const ranAt = new Date().toISOString();
+
+    const outcome = {
+      ran_at: ranAt,
+      summary,
+      host_character_id: hostId,
+      host_character_name: nameOf(hostId),
+      winner_character_id: winner?.character_id || null,
+      winner_character_name: winner?.character_name || null,
+      performances,
+      placements,
+      attendance_count: cast.length,
+    };
+
+    // ── RECORD WHAT ACTUALLY HAPPENED ────────────────────────────────────
+    const performedIds = new Set(performances.map((p) => p.character_id));
+
+    const participations = cast.map((person) => ({
+      event_id: event.id,
+      event_name: event.name,
+      character_id: person.id,
+      character_name: person.name,
+      owner_email: actingEmail,
+      participation_date: ranAt,
+      participation_type: performedIds.has(person.id) ? 'performed' : 'attended',
+      saw_character_ids: cast.filter((other) => other.id !== person.id).map((other) => other.id),
+      emotional_tone: placements.find((p) => p.character_id === person.id)?.place === 1
+        ? 'energized'
+        : (performedIds.has(person.id) ? 'enjoyed' : 'enjoyed'),
+      memory_strength: performedIds.has(person.id) ? 'strong' : 'moderate',
+      notes: performedIds.has(person.id)
+        ? (performances.find((p) => p.character_id === person.id)?.act || 'Performed')
+        : 'In the audience',
+    }));
+
+    const memories = cast.map((person) => {
+      const performance = performances.find((p) => p.character_id === person.id);
+      const placement = placements.find((p) => p.character_id === person.id);
+      const description = performance
+        ? `Performed at ${event.name}${location?.name ? ` at ${location.name}` : ''}: ${performance.act}${placement ? ` — finished ${placement.place === 1 ? 'first' : `${placement.place}${placement.place === 2 ? 'nd' : placement.place === 3 ? 'rd' : 'th'}`}` : ''}.`
+        : `Was in the audience at ${event.name}${location?.name ? ` at ${location.name}` : ''}. ${summary}`;
+      return {
+        character_id: person.id,
+        title: event.name,
+        description,
+        emotional_impact: placement?.place === 1 ? 'thrilled' : performance ? 'proud' : 'entertained',
+        timestamp: ranAt,
+        source_context: `community_event:${event.id}`,
+      };
+    });
+
+    // Participation is the record The Weekly and Public Recognition already read, so it is
+    // written first and its outcome reported — a silent failure here would look like an
+    // evening nobody attended.
+    let participationRecorded = false;
+    try {
+      await base44.asServiceRole.entities.EventParticipation.bulkCreate(participations);
+      participationRecorded = true;
+    } catch (_) {
+      participationRecorded = false;
+    }
+
+    let memoriesRecorded = false;
+    try {
+      await base44.asServiceRole.entities.Memory.bulkCreate(memories);
+      memoriesRecorded = true;
+    } catch (_) {
+      memoriesRecorded = false;
+    }
+
+    await base44.asServiceRole.entities.CommunityEvent.update(event.id, {
+      outcome,
+      participations_count: (event.participations_count || 0) + cast.length,
+      last_occurrence_date: ranAt,
+    }).catch(() => null);
+
+    // ── PUT THE EVENING ON TELEVISION ────────────────────────────────────
+    // A community broadcast of what actually happened — the same evening, not a second one.
+    const narrationLines = (Array.isArray(written?.narration_lines) ? written.narration_lines : [])
+      .map((line) => clean(line))
+      .filter(Boolean)
+      .slice(0, 7);
+
+    const segments = [
+      {
+        kind: 'title_card',
+        heading: event.name,
+        on_screen_text: `DiGi Community · ${location?.name || event.location_name || ''}`.trim(),
+        narration: `From ${location?.name || event.location_name || 'the community'}, this is ${event.name}.`,
+        duration_seconds: 8,
+      },
+      ...narrationLines.map((line, index) => ({
+        kind: index === 0 ? 'highlight' : 'performance',
+        heading: index === 0 ? 'The evening' : (performances[index - 1]?.character_name || event.name),
+        on_screen_text: performances[index - 1]?.character_name || '',
+        narration: line,
+        speaker: null,
+        image_url: '',
+        caption: '',
+        duration_seconds: speakingLength(line),
+      })),
+      {
+        kind: 'sign_off',
+        heading: winner ? `${winner.character_name} takes first place` : 'Good night',
+        on_screen_text: summary.slice(0, 160),
+        narration: winner
+          ? `${winner.character_name} takes first place. ${summary}`
+          : summary,
+        duration_seconds: speakingLength(summary),
+      },
+    ];
+
+    const program = await base44.asServiceRole.entities.TelevisionProgram.create({
+      title: event.name,
+      kind: 'community',
+      channel: 'DiGi Community',
+      air_date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
+      owner_email: actingEmail,
+      is_network: false,
+      status: 'ready',
+      synopsis: summary.slice(0, 300),
+      host_name: nameOf(hostId),
+      guest_names: cast.filter((c) => c.id !== hostId).map((c) => c.name).slice(0, 4),
+      source_event_id: event.id,
+      related_character_ids: cast.map((c) => c.id),
+      related_location_id: event.location_id || null,
+      related_location_name: location?.name || event.location_name || null,
+      segments,
+      generated_at: ranAt,
+    }).catch(() => null);
+
+    return Response.json({
+      success: true,
+      outcome,
+      program_id: program?.id || null,
+      participants: cast.length,
+      participation_recorded: participationRecorded,
+      memories_recorded: memoriesRecorded,
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+});

@@ -1,212 +1,190 @@
 /**
- * origin.ts — how an edition decides what kind of week it is, and where each article came from.
+ * origin.ts — where each article came from, and what it is allowed to be about.
  *
- * Two different questions, kept apart on purpose:
+ * THE RULE THIS FILE ENFORCES
+ * The same generation process produces article prose, character names, event titles and
+ * record identifiers. So none of them can be evidence: text cannot authenticate its own
+ * association, a title it repeats cannot prove it is about that event, and the writer's own
+ * "this is original reporting" flag cannot decide anything either.
  *
- *   1. Is there enough eligible material to print this week?
- *      Answered from the substance of the reporting itself — how much was actually written
- *      about what happened — never from a count of records, developments or articles.
+ * What decides is STRUCTURE, established before the writer is called:
  *
- *   2. Did this article come from an eligible source, or from the newsroom's own list?
- *      Answered by the writer declaring it, and then checked against evidence: an identifier
- *      only counts when the article itself corroborates the record it points at. A model can
- *      attach a real identifier to a story it invented, so the identifier alone proves nothing.
+ *   1. The newsroom groups the records that describe the same development and gives each
+ *      development a key (`dev_1`, `dev_2`, …). The people and record ids of that
+ *      development come from the records themselves.
+ *   2. The writer is given those keys and nothing else to identify a story with. It returns
+ *      one key per article — or none for a piece from the newsroom's own list.
+ *   3. This file attaches the associations: an article that returned a known key carries
+ *      that development's real ids and people; an article that returned no key (or an
+ *      unknown one) carries none, whatever its prose says and whatever it claimed about
+ *      itself.
+ *
+ * Nothing here counts records, developments, articles or words to decide how full an issue
+ * should be — that is an editorial judgement made from the significance, substance, variety
+ * and reporting potential of what happened, and it belongs to the writer, not to a threshold.
  */
 
 /** Normalized title, used only to group records that describe the same development. */
 const normalizeTitle = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-/**
- * REFERENCE ISSUE SUBSTANCE — the paper's own established fullness.
- *
- * Edition 19 (a headliner, two secondary articles and its Around Town items) is the reference
- * for a satisfactory issue, and its written substance is roughly this many words of actual
- * reporting. This is a measure of how much there is to say, not a number of developments and
- * not an article quota: a week that produces more is reported as it is, and a week with real
- * reporting that cannot carry a whole issue keeps its stories and is filled out.
- */
-export const REFERENCE_ISSUE_WORDS = 220;
+export type PlannedPerson = { id: string; name: string };
 
-/** The words of actual reporting a single source record carries. */
-function substanceOf(record) {
-  const text = [
-    record?.plot,
-    record?.description,
-    record?.narrative_preview,
-    record?.notes,
-    record?.impact_summary,
-    record?.role_description,
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
+export type Development = {
+  /** The only identifier the writer is given for this development. */
+  key: string;
+  /** Every source record that describes it — the ids the article will carry. */
+  source_ids: string[];
+  type: string;
+  title: string;
+  event_date: string | null;
+  venue: string | null;
+  summary: string;
+  people: PlannedPerson[];
+  character_ids: string[];
+  character_names: string[];
+  previously_reported: boolean;
+};
+
+export type EditionPlan = {
+  developments: Development[];
+  byKey: Map<string, Development>;
+};
 
 /**
- * How much reporting this period actually holds.
- *
- * Records describing one development are counted once, at the depth of the fullest account of
- * it, so a Story Event with a participation row per participant is not five stories. What
- * decides sufficiency is the total written substance of the distinct developments.
+ * Group the eligible material into the developments it actually describes, and give each
+ * one a key. Several records about one happening (the event, its participation rows, its
+ * public-record entry) are one development; a development may still support more than one
+ * article.
  */
-export function assessStoryCoverage(material: any[] = []) {
-  const byDevelopment = new Map();
-  (material || []).forEach((record) => {
+export function buildEditionPlan(material: any[] = []): EditionPlan {
+  const groups = new Map<string, any[]>();
+  for (const record of material || []) {
     const key = normalizeTitle(record?.title);
-    if (!key) return;
-    byDevelopment.set(key, Math.max(byDevelopment.get(key) || 0, substanceOf(record)));
-  });
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  }
 
-  const substance = [...byDevelopment.values()].reduce((sum, words) => sum + words, 0);
-  return {
-    developments: byDevelopment.size,
-    substance_words: substance,
-    sufficient: substance >= REFERENCE_ISSUE_WORDS,
-  };
+  const developments: Development[] = [];
+  let index = 0;
+
+  for (const records of groups.values()) {
+    index += 1;
+    const source_ids: string[] = [];
+    const people: PlannedPerson[] = [];
+    const character_ids: string[] = [];
+    const character_names: string[] = [];
+    let title = '';
+    let event_date: string | null = null;
+    let venue: string | null = null;
+    let summary = '';
+    let previously_reported = false;
+
+    for (const record of records) {
+      if (record?.id) source_ids.push(record.id);
+      if (!title && record?.title) title = record.title;
+      if (!event_date && record?.event_date) event_date = record.event_date;
+      if (!venue && record?.venue) venue = record.venue;
+      if (record?.previously_reported === true) previously_reported = true;
+
+      const text = [
+        record?.plot,
+        record?.description,
+        record?.narrative_preview,
+        record?.notes,
+        record?.impact_summary,
+        record?.role_description,
+      ].filter(Boolean).join(' ');
+      if (text.length > summary.length) summary = text;
+
+      const rememberPerson = (id: any, name: any) => {
+        if (!id || typeof id !== 'string' || character_ids.includes(id)) return;
+        character_ids.push(id);
+        character_names.push(name || '');
+        people.push({ id, name: name || '' });
+      };
+      for (const person of [...(record?.participants || []), ...(record?.focus_characters || [])]) {
+        rememberPerson(person?.id, person?.name);
+      }
+      if (record?.character_id) rememberPerson(record.character_id, record.character_name);
+    }
+
+    developments.push({
+      key: `dev_${index}`,
+      source_ids,
+      type: records[0]?.type || 'story_event',
+      title,
+      event_date,
+      venue,
+      summary: summary.slice(0, 900),
+      people,
+      character_ids,
+      character_names,
+      previously_reported,
+    });
+  }
+
+  return { developments, byKey: new Map(developments.map((d) => [d.key, d])) };
 }
 
 /**
- * Was this article written from the newsroom's own list rather than from a source record?
- *
- * Only the writer's own declaration counts. An empty story_event_ids array does NOT make an
- * article autonomous: the editorial model routinely returns incomplete associations for real
- * stories, and the existing recovery mechanism resolves those by the names the source records
- * already carry. Treating a missing id as "autonomous" would strip a real story of the
- * established characters who were actually there.
+ * Was this article written from the newsroom's own list? Set by this file from the
+ * structure of the plan — never by the writer's declaration.
  */
-export function isOriginalReporting(article) {
+export function isOriginalReporting(article: any) {
   return !!article && typeof article === 'object' && article.is_original_reporting === true;
 }
 
 /**
- * Does the article itself corroborate the record it points at?
+ * Attach the real associations to the finished edition.
  *
- * An identifier can be attached to a story it has nothing to do with, so an identifier is only
- * evidence when the article shows it is about that record: the record's own title appears in
- * the article, or a person the record establishes appears in the article. Both directions are
- * safe — a real story about a real event naturally names it, and a story the newsroom invented
- * cannot accidentally reproduce another record's title and people.
+ * The writer's own character_ids, character_names, story_event_ids and
+ * is_original_reporting are discarded before anything is read from them: the returned
+ * `source_key` is the single piece of provenance accepted, and it can only point at a
+ * development the newsroom itself built from real records.
  */
-function corroborates(article, record) {
-  const haystack = [article?.title, article?.subtitle, article?.body, article?.image_caption]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  const named = (article?.character_names || []).map((n) => String(n).toLowerCase());
-
-  const title = normalizeTitle(record?.title);
-  if (title && title.length > 6 && haystack.includes(title)) return true;
-
-  const people = [
-    ...(record?.participants || []).map((p) => p?.name),
-    ...(record?.focus_characters || []).map((p) => p?.name),
-    record?.character_name,
-  ].filter(Boolean);
-
-  return people.some((name) => {
-    const lower = String(name).toLowerCase();
-    return haystack.includes(lower) || named.includes(lower);
-  });
-}
-
-/**
- * Apply the autonomous-reporting protection to the articles that declared themselves original,
- * and to those only.
- *
- * A declaration contradicted by evidence the writer supplied is not trusted: identifiers that
- * the article's own words corroborate are kept, because the story really is about those
- * records. Identifiers that nothing in the article supports are discarded, so an invented
- * story cannot acquire an established person or an established event.
- *
- * The declaration travels on the returned article object, so every later stage — the
- * participant resolution, the photograph, the saved edition — reads the same answer from the
- * same object. Nothing is tracked by object identity.
- */
-export function classifyEditionArticles(editionData, { supplement, material = [] } = {}) {
+export function classifyEditionArticles(editionData: any, { plan }: { plan?: EditionPlan } = {}) {
   if (!editionData) return editionData;
+  const byKey = plan?.byKey || new Map<string, Development>();
 
-  const recordsById = new Map();
-  // A person's id lives inside a record's participant list rather than being a record of its
-  // own, so their established name is indexed too: that is what an article can corroborate.
-  const nameById = new Map();
-  (material || []).forEach((record) => {
-    if (record?.id) recordsById.set(record.id, record);
-    (record?.participants || []).forEach((p) => { if (p?.id && p?.name) nameById.set(p.id, p.name); });
-    (record?.focus_characters || []).forEach((p) => { if (p?.id && p?.name) nameById.set(p.id, p.name); });
-    if (record?.character_id && record?.character_name) nameById.set(record.character_id, record.character_name);
-  });
-
-  const protect = (article) => {
+  const assign = (article: any) => {
     if (!article || typeof article !== 'object') return article;
+    const {
+      source_key,
+      character_ids,      // discarded: the writer never supplies associations
+      character_names,    // discarded
+      story_event_ids,    // discarded
+      is_original_reporting, // discarded: provenance is decided here
+      ...rest
+    } = article;
 
-    // A week with enough real news: every article came from a source record by definition,
-    // so the writer's own opinion about origin is discarded rather than trusted. Without
-    // this, a writer that marked a real story "original" would silence the recognition of
-    // the people who were actually there.
-    if (!supplement) {
-      const { is_original_reporting, ...rest } = article;
-      return rest;
-    }
+    const development = typeof source_key === 'string' ? byKey.get(source_key.trim()) : null;
 
-    if (!isOriginalReporting(article)) return article;
-
-    const characterIds = Array.isArray(article.character_ids) ? article.character_ids : [];
-    const eventIds = Array.isArray(article.story_event_ids) ? article.story_event_ids : [];
-
-    const corroboratedCharacters = characterIds.filter((id) => {
-      const record = recordsById.get(id);
-      if (record) {
-        // A participation or public-record row is the person themselves.
-        return corroborates(article, record.character_id === id ? { ...record, character_name: record.character_name } : record);
-      }
-      // A person established by a record's participant list: their own name is the evidence.
-      const name = nameById.get(id);
-      return !!name && corroborates(article, { character_name: name });
-    });
-
-    const corroboratedEvents = eventIds.filter((id) => {
-      const record = recordsById.get(id);
-      return !!record && corroborates(article, record);
-    });
-
-    // Nothing in the article supports any identifier: this is the newsroom's own story.
-    if (corroboratedCharacters.length === 0 && corroboratedEvents.length === 0) {
+    if (!development) {
+      // A piece from the newsroom's own list: it has no established person or event, and
+      // its photograph can never depict one.
       return {
-        ...article,
+        ...rest,
         character_ids: [],
         character_names: [],
         story_event_ids: [],
+        is_original_reporting: true,
         image_depicts_characters: false,
       };
     }
 
-    // Evidence exists, so the story is an established one: keep what it supports, and only
-    // the names those supported records actually establish.
-    const supportedNames = new Set(
-      [...corroboratedCharacters, ...corroboratedEvents]
-        .map((id) => recordsById.get(id))
-        .flatMap((record) => [
-          record?.character_name,
-          ...(record?.participants || []).map((p) => p?.name),
-          ...(record?.focus_characters || []).map((p) => p?.name),
-        ])
-        .filter(Boolean)
-        .map((name) => String(name).toLowerCase())
-    );
-    const { is_original_reporting, ...rest } = article;
     return {
       ...rest,
-      character_ids: corroboratedCharacters,
-      character_names: (article.character_names || []).filter((name) =>
-        supportedNames.has(String(name).toLowerCase())
-      ),
-      story_event_ids: corroboratedEvents,
+      character_ids: development.character_ids,
+      character_names: development.character_names,
+      story_event_ids: development.source_ids,
+      is_original_reporting: false,
     };
   };
 
   return {
     ...editionData,
-    headliner: protect(editionData.headliner),
-    sections: (editionData.sections || []).map(protect),
+    headliner: assign(editionData.headliner),
+    sections: (editionData.sections || []).map(assign),
   };
 }

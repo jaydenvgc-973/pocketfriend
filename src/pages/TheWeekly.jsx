@@ -7,6 +7,7 @@ import { ArrowLeft, RefreshCw, Loader2 } from 'lucide-react';
 // The edition itself is drawn by the one shared reader, which the scene phone's News app
 // renders too — both surfaces show the same record with the same wording.
 import WeeklyEditionReader from '@/components/weekly/WeeklyEditionReader';
+import WatchBroadcastButton from '@/components/weekly/WatchBroadcastButton';
 
 export default function TheWeekly() {
   const navigate = useNavigate();
@@ -51,14 +52,17 @@ export default function TheWeekly() {
           <ArrowLeft className="w-4 h-4" />
           <span>Back</span>
         </button>
-        <button
-          onClick={handleRefresh}
-          disabled={isRefreshing}
-          className="flex items-center gap-1.5 text-sm text-gray-700 hover:text-black transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>{isRefreshing ? 'Updating...' : 'Refresh'}</span>
-        </button>
+        <div className="flex items-center gap-4">
+          <WatchBroadcastButton edition={edition} />
+          <button
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className="flex items-center gap-1.5 text-sm text-gray-700 hover:text-black transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Updating...' : 'Refresh'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="max-w-2xl mx-auto px-4 py-6 pb-20">

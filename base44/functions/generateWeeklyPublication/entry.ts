@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { buildFallbackPlacePool } from './fallbackPremises.ts';
 import { buildFallbackPrompt } from './fallbackPrompt.ts';
-import { assessStoryCoverage, classifyEditionArticles, isOriginalReporting } from './origin.ts';
+import { buildEditionPlan, classifyEditionArticles, isOriginalReporting } from './origin.ts';
 import {
   buildParticipantIndex,
   resolveArticleParticipants,
@@ -150,7 +150,7 @@ Deno.serve(async (req) => {
       const protectionIndex = buildParticipantIndex(fixture.material || []);
       const classified = classifyEditionArticles(
         { headliner: null, sections: fixture.articles },
-        { supplement: fixture.supplement !== false, material: fixture.material || [] },
+        { plan: buildEditionPlan(fixture.material || []) },
       );
       return Response.json({
         success: true,
@@ -410,18 +410,19 @@ Deno.serve(async (req) => {
       allMaterial.push(...fixture.material);
     }
 
-    // ── IS THERE ENOUGH NEWS TO PRINT? ───────────────────────────────────
-    // Sufficiency is the paper's own established fullness — a headliner and two secondary
-    // stories — measured in distinct developments, not in source rows and not in a fixed
-    // article quota (see origin.ts). Several records describing one development are one
-    // story; a substantial development may support more than one article.
+    // ── WHAT THE NEWSROOM HAS, AND HOW IT DECIDES WHAT TO PRINT ──────────
+    // Sufficiency is an editorial judgement, made from the significance, substance,
+    // variety and reporting potential of what actually happened — never from a count of
+    // records, developments, articles or words.
     //
-    //   sufficient      → report the real stories, exactly as they are (unchanged path)
-    //   eligible, thin  → report them AND fill the issue from the newsroom's own list
-    //   nothing at all  → the existing complete autonomous edition (unchanged)
-    const coverage = assessStoryCoverage(allMaterial);
-    const useFallback = allMaterial.length === 0;
-    const useSupplement = !useFallback && !coverage.sufficient;
+    // The plan groups the records that describe the same development and gives each
+    // development a key. That key is the ONLY provenance the writer returns; the newsroom
+    // itself attaches the ids and the people (see origin.ts), so generated prose, a
+    // repeated title or the writer's own declaration can never authenticate an association.
+    const plan = buildEditionPlan(allMaterial);
+    const hasMaterial = allMaterial.length > 0;
+    const useFallback = !hasMaterial;
+    const useSupplement = hasMaterial;
 
     if (useFallback && mode === 'manual_refresh' && !dryRun) {
       // A refresh that finds nothing must never publish an empty edition: an empty
@@ -486,92 +487,6 @@ Deno.serve(async (req) => {
       };
     }
 
-    // ── LLM: WRITE ACTUAL NEWSPAPER ARTICLES ──────────────────────────────
-    const storyEventPrompt = `You are the editor of a weekly community newspaper called "The Weekly." Your job is to write actual newspaper articles from the qualifying world events provided below.
-
-EDITORIAL RULES — VIOLATING THESE IS A SYSTEM FAILURE:
-1. Write ACTUAL NEWSPAPER ARTICLES, not summaries, database descriptions, or AI output. Articles should read like a real small-town newspaper written for people living in this world.
-2. Use a BELIEVABLE NEWSPAPER VOICE. Explain what happened, who was involved, where and when (if relevant), and why the story is noteworthy. Write in third person, past tense.
-3. Keep articles SHORT. This is a quick-read newspaper:
-   - Headliner: 2-3 short paragraphs (3-5 sentences each)
-   - Feature/secondary articles: 1-2 short paragraphs
-   - Around Town items: 1 sentence each
-4. Select the MOST NEWSWORTHY story as the headliner — based on the significance of what happened, NOT the fame of the character involved. A community event with broad impact is more newsworthy than a famous character's routine appearance.
-5. DO NOT FABRICATE stories. Only use the provided events. If there isn't material for a section, leave that section's array empty.
-6. DO NOT force every section to have content. Sections should be populated according to the actual qualifying activity.
-6b. CHARACTER IDS: The source events include character_id fields with actual database IDs. You MUST return those exact ID values in the "character_ids" array — do NOT return character names as IDs. The character_ids array must contain the actual ID strings from the source data (e.g. "6a80c96f7df8aa5403dec235"), not names like "Ethan Thompson" or "Test Character A".
-7. IMAGE GENERATION — TWO SEPARATE DECISIONS:
-   DECISION 1 — Should this article have an image?
-     - The headliner MUST have an image_prompt (required).
-     - Sections: ONLY include an image_prompt when the article is a feature-tier story that naturally warrants a photograph. Most sections should have image_prompt set to null. Do NOT give every section an image.
-   DECISION 2 — If an image is present, does it depict an established character?
-     - Set "image_depicts_characters" to true if the photograph is intended to visibly depict one or more established characters named in the article (e.g. a portrait, a photo of the character at an event, a character on a campaign shoot).
-     - Set it to false if the image is a general environmental/crowd photograph where no particular established character is intended to be identifiable (e.g. a wide shot of a festival, a building exterior, a crowd scene).
-     - An article about one or more specific established characters depicts them: set it to true. It is false only for a genuinely general environmental or crowd photograph of no particular person.
-   When image_depicts_characters is true:
-   - The image_prompt MUST name each established character who appears in the photograph, using the exact name used in the article (one to three people). The name identifies WHO is in the frame; their face, hair, skin tone and build still come only from their attached reference imagery.
-   - The image_prompt MUST describe the event or moment the article reports, so the photograph and the article show the same thing.
-   - The image_prompt MUST describe the scene, activity, environment, location, pose, and editorial composition — WHAT is happening and WHERE.
-   - The image_prompt MUST NOT describe the character's physical appearance (face, hair, build, race, age, etc.). Character visual identity is supplied separately from authoritative reference imagery. Describing physical appearance causes the image generator to invent a generic person.
-   - The image_prompt MAY describe clothing when the article/event specifically establishes what the character is wearing (e.g. a campaign outfit, a performance costume). Otherwise leave clothing to the character's established appearance.
-   When image_depicts_characters is false:
-   - The image_prompt should describe the general event scene, atmosphere, and environment without claiming any particular person is an established character.
-8. Generate a fictional byline (reporter name) and role for each article. Use realistic names, not character names from the world.
-9. PREVIOUSLY REPORTED stories: if a story was previously reported and has a NEW DEVELOPMENT this week, write about the development — do NOT pretend the story just began. If there is no new development, exclude it.
-10. Categories:
-    - community_spotlight: community participation, local figures, achievements, activism, performances, charity, fashion shows
-    - campaign_watch: advertising campaigns, commercial work, marketing, promotional appearances, photo campaigns
-    - neighborhood_news: community fairs, gatherings, neighborhood events, public activities, local developments
-11. Write a subtitle (deck) for the headliner — a single sentence expanding on the headline.
-12. Include a pull_quote for the headliner if the article naturally contains a quotable sentiment. Otherwise set to null.
-13. For "around_town": collect brief 1-sentence news items from smaller events that don't warrant full articles. If none, return empty array.
-
-PREVIOUSLY REPORTED HEADLINES (for continuity reference):
-${JSON.stringify(previousHeadlines.slice(0, 10), null, 2)}
-
-QUALIFYING WORLD EVENTS FOR THIS EDITION:
-${JSON.stringify(allMaterial, null, 2)}
-
-Return JSON with this exact structure:
-{
-  "headliner": {
-    "title": "ALL-CAPS HEADLINE",
-    "subtitle": "Subtitle sentence",
-    "body": "2-3 paragraphs of actual newspaper writing separated by \\n\\n",
-    "byline": "Reporter Name",
-    "role": "Staff Writer",
-    "pull_quote": "A quotable line from the article or null",
-    "image_prompt": "Scene/activity/environment description. Do NOT describe character physical appearance — identity comes from reference imagery.",
-    "image_depicts_characters": true | false,
-    "image_caption": "Caption for the image",
-    "category": "community_spotlight|campaign_watch|neighborhood_news",
-    "character_ids": ["..."],
-    "character_names": ["..."],
-    "story_event_ids": ["..."]
-  } | null,
-  "sections": [
-    {
-      "category": "community_spotlight|campaign_watch|neighborhood_news",
-      "title": "Article headline",
-      "body": "1-2 paragraphs of actual newspaper writing",
-      "byline": "Reporter Name",
-      "role": "Staff Writer",
-      "image_prompt": "Scene/activity/environment description. ONLY for feature-tier stories that warrant a photo — null for most sections. Do NOT describe character physical appearance." | null,
-      "image_depicts_characters": true | false,
-      "image_caption": "Caption or null",
-      "character_ids": ["..."],
-      "character_names": ["..."],
-      "story_event_ids": ["..."],
-      "impact_tier": "feature|secondary|minor_mention"
-    }
-  ],
-  "around_town": [
-    { "text": "Brief 1-sentence news item" }
-  ]
-}
-
-If no story is strong enough to be a headliner, set headliner to null.`;
-
     // ── THE FALLBACK EDITION — ORIGINAL REPORTING, ESTABLISHED WORLD ──────
     // Reached only when no eligible Public Story Event exists. The editorial direction
     // lives in fallbackPrompt.ts: original stories set in the authorized places, with
@@ -584,9 +499,9 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // issue, and never let an original article touch an established person. No instruction
     // telling the writer to invent nothing is ever combined with one telling it to invent
     // something, so there is nothing for the writer to reconcile.
-    const llmPrompt = useFallback || useSupplement
-      ? buildFallbackPrompt(fallbackContext, { actualStories: useSupplement ? allMaterial : null })
-      : storyEventPrompt;
+    const llmPrompt = buildFallbackPrompt(fallbackContext, {
+      actualStories: hasMaterial ? plan.developments : null,
+    });
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
@@ -606,10 +521,9 @@ If no story is strong enough to be a headliner, set headliner to null.`;
               image_depicts_characters: { type: "boolean" },
               image_caption: { type: "string" },
               category: { type: "string" },
-              character_ids: { type: "array", items: { type: "string" } },
-              character_names: { type: "array", items: { type: "string" } },
-              story_event_ids: { type: "array", items: { type: "string" } },
-              is_original_reporting: { type: "boolean" },
+              // The one piece of provenance the writer may return. The newsroom attaches the
+              // real ids and people from its own plan — the writer never supplies them.
+              source_key: { type: ["string", "null"] },
             }
           },
           sections: {
@@ -625,10 +539,7 @@ If no story is strong enough to be a headliner, set headliner to null.`;
                 image_prompt: { type: ["string", "null"] },
                 image_depicts_characters: { type: "boolean" },
                 image_caption: { type: ["string", "null"] },
-                character_ids: { type: "array", items: { type: "string" } },
-                character_names: { type: "array", items: { type: "string" } },
-                story_event_ids: { type: "array", items: { type: "string" } },
-                is_original_reporting: { type: "boolean" },
+                source_key: { type: ["string", "null"] },
                 impact_tier: { type: "string" },
               }
             }
@@ -652,10 +563,9 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // story is never stripped — including one whose returned associations were incomplete,
     // which the existing recovery pathway still resolves — and an original article can
     // never acquire an established person, whatever ids or names it came back with.
-    const editionData = classifyEditionArticles(llmResult, {
-      supplement: useSupplement,
-      material: allMaterial,
-    });
+    // Associations are attached here, from the plan — never from anything the writer said
+    // about itself or about the article's own words.
+    const editionData = classifyEditionArticles(llmResult, { plan });
 
     // ── AUTHORITATIVE PARTICIPANTS, FROM THE SOURCE RECORDS ──────────────
     // The Weekly already knows which established characters each story involved:
@@ -922,11 +832,20 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
 
     // ── VERIFICATION RUN: REPORT, WRITE NOTHING ───────────────────────────
     if (dryRun) {
+      const finishedArticles = [editionData.headliner, ...(editionData.sections || [])].filter(Boolean);
+      const originalCount = finishedArticles.filter(isOriginalReporting).length;
       return Response.json({
         success: true,
         dry_run: true,
-        branch: useFallback ? 'complete_autonomous' : useSupplement ? 'supplement' : 'sufficient',
-        coverage,
+        branch: finishedArticles.length === 0
+          ? 'empty'
+          : originalCount === finishedArticles.length
+            ? 'complete_autonomous'
+            : originalCount === 0
+              ? 'sufficient'
+              : 'supplement',
+        established_articles: finishedArticles.length - originalCount,
+        original_articles: originalCount,
         prompt_chars: llmPrompt.length,
         has_conflicting_instructions: /DO NOT FABRICATE[\s\S]*SUPPLEMENT/i.test(llmPrompt),
         around_town_count: (editionData.around_town || []).length,

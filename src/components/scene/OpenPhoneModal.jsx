@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { MessageCircle, Gamepad2, Camera, MapPin, CalendarDays, Images, Newspaper, X, Wifi, BatteryFull, Sofa } from "lucide-react";
+import { MessageCircle, Gamepad2, Camera, MapPin, CalendarDays, Images, Newspaper, X, Wifi, BatteryFull, Sofa, Tv, Music } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import PocketMessageApp from "@/components/scene/phone/PocketMessageApp";
 import PhoneGamesApp from "@/components/scene/phone/PhoneGamesApp";
@@ -57,6 +57,10 @@ export default function OpenPhoneModal({
     // Interior design lives in the app drawer beside the existing games. A challenge is free
     // and never touches a location; decorating a real room opens the same studio on that room.
     { id: "design", label: "Interior Design", Icon: Sofa, tint: "from-teal-400 to-cyan-700" },
+    // Television opens the same schedule the Watch Party plays, and Radio the same music
+    // ecosystem — from inside the phone, without a second source of either.
+    { id: "television", label: "Television", Icon: Tv, tint: "from-indigo-400 to-violet-700" },
+    { id: "music", label: "Radio", Icon: Music, tint: "from-rose-400 to-fuchsia-700" },
   ];
 
   const openApp = (id) => {
@@ -67,6 +71,16 @@ export default function OpenPhoneModal({
     if (id === "design") {
       onClose?.();
       navigate("/design-studio?mode=recreation");
+      return;
+    }
+    if (id === "television") {
+      onClose?.();
+      navigate("/television");
+      return;
+    }
+    if (id === "music") {
+      onClose?.();
+      navigate("/music");
       return;
     }
     setScreen(id);

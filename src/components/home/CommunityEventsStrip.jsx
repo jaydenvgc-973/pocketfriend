@@ -44,6 +44,7 @@ import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { Calendar, MapPin, Users, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { buildDefaultCommunityEvents, EVENT_TYPE_ICONS, DEFAULT_EVENT_LIFECYCLE_MS } from '@/lib/defaultCommunityEvents';
+import CommunityEntertainmentControl from '@/components/community/CommunityEntertainmentControl';
 import CommunityActivityStoryEventModal from '@/components/home/CommunityActivityStoryEventModal';
 
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
@@ -660,6 +661,9 @@ export default function CommunityEventsStrip({ currentUser, characters = [], all
                   Vibe: <span className="text-foreground/70">{event.vibe}</span>
                 </p>
               )}
+
+              {/* An entertainment event can actually happen, with the people who are there */}
+              <CommunityEntertainmentControl event={event} />
 
               {/* Inline diagnostic panel */}
               {isShowingDiagnostic && allDiagnostics.length > 0 && (

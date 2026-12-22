@@ -333,10 +333,13 @@ export default function GatheringRoom() {
   const handleStartWatchParty = async (data) => {
     await base44.functions.invoke("setGatheringRoomMedia", {
       gathering_room_id: roomId,
-      media_type: "video",
-      url: data.url,
+      // A watch party plays either a pasted video link or a DiGiSideLife program — the same
+      // shared media state either way, so every occupant watches the same thing.
+      media_type: data.media_type || "video",
+      url: data.url || null,
       title: data.title,
-      embed_type: data.embed_type,
+      embed_type: data.embed_type || null,
+      program_id: data.program_id || null,
     });
     refetchRoom();
   };

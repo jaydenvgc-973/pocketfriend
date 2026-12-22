@@ -89,19 +89,10 @@ export function resolveArticleParticipants(article: any, index: ParticipantIndex
     if (LOOKS_LIKE_ID.test(value)) ids.add(value);
   }
 
-  // No authoritative story link survived onto the article: identify its people by the
-  // exact names the source records already carry. Still resolved to real records — never
-  // to a name the image generator has to guess at.
-  if (linkedSources.length === 0 && ids.size === 0) {
-    const prose = normalizeText([article?.title, article?.subtitle, article?.body].filter(Boolean).join(' '));
-    if (prose) {
-      for (const [id, name] of knownPeople) {
-        const wanted = normalizeText(name);
-        if (wanted && prose.includes(wanted)) ids.add(id);
-      }
-    }
-  }
-
+  // Nothing is ever identified from the article's prose. Its associations are attached
+  // structurally by the newsroom from its own plan (see origin.ts), so an article with no
+  // authoritative link has no established participant — a name appearing in generated
+  // text is not evidence of anything.
   return [...ids];
 }
 

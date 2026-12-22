@@ -1,0 +1,120 @@
+{
+  "name": "MusicCatalogEntry",
+  "type": "object",
+  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.is_official": true
+        },
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "The song's title, as the catalog names it."
+    },
+    "artist_name": {
+      "type": "string",
+      "description": "The artist as the catalog names them. When the song belongs to an in-world celebrity this is that celebrity's established name."
+    },
+    "artist_character_id": {
+      "type": "string",
+      "description": "The established in-world character this music belongs to, when it does. The song becomes part of that character's catalog \u2014 no duplicate character or artist identity is ever created."
+    },
+    "album": {
+      "type": "string"
+    },
+    "genre": {
+      "type": "string"
+    },
+    "release_year": {
+      "type": "number"
+    },
+    "duration_seconds": {
+      "type": "number"
+    },
+    "url": {
+      "type": "string",
+      "description": "The link exactly as it was added."
+    },
+    "embed_url": {
+      "type": "string",
+      "description": "The player link used for playback (Spotify, YouTube or SoundCloud embed). Empty when the provider cannot be embedded."
+    },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "spotify",
+        "youtube",
+        "soundcloud",
+        "other"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "orange",
+        "gray"
+      ]
+    },
+    "is_official": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when this entry is part of the collective official catalog. Only murqart@gmail.com and adobevgc@gmail.com may create or change an official entry; both manage the same collective catalog."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account that added this entry."
+    },
+    "added_by_email": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "artist_name",
+    "url",
+    "is_official",
+    "owner_email"
+  ]
+}

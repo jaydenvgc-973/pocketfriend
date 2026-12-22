@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { X, Play, AlertTriangle, Tv, Loader2, Video, Square, Eye, EyeOff, ChevronUp, ChevronDown, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { sanitizeVideoInput } from "@/lib/videoEmbedSanitizer";
+import { base44 } from "@/api/base44Client";
+import TelevisionPlayer from "@/components/television/TelevisionPlayer";
 
 /**
  * GatheringRoomWatchParty
@@ -39,13 +41,37 @@ export default function GatheringRoomWatchParty({
   const [isStarting, setIsStarting] = useState(false);
 
   const activeMedia = room?.active_media;
-  const hasActiveVideo = activeMedia && activeMedia.media_type === "video" && activeMedia.url;
+  // Shared media is watchable whether it is a pasted video link or a DiGiSideLife program.
+  const isProgram = activeMedia?.media_type === "program" && !!activeMedia?.program_id;
+  const hasActiveVideo = !!activeMedia && (isProgram || (activeMedia.media_type === "video" && !!activeMedia.url));
   const sceneImage = room?.scene_image_url || room?.image_url;
+  const [programs, setPrograms] = useState([]);
+  const [activeProgram, setActiveProgram] = useState(null);
 
   // Reset local states when shared media is cleared by anyone.
   useEffect(() => {
     if (!hasActiveVideo) setIsWatching(false);
   }, [hasActiveVideo]);
+
+  // The guide is read when the panel opens — opening it changes nothing.
+  useEffect(() => {
+    if (!showInputPanel) return;
+    let cancelled = false;
+    base44.entities.TelevisionProgram.list("-created_date", 12)
+      .then((list) => { if (!cancelled) setPrograms(list || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [showInputPanel]);
+
+  // Everyone in the room watches the same program record.
+  useEffect(() => {
+    if (!isProgram) { setActiveProgram(null); return; }
+    let cancelled = false;
+    base44.entities.TelevisionProgram.get(activeMedia.program_id)
+      .then((record) => { if (!cancelled) setActiveProgram(record); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isProgram, activeMedia?.program_id]);
 
   // ── Start a watch party — same sanitizer + same provider handling as Scenes ──
   const handleStart = async () => {
@@ -69,6 +95,21 @@ export default function GatheringRoomWatchParty({
       setRawInput("");
       setTitle("");
       setVideoType("");
+      onCloseInputPanel();
+    } catch (err) {
+      setError("Failed to start watch party");
+    }
+    setIsStarting(false);
+  };
+
+  // ── Start watching a DiGiSideLife program — the same shared media state as a video link ──
+  const startProgram = async (program) => {
+    setIsStarting(true);
+    setError(null);
+    try {
+      await onStartWatchParty({ media_type: "program", program_id: program.id, title: program.title });
+      setIsWatching(true);
+      setIsSceneCollapsed(false);
       onCloseInputPanel();
     } catch (err) {
       setError("Failed to start watch party");
@@ -151,6 +192,33 @@ export default function GatheringRoomWatchParty({
                   <Button onClick={handleStart} disabled={!rawInput.trim() || isStarting} className="w-full rounded-xl" size="sm">
                     {isStarting ? <><Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Starting…</> : <><Play className="w-4 h-4 mr-1.5" /> Start Watching</>}
                   </Button>
+
+                  {/* ── DiGiSideLife television — the same programs, played for the room ── */}
+                  <div className="pt-3 mt-1 border-t border-zinc-800 space-y-2">
+                    <div className="flex items-center gap-1.5 text-white/80">
+                      <Tv className="w-3.5 h-3.5 text-primary" />
+                      <p className="text-[11px] font-medium">Or watch DiGiSideLife TV</p>
+                    </div>
+                    {programs.length === 0 ? (
+                      <p className="text-[10px] text-white/40">Nothing is scheduled yet. Programs can be put on air from Television.</p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {programs.map((program) => (
+                          <button
+                            key={program.id}
+                            onClick={() => startProgram(program)}
+                            disabled={isStarting}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-primary/60 transition-colors disabled:opacity-60"
+                          >
+                            <p className="text-[11px] text-white truncate">{program.title}</p>
+                            <p className="text-[9px] text-white/50 truncate">
+                              {program.channel}{program.kind === "weekly_broadcast" ? " · The Weekly Broadcast" : ""}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -158,7 +226,9 @@ export default function GatheringRoomWatchParty({
             {/* Player — EXACT same rendering as WatchVideoPanel */}
             {showVideoPlayer && (
               <div className="absolute inset-0">
-                {activeMedia.embed_type === "iframe" ? (
+                {isProgram ? (
+                  <TelevisionPlayer program={activeProgram} compact onClose={() => setIsWatching(false)} />
+                ) : activeMedia.embed_type === "iframe" ? (
                   <iframe
                     src={activeMedia.url}
                     className="w-full h-full"

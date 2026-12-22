@@ -1,0 +1,208 @@
+{
+  "name": "TelevisionProgram",
+  "type": "object",
+  "description": "One program in the world's television schedule. A program is a sequence of segments the television player presents as coordinated image, caption and spoken narration \u2014 no video generation and no paid rendering. A weekly_broadcast program is built from a published edition of The Weekly and keeps that edition's own associations; every other kind is entertainment programming, whose presenters and discussion exist only inside the program and never become a character's history, relationships or an established event.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "data.is_network": true
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "weekly_broadcast",
+        "talk_show",
+        "interview",
+        "lifestyle",
+        "sports",
+        "talent_show",
+        "community"
+      ],
+      "enumColors": [
+        "purple",
+        "blue",
+        "blue",
+        "pink",
+        "green",
+        "yellow",
+        "orange"
+      ],
+      "description": "weekly_broadcast = The Weekly's own broadcast, built from a published edition. community = a broadcast of an actual community entertainment event. The rest are studio entertainment programming."
+    },
+    "channel": {
+      "type": "string",
+      "description": "The channel the program airs on (e.g. 'DiGi One', 'DiGi Culture')."
+    },
+    "air_date": {
+      "type": "string",
+      "format": "date",
+      "description": "The Eastern date the program airs."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "The account whose schedule this program belongs to."
+    },
+    "is_network": {
+      "type": "boolean",
+      "default": false,
+      "description": "True for programming shared across accounts (a community broadcast). It never grants editing."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "draft"
+      ],
+      "default": "ready",
+      "enumColors": [
+        "green",
+        "gray"
+      ]
+    },
+    "synopsis": {
+      "type": "string",
+      "description": "One or two sentences describing the program, as a listings magazine would print it."
+    },
+    "host_name": {
+      "type": "string"
+    },
+    "guest_names": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "source_edition_id": {
+      "type": "string",
+      "description": "The Weekly edition this broadcast presents. Empty for studio programming."
+    },
+    "edition_number": {
+      "type": "number"
+    },
+    "source_event_id": {
+      "type": "string",
+      "description": "The CommunityEvent this broadcast covers. Empty for studio programming."
+    },
+    "related_character_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Established characters this program actually concerns. For a broadcast these are the edition's own participants, carried from the publication; entertainment programming carries none, because nobody in it is an established person."
+    },
+    "related_location_id": {
+      "type": "string"
+    },
+    "related_location_name": {
+      "type": "string"
+    },
+    "segments": {
+      "type": "array",
+      "default": [],
+      "description": "The program, in order. Each segment is one piece of presentation: a title card, a report, a conversation, a performance, a highlight, a sign-off.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "title_card",
+              "report",
+              "conversation",
+              "performance",
+              "highlight",
+              "listing",
+              "sign_off"
+            ]
+          },
+          "heading": {
+            "type": "string",
+            "description": "The on-screen heading for this segment."
+          },
+          "on_screen_text": {
+            "type": "string",
+            "description": "The lower-third caption shown while the segment plays."
+          },
+          "narration": {
+            "type": "string",
+            "description": "What is spoken during this segment, read aloud by the player."
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Who is speaking, when the segment has a voice other than the presenter."
+          },
+          "image_url": {
+            "type": "string",
+            "description": "A frame already in the world \u2014 a publication photograph, a location image, a room image. Empty for a graphic title card."
+          },
+          "caption": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "description": "How long the segment holds when its narration is muted or unavailable."
+          }
+        },
+        "required": [
+          "kind",
+          "narration"
+        ]
+      }
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "title",
+    "kind",
+    "owner_email",
+    "segments"
+  ]
+}

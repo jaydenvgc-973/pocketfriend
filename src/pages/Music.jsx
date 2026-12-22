@@ -1,0 +1,141 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { base44 } from "@/api/base44Client";
+import { ArrowLeft, Radio, Music2, Loader2, Trash2 } from "lucide-react";
+import RadioPlayer from "@/components/music/RadioPlayer";
+import MusicAddForm from "@/components/music/MusicAddForm";
+
+/**
+ * Music — one music ecosystem, two availabilities.
+ *
+ * The official catalog is the collective one: every account hears it on the radio, and only
+ * the two authorized administrative accounts can add to it. Personal music belongs to the
+ * account that added it and never reaches the collective catalog or the collective radio.
+ *
+ * Externally shared music in Chat, Text and Watch Party is untouched: a link shared there
+ * does not become a catalog entry, and this page never changes it.
+ */
+const OFFICIAL_CATALOG_ADMINS = ["murqart@gmail.com", "adobevgc@gmail.com"];
+
+export default function Music() {
+  const navigate = useNavigate();
+  const [me, setMe] = useState(null);
+  const [characters, setCharacters] = useState([]);
+  const [official, setOfficial] = useState([]);
+  const [personal, setPersonal] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    const user = await base44.auth.me().catch(() => null);
+    setMe(user);
+    const [officialEntries, myEntries, myCharacters] = await Promise.all([
+      base44.entities.MusicCatalogEntry.filter({ is_official: true }, "-created_date", 100).catch(() => []),
+      user ? base44.entities.MusicCatalogEntry.filter({ owner_email: user.email, is_official: false }, "-created_date", 100).catch(() => []) : [],
+      user ? base44.entities.Character.filter({ owner_email: user.email }, "name", 200).catch(() => []) : [],
+    ]);
+    setOfficial(officialEntries);
+    setPersonal(myEntries);
+    setCharacters((myCharacters || []).filter((c) => c.life_status !== "deceased"));
+    setLoading(false);
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const isAdmin = !!me && OFFICIAL_CATALOG_ADMINS.includes(String(me.email || "").toLowerCase());
+
+  const remove = async (entry) => {
+    await base44.functions.invoke("manageMusicCatalog", { action: "delete", id: entry.id }).catch(() => null);
+    setPersonal((current) => current.filter((e) => e.id !== entry.id));
+    setOfficial((current) => current.filter((e) => e.id !== entry.id));
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="sticky top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border px-3 py-2.5 flex items-center gap-2">
+        <button onClick={() => navigate(-1)} className="text-muted-foreground hover:text-foreground" title="Back">
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+        <Music2 className="w-4 h-4 text-primary" />
+        <div className="flex-1 min-w-0">
+          <h1 className="text-sm font-bold text-foreground">Music &amp; Radio</h1>
+          <p className="text-[10px] text-muted-foreground">{official.length} in the collective catalog</p>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : (
+        <div className="p-3 space-y-4 max-w-2xl mx-auto">
+          <RadioPlayer tracks={official} title="DiGi Radio · Collective" />
+
+          <section className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-primary" />
+              <h2 className="text-xs font-bold text-foreground uppercase tracking-wide">Official catalog</h2>
+            </div>
+            {isAdmin ? (
+              <MusicAddForm isOfficial characters={characters} onAdded={(entry) => setOfficial((current) => [entry, ...current])} />
+            ) : (
+              <p className="text-[10px] text-muted-foreground">
+                The official catalog is managed by the two authorized administrative accounts.
+              </p>
+            )}
+            {official.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">The catalog is empty.</p>
+            ) : (
+              <div className="space-y-1">
+                {official.map((entry) => (
+                  <div key={entry.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border">
+                    <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-foreground truncate">{entry.title}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {entry.artist_name}{entry.genre ? ` · ${entry.genre}` : ""}
+                      </p>
+                    </div>
+                    {isAdmin && (
+                      <button onClick={() => remove(entry)} title="Remove" className="text-muted-foreground hover:text-destructive">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <Music2 className="w-3.5 h-3.5 text-primary" />
+              <h2 className="text-xs font-bold text-foreground uppercase tracking-wide">My music</h2>
+            </div>
+            <MusicAddForm characters={characters} onAdded={(entry) => setPersonal((current) => [entry, ...current])} />
+            <p className="text-[10px] text-muted-foreground">
+              Personal music stays in your account. It is never added to the collective catalog or the collective radio.
+            </p>
+            {personal.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">You have not added any music yet.</p>
+            ) : (
+              <div className="space-y-1">
+                {personal.map((entry) => (
+                  <div key={entry.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border">
+                    <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-foreground truncate">{entry.title}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{entry.artist_name}</p>
+                    </div>
+                    <button onClick={() => remove(entry)} title="Remove" className="text-muted-foreground hover:text-destructive">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

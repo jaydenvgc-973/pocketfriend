@@ -1,0 +1,44 @@
+{
+  "name": "Community Entertainment \u2014 Evening Shows (Daily)",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "community_entertainment_evening_shows",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "stage_tonights_shows": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "runScheduledCommunityEntertainment"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Stage tonight's shows",
+            "description": "Today's entertainment events, for their own accounts"
+          }
+        }
+      }
+    ]
+  },
+  "description": "Stages today's community entertainment events for the accounts that own them, so characters take part whether or not anyone is in the app.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 20 * * *",
+      "one_time_date": null,
+      "timezone": "America/New_York",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  }
+}

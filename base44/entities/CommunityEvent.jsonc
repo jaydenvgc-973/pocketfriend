@@ -24,6 +24,96 @@
       "default": "social",
       "description": "Category of event"
     },
+    "entertainment_format": {
+      "type": "string",
+      "enum": [
+        "talent_show",
+        "concert",
+        "comedy_night",
+        "competition",
+        "showcase",
+        "open_mic"
+      ],
+      "enumColors": [
+        "yellow",
+        "pink",
+        "purple",
+        "green",
+        "orange",
+        "blue"
+      ],
+      "description": "The kind of entertainment this event actually stages, when it stages one. Empty for an event that is only an announcement or a gathering. An entertainment event can be run for the people who are really at its location, and the evening is recorded through the existing participation, memory and television pathways."
+    },
+    "outcome": {
+      "type": "object",
+      "description": "What actually happened when the entertainment event was run. Empty until it has happened. The event stays one record: its outcome lives here, no duplicate Story Event is created, and attendance alone never becomes public recognition.",
+      "properties": {
+        "ran_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "host_character_id": {
+          "type": "string"
+        },
+        "host_character_name": {
+          "type": "string"
+        },
+        "winner_character_id": {
+          "type": "string"
+        },
+        "winner_character_name": {
+          "type": "string"
+        },
+        "performances": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "properties": {
+              "character_id": {
+                "type": "string"
+              },
+              "character_name": {
+                "type": "string"
+              },
+              "act": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "placements": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "properties": {
+              "character_id": {
+                "type": "string"
+              },
+              "character_name": {
+                "type": "string"
+              },
+              "place": {
+                "type": "number"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "attendance_count": {
+          "type": "number"
+        }
+      }
+    },
     "source": {
       "type": "string",
       "enum": [

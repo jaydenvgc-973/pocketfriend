@@ -21,6 +21,7 @@ Deno.serve(async (req) => {
     const thumbnail = body.thumbnail || null;
     const description = body.description || null;
     const embedType = body.embed_type || null; // 'iframe' | 'video' — for playback rendering
+    const programId = body.program_id || null; // set when the room is watching a DiGiSideLife program
 
     if (!gatheringRoomId) {
       return Response.json({ error: 'Missing gathering_room_id' }, { status: 400 });
@@ -52,6 +53,7 @@ Deno.serve(async (req) => {
       thumbnail,
       description,
       embed_type: embedType,
+      program_id: programId,
       started_at: nowIso,
       started_by_participant_name: senderName,
     };
