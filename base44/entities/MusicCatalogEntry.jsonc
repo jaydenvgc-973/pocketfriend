@@ -1,7 +1,7 @@
 {
   "name": "MusicCatalogEntry",
   "type": "object",
-  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
+  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. A song may carry an external link or an uploaded audio file; both are played by the same radio player, inside the app. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -71,13 +71,34 @@
     "duration_seconds": {
       "type": "number"
     },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "link",
+        "upload"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "link",
+      "description": "How the song is played: link = the entry's external player link. upload = the audio file stored with this entry, played directly by DiGiSideLife Radio without leaving the app."
+    },
+    "audio_file_uri": {
+      "type": "string",
+      "description": "The uploaded audio file, stored privately in this app's file storage. A private file uri, never a URL: a signed link is minted when the song is played. Only the two authorized administrative accounts may add one."
+    },
+    "audio_file_name": {
+      "type": "string",
+      "description": "The uploaded file's own name, kept for display."
+    },
     "url": {
       "type": "string",
-      "description": "The link exactly as it was added."
+      "description": "The link exactly as it was added. Empty for an uploaded song, which needs no external link."
     },
     "embed_url": {
       "type": "string",
-      "description": "The player link used for playback (Spotify, YouTube or SoundCloud embed). Empty when the provider cannot be embedded."
+      "description": "The player link used for playback (Spotify, YouTube or SoundCloud embed). Empty when the provider cannot be embedded, and empty for an uploaded song."
     },
     "provider": {
       "type": "string",
@@ -113,7 +134,6 @@
   "required": [
     "title",
     "artist_name",
-    "url",
     "is_official",
     "owner_email"
   ]

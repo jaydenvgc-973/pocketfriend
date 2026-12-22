@@ -28,14 +28,21 @@ export default function Music() {
   const load = async () => {
     const user = await base44.auth.me().catch(() => null);
     setMe(user);
-    const [officialEntries, myEntries, myCharacters] = await Promise.all([
+    // The two authorized administrative accounts manage one shared catalog, so their
+    // character picker reaches every established character, not only their own account's.
+    const isCatalogAdmin = !!user && OFFICIAL_CATALOG_ADMINS.includes(String(user.email || "").toLowerCase());
+    const [officialEntries, myEntries, myCharacters, allCharacters] = await Promise.all([
       base44.entities.MusicCatalogEntry.filter({ is_official: true }, "-created_date", 100).catch(() => []),
       user ? base44.entities.MusicCatalogEntry.filter({ owner_email: user.email, is_official: false }, "-created_date", 100).catch(() => []) : [],
       user ? base44.entities.Character.filter({ owner_email: user.email }, "name", 200).catch(() => []) : [],
+      isCatalogAdmin ? base44.entities.Character.list("name", 400).catch(() => []) : [],
     ]);
+    const pickable = Array.from(
+      new Map([...(myCharacters || []), ...(allCharacters || [])].filter(Boolean).map((c) => [c.id, c])).values(),
+    );
     setOfficial(officialEntries);
     setPersonal(myEntries);
-    setCharacters((myCharacters || []).filter((c) => c.life_status !== "deceased"));
+    setCharacters(pickable.filter((c) => c.life_status !== "deceased"));
     setLoading(false);
   };
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Play, SkipBack, SkipForward, Shuffle, Music2, ExternalLink } from "lucide-react";
+import UploadedTrackPlayer from "@/components/music/UploadedTrackPlayer";
 
 /**
  * RadioPlayer — the collective radio.
@@ -45,7 +46,11 @@ export default function RadioPlayer({ tracks = [], title = "DiGi Radio" }) {
         <span className="text-[10px] text-muted-foreground">{position + 1} / {order.length}</span>
       </div>
 
-      {current.embed_url ? (
+      {current.audio_file_uri ? (
+        // An uploaded song is played here, by the radio itself — no external site, no
+        // third-party player.
+        <UploadedTrackPlayer key={current.id} entry={current} />
+      ) : current.embed_url ? (
         <div className="bg-black">
           {current.provider === "spotify" ? (
             <iframe
@@ -73,9 +78,11 @@ export default function RadioPlayer({ tracks = [], title = "DiGi Radio" }) {
         <div className="p-4 text-center bg-secondary/40">
           <Music2 className="w-6 h-6 text-muted-foreground/50 mx-auto mb-1.5" />
           <p className="text-[11px] text-muted-foreground">This entry has no playable player link.</p>
-          <a href={current.url} target="_blank" rel="noreferrer" className="text-[11px] text-primary inline-flex items-center gap-1 mt-1">
-            Open the link <ExternalLink className="w-3 h-3" />
-          </a>
+          {current.url && (
+            <a href={current.url} target="_blank" rel="noreferrer" className="text-[11px] text-primary inline-flex items-center gap-1 mt-1">
+              Open the link <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
       )}
 

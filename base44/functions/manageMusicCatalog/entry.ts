@@ -62,7 +62,17 @@ Deno.serve(async (req) => {
       const wantsOfficial = body.is_official === true;
 
       if (!title) return Response.json({ error: 'A song title is required.' }, { status: 400 });
-      if (!url) return Response.json({ error: 'A music link is required.' }, { status: 400 });
+
+      // An uploaded song is played by the radio itself from this app's own private storage,
+      // so it needs no external link. Only the two authorized administrative accounts may
+      // upload audio; every other account keeps adding music links.
+      const audioFileUri = String(body.audio_file_uri || '').trim();
+      if (audioFileUri && !isAdmin) {
+        return Response.json({ error: 'Only the authorized administrative accounts can upload music files.' }, { status: 403 });
+      }
+      if (!audioFileUri && !url) {
+        return Response.json({ error: 'A music link or an uploaded MP3 is required.' }, { status: 400 });
+      }
       if (wantsOfficial && !isAdmin) {
         return Response.json({ error: 'Only the authorized administrative accounts can add music to the official catalog.' }, { status: 403 });
       }
@@ -89,9 +99,12 @@ Deno.serve(async (req) => {
         genre: clean(body.genre) || null,
         release_year: Number(body.release_year) || null,
         duration_seconds: Number(body.duration_seconds) || null,
-        url,
-        embed_url,
-        provider,
+        source_type: audioFileUri ? 'upload' : 'link',
+        audio_file_uri: audioFileUri || null,
+        audio_file_name: audioFileUri ? (clean(body.audio_file_name) || null) : null,
+        url: audioFileUri ? '' : url,
+        embed_url: audioFileUri ? '' : embed_url,
+        provider: audioFileUri ? 'other' : provider,
         is_official: wantsOfficial,
         owner_email: user.email,
         added_by_email: user.email,
