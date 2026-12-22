@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { base44 } from "@/api/base44Client";
 import RadioPlayer from "@/components/music/RadioPlayer";
 import RadioMiniPlayer from "@/components/music/RadioMiniPlayer";
@@ -10,6 +11,12 @@ import RadioMiniPlayer from "@/components/music/RadioMiniPlayer";
  * or opening Scenes never unmounts the thing that is playing. The same player, the same
  * catalog and the same current position carry across pages; minimizing only changes how it
  * is drawn.
+ *
+ * WHERE IT IS DRAWN. A page may reserve its own place for it (Scenes does, directly above
+ * the communication controls) by registering a slot; the player is then drawn inside that
+ * place and takes real layout space, so it can never cover the message field. Every other
+ * page keeps the fixed dock. Either way it is the same player — the same element, the same
+ * song, the same position.
  */
 const RadioContext = createContext(null);
 
@@ -22,7 +29,10 @@ export function RadioPlayerProvider({ children }) {
   const [minimized, setMinimized] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [src, setSrc] = useState(null);
+  const [slotEl, setSlotEl] = useState(null);
   const audioRef = useRef(null);
+  const positionRef = useRef(0);
+  const mountedAtRef = useRef(0);
 
   const current = tracks[index] || null;
   const isUpload = !!current?.audio_file_uri;
@@ -46,6 +56,17 @@ export function RadioPlayerProvider({ children }) {
     else el.pause();
   }, [playing, src, current?.id]);
 
+  // The player is only re-created when it moves between the fixed dock and a page's own
+  // reserved area, so the position it had already reached is put back before it plays.
+  const attachAudio = useCallback((el) => {
+    audioRef.current = el;
+    if (!el) return;
+    mountedAtRef.current = Date.now();
+    if (positionRef.current > 0) {
+      try { el.currentTime = positionRef.current; } catch (_) { /* not seekable yet */ }
+    }
+  }, []);
+
   const openRadio = useCallback(async (list) => {
     // Already listening: opening the radio again only brings it back into view. The song,
     // its position and its playback are untouched.
@@ -54,7 +75,7 @@ export function RadioPlayerProvider({ children }) {
       ? list
       : await base44.entities.MusicCatalogEntry.filter({ is_official: true }, "-created_date", 100).catch(() => []);
     setTracks(entries || []);
-    setIndex(0);
+    setIndex(0); positionRef.current = 0;
     setActive(true);
     setMinimized(false);
     setPlaying((entries || []).length > 0);
@@ -64,16 +85,17 @@ export function RadioPlayerProvider({ children }) {
     setActive(false);
     setPlaying(false);
     setMinimized(false);
+    positionRef.current = 0;
   }, []);
 
   const next = useCallback(() => {
     setIndex((currentIndex) => (tracks.length ? (currentIndex + 1) % tracks.length : 0));
-    setPlaying(true);
+    setPlaying(true); positionRef.current = 0;
   }, [tracks.length]);
 
   const prev = useCallback(() => {
     setIndex((currentIndex) => (tracks.length ? (currentIndex - 1 + tracks.length) % tracks.length : 0));
-    setPlaying(true);
+    setPlaying(true); positionRef.current = 0;
   }, [tracks.length]);
 
   const value = {
@@ -90,78 +112,90 @@ export function RadioPlayerProvider({ children }) {
     togglePlay: () => setPlaying((p) => !p),
     next,
     prev,
+    // A page reserves its own place for the player and hands it over here.
+    registerSlot: setSlotEl,
   };
+
+  // The same player in both places. Nothing about it changes with the place it is drawn in.
+  const playerBody = (
+    <>
+      {minimized ? (
+        <RadioMiniPlayer
+          current={current}
+          playing={playing}
+          onTogglePlay={value.togglePlay}
+          onNext={next}
+          onExpand={value.expand}
+          onClose={closeRadio}
+        />
+      ) : (
+        <RadioPlayer
+          current={current}
+          playing={playing}
+          position={index + 1}
+          total={tracks.length}
+          onTogglePlay={value.togglePlay}
+          onNext={next}
+          onPrev={prev}
+          onMinimize={value.minimize}
+          onClose={closeRadio}
+          // Nothing about the song restarts when it is drawn small: the media surface
+          // below stays mounted in both states.
+          mediaHidden={false}
+        />
+      )}
+
+      <div className={minimized ? "h-0 overflow-hidden opacity-0" : "mt-1"}>
+        {isUpload ? (
+          <audio
+            ref={attachAudio}
+            src={src || undefined}
+            controls
+            className="w-full"
+            onEnded={next}
+            onPlay={() => setPlaying(true)}
+            // A pause that belongs to the player moving between its two homes is not the
+            // user stopping the music.
+            onPause={() => { if (Date.now() - mountedAtRef.current > 500) setPlaying(false); }}
+            onTimeUpdate={(e) => { positionRef.current = e.currentTarget.currentTime; }}
+          />
+        ) : current.embed_url ? (
+          <div className="bg-black rounded-xl overflow-hidden">
+            {current.provider === "spotify" ? (
+              <iframe
+                src={current.embed_url}
+                title={current.title}
+                className="w-full"
+                style={{ height: 152, border: 0 }}
+                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+              />
+            ) : (
+              <div className="aspect-video">
+                <iframe
+                  src={current.embed_url}
+                  title={current.title}
+                  className="w-full h-full"
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                />
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
 
   return (
     <RadioContext.Provider value={value}>
       {children}
-      {active && current && (
-        <div className="fixed inset-x-0 bottom-16 z-[65] pointer-events-none">
-          <div className="mx-auto w-full max-w-2xl px-2 pointer-events-auto">
-            {minimized ? (
-              <RadioMiniPlayer
-                current={current}
-                playing={playing}
-                onTogglePlay={value.togglePlay}
-                onNext={next}
-                onExpand={value.expand}
-                onClose={closeRadio}
-              />
-            ) : (
-              <RadioPlayer
-                current={current}
-                playing={playing}
-                position={index + 1}
-                total={tracks.length}
-                onTogglePlay={value.togglePlay}
-                onNext={next}
-                onPrev={prev}
-                onMinimize={value.minimize}
-                onClose={closeRadio}
-                // Nothing about the song restarts when it is drawn small: the media surface
-                // below stays mounted in both states.
-                mediaHidden={false}
-              />
-            )}
-
-            <div className={minimized ? "h-0 overflow-hidden opacity-0" : "mt-1"}>
-              {isUpload ? (
-                <audio
-                  ref={audioRef}
-                  src={src || undefined}
-                  controls
-                  className="w-full"
-                  onEnded={next}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                />
-              ) : current.embed_url ? (
-                <div className="bg-black rounded-xl overflow-hidden">
-                  {current.provider === "spotify" ? (
-                    <iframe
-                      src={current.embed_url}
-                      title={current.title}
-                      className="w-full"
-                      style={{ height: 152, border: 0 }}
-                      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    />
-                  ) : (
-                    <div className="aspect-video">
-                      <iframe
-                        src={current.embed_url}
-                        title={current.title}
-                        className="w-full h-full"
-                        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                        allowFullScreen
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </div>
+      {active && current && (slotEl
+        ? createPortal(<div className="w-full">{playerBody}</div>, slotEl)
+        : (
+          <div className="fixed inset-x-0 bottom-16 z-[65] pointer-events-none">
+            <div className="mx-auto w-full max-w-2xl px-2 pointer-events-auto">{playerBody}</div>
           </div>
-        </div>
-      )}
+        ))}
     </RadioContext.Provider>
   );
 }

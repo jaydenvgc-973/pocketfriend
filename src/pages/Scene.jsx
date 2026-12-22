@@ -227,7 +227,10 @@ export default function Scene() {
   // While the keyboard is open the screen is shorter: Scenes follows the visible area.
   const keyboardViewportHeight = useSceneViewportHeight();
   const narratorModeRef = useRef(narratorMode);
-  const sendMessageRef = useRef(null); const radio = useRadioPlayer(); const radioStateRef = useRef(radio); useEffect(() => { radioStateRef.current = radio; }, [radio]);
+  const sendMessageRef = useRef(null); const radio = useRadioPlayer(); const radioStateRef = useRef(radio); const radioSlotRef = useRef(null); useEffect(() => { radioStateRef.current = radio; }, [radio]);
+  // Digi Radio is drawn inside THIS page's own layout when it is open here — in the place
+  // reserved for it above the communication controls, never floating over them.
+  useEffect(() => { radio?.registerSlot?.(radioSlotRef.current); return () => radio?.registerSlot?.(null); }, [radio?.registerSlot, radio?.active]);
   const sendNarrationRef = useRef(null);
 
   const { user: currentUser } = useAuth();
@@ -2425,6 +2428,11 @@ export default function Scene() {
       )}
 
       <NPCEvolutionTracker messages={messages} selectedNpcs={selectedNpcs} currentUser={currentUser} locationName={location.name} onNpcSaved={(name) => setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `${name} has been saved to your world.`, timestamp: new Date().toISOString() }])} />
+      {/* Digi Radio's own place in this page's layout, directly above the communication
+          controls: minimizing or expanding it takes space from the feed, never from the
+          message field, Send, Narrative, Direct or Speak As. */}
+      {radio?.active && <div ref={radioSlotRef} className="flex-shrink-0 px-2 pt-1.5" />}
+
       {observeMode ? (
         <ObserveStageControls
           candidates={observeCandidates}
