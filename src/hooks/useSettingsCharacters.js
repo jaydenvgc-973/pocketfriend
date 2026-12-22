@@ -20,6 +20,9 @@ export function useSettingsCharacters(currentUser, moduleType) {
         ? base44.entities.Character.filter({ owner_email: currentUser.email }, "-created_date", 300)
         : [],
     enabled: !!currentUser?.email,
+    // Reused for a minute so moving between Settings pages does not re-list the same
+    // characters on every mount. An explicit invalidation still refreshes immediately.
+    staleTime: 60 * 1000,
   });
 
   // NPC fictitious via backend (catches service-created records not visible via RLS)
@@ -32,6 +35,7 @@ export function useSettingsCharacters(currentUser, moduleType) {
       return res?.data || { npcs: [] };
     },
     enabled: !!currentUser?.id,
+    staleTime: 60 * 1000,
   });
 
   // This key is shared with useOwnedCharacters, whose cached value is an object

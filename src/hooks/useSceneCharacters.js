@@ -22,7 +22,9 @@ export function useSceneCharacters(currentUser) {
       character_type: "active_created_character"
     }),
     enabled,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
 
   // Also fetches sharedLocationEmployees — admin-owned characters employed at
@@ -41,7 +43,9 @@ export function useSceneCharacters(currentUser) {
       };
     },
     enabled: enabledById,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
   const backendNpcFictitious = backendNpcData?.npcFictitious || [];
   const sharedLocationEmployees = backendNpcData?.sharedLocationEmployees || [];
@@ -54,7 +58,9 @@ export function useSceneCharacters(currentUser) {
       '-created_date', 300
     ),
     enabled,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
 
   const { data: familyByCreatedBy = [] } = useQuery({
@@ -64,7 +70,9 @@ export function useSceneCharacters(currentUser) {
       '-created_date', 300
     ),
     enabled,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
 
   const { data: familyByOwner = [] } = useQuery({
@@ -74,7 +82,9 @@ export function useSceneCharacters(currentUser) {
       '-created_date', 300
     ),
     enabled,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
 
   // REGULAR NPCs
@@ -93,7 +103,9 @@ export function useSceneCharacters(currentUser) {
       return rows || [];
     },
     enabled,
-    staleTime: 0,
+    // Short shared cache: re-entering the scene, or a remount, reuses what was just read
+    // instead of listing every character source again. Explicit invalidations still refresh.
+    staleTime: 30 * 1000,
   });
   // The household's assigned caregivers — the subset the child-supervision system maintains.
   const sceneCaregivers = npcRegularAll.filter((c) =>
