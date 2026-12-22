@@ -14,7 +14,7 @@ import { chooseContextualRabbitHole, chooseEstablishedOuting, resetContextualNam
 import { loadTimeAuthorities, characterClock } from './timeAuthority.ts';
 
 // The established urgency scale and per-need place evaluation, shared from one definition.
-import { urgencyLevel, highestUrgencyEntry, satisfactionQuality } from './needsEvaluation.ts';
+import { urgencyLevel, highestUrgencyEntry, satisfactionQuality, needsAtLeast } from './needsEvaluation.ts';
 
 let _timeAuthorities = null;
 
@@ -159,7 +159,9 @@ function computeStayProbability(char, vals, currentLoc, nowET, satQuality) {
   const hour = nowET.getHours();
   const isEvening = hour >= 17 && hour < 23;
   const isLate = hour >= 22 || hour < 5;
-  const urgentNeeds = Object.entries(vals).filter(([, v]) => urgencyLevel(v) >= 2);
+  // Each need is measured on its own scale: a pressing hygiene concern and a pressing mental
+  // concern are not the same pressure, and neither is read from the other's number.
+  const urgentNeeds = Object.entries(vals).filter(([k, v]) => urgencyLevel(v, k) >= 2);
   const urgentKeys = urgentNeeds.map(([k]) => k);
   const urgentCount = urgentNeeds.length;
 
@@ -396,13 +398,16 @@ function scoreLocation(location, char, vals, nowET) {
   const cat = location.category || 'generic';
   const se = char.social_energy || 'ambivert';
 
-  const hungerU  = urgencyLevel(vals.hunger);
-  const energyU  = urgencyLevel(vals.energy);
-  const socialU  = urgencyLevel(vals.social);
-  const healthU  = urgencyLevel(vals.health);
-  const mentalU  = urgencyLevel(vals.mental);
-  const hygieneU = urgencyLevel(vals.hygiene);
-  const comfortU = urgencyLevel(vals.comfort);
+  // Every level below is that need's own significance. 50 hygiene is ordinary and carries no
+  // pressure here; 50 mental is a critical concern and does. The scorer must never treat the
+  // two identically because the numbers match.
+  const hungerU  = urgencyLevel(vals.hunger, 'hunger');
+  const energyU  = urgencyLevel(vals.energy, 'energy');
+  const socialU  = urgencyLevel(vals.social, 'social');
+  const healthU  = urgencyLevel(vals.health, 'health');
+  const mentalU  = urgencyLevel(vals.mental, 'mental');
+  const hygieneU = urgencyLevel(vals.hygiene, 'hygiene');
+  const comfortU = urgencyLevel(vals.comfort, 'comfort');
 
   // ── ESTABLISHED SHOPPING INTEREST (existing traits + quirks) ────────────
   // A preference inside a destination the scorer is already choosing. It is only
@@ -976,7 +981,7 @@ Deno.serve(async (req) => {
         const reason = char.resolved_source_reason || '';
         const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
         const vals = needValues(char);
-        const energyUrgency = urgencyLevel(vals.energy);
+        const energyUrgency = urgencyLevel(vals.energy, 'energy');
 
         // ── DECISION WEIGHTING FOR MOVEMENT ROUTING ─────────────────────────
         // Compute inline decision weights so the location scorer can modulate
@@ -1197,7 +1202,7 @@ Deno.serve(async (req) => {
               char.resolved_presence_status === 'incarcerated' ||
               char.resolved_presence_status === 'confined' ||
               char.resolved_presence_status === 'house_arrest' ||
-              urgencyLevel(needValues(char).energy) >= 4       // pass-out only — no clock-based sleep window
+              urgencyLevel(needValues(char).energy, 'energy') >= 4   // pass-out only — no clock-based sleep window
             );
             if (!overridingHardCondition) {
               console.log(`[autonomousMovement] ${char.name}: IN_TRANSIT (session ${activeSession.id} → ${activeSession.destination_location_name}) — skip autonomous move`);
@@ -1973,17 +1978,25 @@ Deno.serve(async (req) => {
         // standing in cannot answer is acted on now, while it is still recoverable; waiting
         // for it to become urgent is what turns a missed opportunity into a hospitalisation.
         // No threshold changes: the same established evaluation simply acts earlier.
+        // A developing need is evaluated AS ITSELF, at its real value. It is never re-labelled
+        // as urgent to get it through the check, and every need the character is carrying is
+        // considered together — hunger and social can point at one outing, mental and social at
+        // a trusted person, hygiene and comfort at going home.
         const placeTheyAreIn = userLocations.find(l => l.id === char.resolved_current_location_id) || null;
+        const developingKeys = needsAtLeast(vals, 1).map((n) => n.key);
         let unservedDevelopingNeed = false;
-        if (top.urgency === 1) {
-          const probe = satisfactionQuality(char, { ...vals, [top.key]: Math.min(top.value, 49) }, placeTheyAreIn);
-          unservedDevelopingNeed = !placeTheyAreIn || probe.quality === 'no_location' || probe.quality === 'not';
+        if (developingKeys.length > 0) {
+          const probe = satisfactionQuality(char, vals, placeTheyAreIn, { needs: developingKeys });
+          unservedDevelopingNeed = !placeTheyAreIn || probe.quality === 'no_location'
+            || (probe.per_need || []).some((pn) => pn.quality === 'not');
         }
 
-        if (top.urgency >= 2) {
+        // The most consequential need decides how urgent this is — by its own scale, never by
+        // whichever bar happens to sit lowest.
+        if (top.level >= 2) {
           shouldAttempt = true;
           isMandatory = true;
-        } else if (top.urgency === 1) {
+        } else if (top.level === 1) {
           shouldAttempt = unservedDevelopingNeed || Math.random() < 0.50;
         } else {
           shouldAttempt = Math.random() < 0.25;
@@ -2205,7 +2218,7 @@ Deno.serve(async (req) => {
           // the urgent ones. A need at level 1 is precisely when preventative action still
           // works, so it is a legitimate reason to name a real destination.
           const urgentNeeds = Object.entries(vals)
-            .filter(([, v]) => urgencyLevel(v) >= 1)
+            .filter(([k, v]) => urgencyLevel(v, k) >= 1)
             .map(([k, v]) => `${k}(${Math.round(v)})`)
             .join(', ');
 
@@ -2343,7 +2356,7 @@ Deno.serve(async (req) => {
         triggerSpendingForDestination(base44, char, finalLocation.id, finalLocation.name, finalLocation.category, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key);
         totalMoved++;
         const urgentList = Object.entries(vals)
-          .filter(([, v]) => urgencyLevel(v) >= 2)
+          .filter(([k, v]) => urgencyLevel(v, k) >= 2)
           .map(([k, v]) => `${k}(${Math.round(v)})`)
           .join(', ') || `${top.key}(${Math.round(top.value)})`;
         const mandatory = isMandatory ? '[MANDATORY]' : '[optional]';

@@ -18,6 +18,26 @@
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 
+/**
+ * The commitments one move actually fulfilled.
+ *
+ * A built destination is identified by its own record id. A rabbit hole has no record, so every
+ * off-screen commitment shares the same 'rabbit_hole' marker — there, the destination NAME is
+ * what tells one appointment from another. Matching the marker alone would settle an unrelated
+ * visit and, worse, let its ending time extend this activity.
+ */
+async function matchingActiveCommitments(base44, characterId, destId, destName) {
+  const rows = await base44.asServiceRole.entities.CharacterCommitment
+    .filter({ character_id: characterId, status: 'active' }, null, 20)
+    .catch(() => []);
+  const wantedName = String(destName || '').trim().toLowerCase();
+  return (rows || []).filter((c) => {
+    if (destId && destId !== 'rabbit_hole') return c.destination_location_id === destId;
+    const theirName = String(c.destination_location_name || '').trim().toLowerCase();
+    return c.destination_location_id === 'rabbit_hole' && !!wantedName && theirName === wantedName;
+  });
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -167,10 +187,11 @@ Deno.serve(async (req) => {
           }
 
           // Mark matching CommunicationCommitment records as arrived
-          const commitments = await base44.asServiceRole.entities.CharacterCommitment.filter(
-            { character_id: char.id, status: 'active', destination_location_id: committed?.resolved_current_location_id || char.next_location_id },
-            null, 5
-          ).catch(() => []);
+          const commitments = await matchingActiveCommitments(
+            base44, char.id,
+            committed?.resolved_current_location_id || char.next_location_id,
+            committed?.resolved_current_location_name || char.next_location_name,
+          );
           for (const c of commitments) {
             try {
               await base44.asServiceRole.entities.CharacterCommitment.update(c.id, {
@@ -227,9 +248,9 @@ Deno.serve(async (req) => {
               pending_scheduled_relocation_at: null,
               pending_relocation_confirmed_at: nowIso,
             });
-            const commitments = await base44.asServiceRole.entities.CharacterCommitment.filter(
-              { character_id: char.id, status: 'active' }, null, 5
-            ).catch(() => []);
+            const commitments = await matchingActiveCommitments(
+              base44, char.id, char.next_location_id, char.next_location_name,
+            );
             for (const c of commitments) {
               try {
                 await base44.asServiceRole.entities.CharacterCommitment.update(c.id, {
@@ -257,9 +278,9 @@ Deno.serve(async (req) => {
               next_location_name: committed.resolved_current_location_name,
               pending_scheduled_relocation_at: null,
             });
-            const commitments = await base44.asServiceRole.entities.CharacterCommitment.filter(
-              { character_id: char.id, status: 'active' }, null, 5
-            ).catch(() => []);
+            const commitments = await matchingActiveCommitments(
+              base44, char.id, char.next_location_id, char.next_location_name,
+            );
             for (const c of commitments) {
               try {
                 await base44.asServiceRole.entities.CharacterCommitment.update(c.id, {

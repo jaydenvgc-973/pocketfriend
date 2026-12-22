@@ -33,6 +33,23 @@ function isWorldRecord(location) {
   return !!location && (location.venue_types || []).includes(WORLD_VENUE_TYPE);
 }
 
+function normalizeName(value) {
+  return String(value || '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+}
+
+/**
+ * The World named by the presence itself.
+ *
+ * A contextual establishment inside a World is presented as "the place in the World" — that
+ * name is the World association the presence carries. Reading it back keeps the person
+ * geographically where they actually are.
+ */
+function worldFromPresenceName(name, places) {
+  const key = normalizeName(name);
+  if (!key) return null;
+  return places.find((loc) => isWorldRecord(loc) && loc.name && key.includes(normalizeName(loc.name))) || null;
+}
+
 /**
  * Loads both existing authorities once per run.
  * One account map, one World map — no per-character queries in the movement loop.
@@ -71,6 +88,15 @@ export function currentWorld(char, userLocations = []) {
     const here = places.find((loc) => loc?.id === currentId);
     if (isWorldRecord(here)) return here;
   }
+
+  // ── A RABBIT HOLE DOES NOT MOVE THEM OUT OF THEIR WORLD ──────────────────
+  // An off-screen establishment inside a World keeps that World as the person's geographical
+  // context: the presence itself names it. Only when no World is named does the World they
+  // live in serve as the fallback — a vacation World must never be replaced by the home World
+  // simply because they stepped into a contextual place.
+  const fromPresence = worldFromPresenceName(char?.resolved_current_location_name, places);
+  if (fromPresence) return fromPresence;
+
   const homeId = char?.current_home_location_id;
   if (homeId) {
     const home = places.find((loc) => loc?.id === homeId);

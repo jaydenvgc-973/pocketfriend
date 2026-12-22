@@ -27,6 +27,7 @@ export default function MovementCommitmentPrompt({
   etaMinutes,
   scheduledTime,
   activityEndTime,      // end of an established time block, when the person stated one
+  commitmentTimeKind,   // 'arrival' | 'departure' | 'block' — what the stated time meant
   conversationId,
   messageId,
   onConfirm,
@@ -196,6 +197,10 @@ export default function MovementCommitmentPrompt({
       // An established time block travels with the commitment: the arrival is its beginning
       // and this is its end, so the person stays for the activity they actually described.
       activity_end_time: activityEndTime || null,
+      // What the stated time meant is carried through unchanged. "I'm leaving at 2" is a
+      // departure; "I'll be there at 2" is an arrival; "from 2 until 5" is one activity.
+      // The card must never relabel one as another just because it has to submit something.
+      commitment_time_kind: commitmentTimeKind || (activityEndTime ? 'block' : 'arrival'),
       conversation_id: conversationId,
       message_id: messageId,
       travel_reason: `${characterName} committed to being at ${selectedLocName}`,

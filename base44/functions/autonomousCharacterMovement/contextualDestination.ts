@@ -22,9 +22,15 @@
  * nothing built can serve draws on a separate one that outings cannot consume.
  */
 
-// Needs-driven naming is the one that must not be starved: it is what prevents a developing
-// need from becoming an emergency. Outings are bounded more tightly because they are optional.
-const NEEDS_NAMING_PER_RUN = 12;
+// ── A NEED IS NEVER REFUSED BECAUSE SOMEBODY ELSE WENT FIRST ─────────────────
+// Needs-driven naming is NOT allowance-gated. A cap here means that once enough characters
+// had been evaluated, a later character carrying a real need was told there is nowhere to go —
+// their life depending on how many unrelated people happened to be processed before them.
+// Its cost is already bounded where it belongs: this path only runs when no built place can
+// serve the need, and it is followed by an actual committed move (the run's own move cap).
+//
+// Optional outings keep their allowance: they are not needs, and a character who does not go
+// out loses nothing.
 const OUTINGS_NAMING_PER_RUN = 5;
 
 let needsNamingUsed = 0;
@@ -125,7 +131,7 @@ function needsLine(need, value) {
  */
 export async function chooseContextualRabbitHole(base44, char, topNeed, userLocations = [], options = {}) {
   if (!topNeed?.key) return null;
-  if (needsNamingUsed >= NEEDS_NAMING_PER_RUN) return null;
+  // Counted for observability only — never a reason to refuse a legitimate need.
   needsNamingUsed += 1;
 
   const { worldName = null, clock = null, clockLabel = 'Eastern Time' } = options;

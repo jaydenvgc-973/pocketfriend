@@ -8,6 +8,7 @@ import DateSeparator from "@/components/chat/DateSeparator";
 import { injectDateSeparators } from "@/lib/messageDateGrouping";
 import { ChevronUp, Loader2 } from "lucide-react";
 import MovementCommitmentPromptWithResolver from "@/components/chat/MovementCommitmentPromptWithResolver";
+import useCharacterTimeZone from "@/hooks/useCharacterTimeZone";
 
 /**
  * ChatMessageList
@@ -42,6 +43,10 @@ export default function ChatMessageList({
   onLoadOlderMessages,
 }) {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+
+  // The clock this character's own life is read by — never assumed to be Eastern Time when
+  // they are living somewhere else.
+  const timeZone = useCharacterTimeZone(character);
 
   // Persist dismissed commitment IDs in sessionStorage so they survive re-mounts
   const [dismissedCommitmentIds, setDismissedCommitmentIds] = useState(() => {
@@ -113,10 +118,12 @@ export default function ChatMessageList({
       /\bi'?m\s+(here|outside|downstairs|at\s+the\s+door|at\s+your\s+door)\b/i,
       /\bi\s+just\s+walk(ed)?\s+(through|in)\b/i,
       // An established clock time is a commitment. "I'll be at Rosa's at 6", "I leave at 2",
-      // "rehearsing from 2 until 5" — the person has named the time themselves.
-      /\b(?:i'?ll\s+be|i\s+will\s+be|i'?ll\s+get|i'?ll\s+arrive)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
-      /\b(?:i'?ll|i\s+will|i'?m\s+going\s+to)\s+(?:leave|head\s+out|set\s+off|be\s+leaving)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
-      /\b(?:from|between)\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
+      // "rehearsing from 2 until 5" — the person has named the time themselves. A person is not
+      // asked to repeat themselves because they spoke naturally without AM or PM: the hour is
+      // read from the moment they are talking about.
+      /\b(?:i'?ll\s+be|i\s+will\s+be|i'?ll\s+get|i'?ll\s+arrive)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?/i,
+      /\b(?:i'?ll|i\s+will|i'?m\s+going\s+to)\s+(?:leave|head\s+out|set\s+off|be\s+leaving)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?/i,
+      /\b(?:from|between)\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?/i,
     ];
 
     const matched = commitmentPhrases.some(p => p.test(content));
@@ -145,20 +152,21 @@ export default function ChatMessageList({
     const msgTime = latestCharMsg.timestamp ? new Date(latestCharMsg.timestamp).getTime() : now;
 
     // ── AN ESTABLISHED CLOCK TIME ────────────────────────────────────────────
-    // A time the person states themselves is their own established time, read on the app's
-    // authoritative clock (Eastern Time). A stated range — "rehearsing from 2 until 5" — is
-    // ONE time block: the beginning is the arrival and the ending is how long they stay,
+    // A time the person states themselves is their own established time, read on the clock
+    // that governs where they are — their World's time, or their place's Application Time,
+    // with Eastern Time only as the fallback. A stated range — "rehearsing from 2 until 5" —
+    // is ONE time block: the beginning is the arrival and the ending is how long they stay,
     // never two unrelated start events. Nothing is invented when no time was stated: the
     // existing ETA behaviour stands.
-    const etWall = (ms) => {
+    const localWall = (ms) => {
       const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+        timeZone: timeZone || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
       }).formatToParts(new Date(ms));
       return Object.fromEntries(parts.map((p) => [p.type, p.value]));
     };
-    const etInstant = (baseMs, hour, minute) => {
-      const p = etWall(baseMs);
+    const localInstant = (baseMs, hour, minute) => {
+      const p = localWall(baseMs);
       const naive = Date.UTC(+p.year, +p.month - 1, +p.day, hour, minute, 0);
       const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - baseMs;
       let target = naive - offset;
@@ -171,9 +179,22 @@ export default function ChatMessageList({
       if (/a/i.test(mer || '') && hour === 12) hour = 0;
       return hour;
     };
+    // An hour written without AM or PM is read as the half of the day that fits the moment
+    // being discussed — "rehearsing from 2 until 5" said in the afternoon means the afternoon.
+    const inferHour = (rawHour) => {
+      const h = parseInt(rawHour, 10) % 12;
+      const candidates = [h, h + 12];
+      let best = candidates[0];
+      let bestGap = Infinity;
+      for (const candidate of candidates) {
+        const gap = Math.abs(localInstant(msgTime, candidate, 0) - msgTime);
+        if (gap < bestGap) { bestGap = gap; best = candidate; }
+      }
+      return best;
+    };
 
     const rangeMatch = content.match(
-      /(?:from|between)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i,
+      /(?:from|between)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i,
     );
     const clockMatch = content.match(
       /(?:at|by|around|about)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i,
@@ -184,19 +205,35 @@ export default function ChatMessageList({
 
     if (rangeMatch) {
       const [, h1, m1, mer1, h2, m2, mer2] = rangeMatch;
-      // A range states one period: the second meridiem governs when only one was written.
-      const startMs = etInstant(msgTime, to24(h1, mer1 || mer2), m1 ? parseInt(m1, 10) : 0);
-      let endMs = etInstant(startMs, to24(h2, mer2), m2 ? parseInt(m2, 10) : 0);
+      // A range states one period: a single meridiem governs both ends.
+      const startHour = (mer1 || mer2) ? to24(h1, mer1 || mer2) : inferHour(h1);
+      let endHour;
+      if (mer2) endHour = to24(h2, mer2);
+      else if (mer1) endHour = to24(h2, mer1);
+      else {
+        const h2base = parseInt(h2, 10) % 12;
+        endHour = h2base + (startHour >= 12 ? 12 : 0);
+        if (endHour <= startHour) endHour = h2base + (startHour >= 12 ? 0 : 12);
+      }
+      const startMs = localInstant(msgTime, startHour, m1 ? parseInt(m1, 10) : 0);
+      let endMs = localInstant(startMs, endHour, m2 ? parseInt(m2, 10) : 0);
       if (endMs <= startMs) endMs += 24 * 60 * 60 * 1000;
       scheduledArrivalTime = new Date(startMs).toISOString();
       activityEndTime = new Date(endMs).toISOString();
       minutes = Math.max(0, Math.round((startMs - msgTime) / 60000));
     } else if (clockMatch) {
       const [, h, m, mer] = clockMatch;
-      const startMs = etInstant(msgTime, to24(h, mer), m ? parseInt(m, 10) : 0);
+      const startMs = localInstant(msgTime, to24(h, mer), m ? parseInt(m, 10) : 0);
       scheduledArrivalTime = new Date(startMs).toISOString();
       minutes = Math.max(0, Math.round((startMs - msgTime) / 60000));
     }
+
+    // ── WHAT THE STATED TIME ACTUALLY MEANS ─────────────────────────────────
+    // "I am leaving at 2" is when they leave. "I will be there at 2" is when they are there.
+    // "From 2 until 5" is one activity. The meaning is carried, never overwritten with the
+    // default simply because the card has to submit something.
+    const departurePhrase = /\b(?:leave|leaving|head(?:ing)?\s+out|set(?:ting)?\s+off|be\s+leaving)\b[^.!?]*\bat\s+\d{1,2}/.test(content);
+    const commitmentTimeKind = rangeMatch ? 'block' : (departurePhrase ? 'departure' : 'arrival');
 
     return {
       messageId: latestCharMsg.id,
@@ -204,9 +241,10 @@ export default function ChatMessageList({
       etaMinutes: minutes,
       scheduledArrivalTime,
       activityEndTime,
+      commitmentTimeKind,
       characterName: character?.name || latestCharMsg.character_name,
     };
-  }, [messages, dismissedCommitmentIds, character]);
+  }, [messages, dismissedCommitmentIds, character, timeZone]);
 
   const handleLoadOlder = async () => {
     if (isLoadingOlder || !onLoadOlderMessages) return;
@@ -307,6 +345,7 @@ export default function ChatMessageList({
               etaMinutes={c.etaMinutes}
               scheduledTime={c.scheduledArrivalTime}
               activityEndTime={c.activityEndTime || null}
+              commitmentTimeKind={c.commitmentTimeKind || null}
               recentMessages={messages.slice(-15)}
               conversationId={conversationId}
               messageId={c.messageId}

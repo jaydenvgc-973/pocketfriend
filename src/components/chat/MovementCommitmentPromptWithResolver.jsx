@@ -22,6 +22,7 @@ export default function MovementCommitmentPromptWithResolver({
   etaMinutes,
   scheduledTime,
   activityEndTime,
+  commitmentTimeKind,
   recentMessages,
   conversationId,
   messageId,
@@ -109,6 +110,7 @@ export default function MovementCommitmentPromptWithResolver({
       etaMinutes={etaMinutes}
       scheduledTime={scheduledTime}
       activityEndTime={activityEndTime || null}
+      commitmentTimeKind={commitmentTimeKind || null}
       conversationId={conversationId}
       messageId={messageId}
       onConfirm={onConfirm}
