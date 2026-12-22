@@ -5,7 +5,12 @@ import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts
 
 // Where a character actually goes when no built location can serve them — a contextual
 // rabbit-hole destination named from their own life, never from a list of allowed places.
-import { chooseContextualRabbitHole } from './contextualDestination.ts';
+// The same naming serves the life they pursue with no need outstanding: a routine is not
+// a deficiency.
+import { chooseContextualRabbitHole, chooseEstablishedOuting } from './contextualDestination.ts';
+
+// The household and financial facts this loop scores with.
+import { preloadHouseholdAndFinancial } from './householdContext.ts';
 
 // ── FINANCIAL CONSEQUENCE TRIGGER ───────────────────────────────────────────────
 async function triggerSpendingForDestination(base44, char, destLocId, destLocName, destCategory, sourceReason, needType) {
@@ -2064,47 +2069,7 @@ Deno.serve(async (req) => {
         // ── PRELOAD HOUSEHOLD INVENTORY + FINANCIAL DATA FOR SCORING ─────────
         // These are used by scoreLocation() for inventory-driven grocery and
         // affordability-aware destination scoring.
-        {
-          const homeId = getEffectiveHomeId(char);
-          if (homeId) {
-            try {
-              const hrArr = await base44.asServiceRole.entities.HouseholdResource.filter(
-                { owner_email: char.owner_email, home_location_id: homeId, resource_type: 'food' }, null, 1
-              ).catch(() => []);
-              const hr = hrArr[0];
-              const hasHR = !!hr;
-              const homeFoodValue = hr ? (hr.home_food_value || 0) : null; // null = no HR record
-
-              // Resolve resident count from home location
-              const homeLoc = userLocations.find(l => l.id === homeId);
-              const residentCount = homeLoc ? ((homeLoc.residents || []).length || 1) : 1;
-              const inventoryLevel = (() => {
-                if (homeFoodValue === null) return 'none'; // no household food system — not eligible for grocery
-                if (homeFoodValue <= 0) return 'empty';
-                const dailyConsumption = residentCount * 3;
-                const days = homeFoodValue / dailyConsumption;
-                if (days < 3) return 'critical';
-                if (days < 7) return 'low';
-                if (days < 14) return 'healthy';
-                return 'full';
-              })();
-
-              char._householdInventory = {
-                homeFoodValue,
-                residentCount,
-                inventoryLevel,
-                dailyConsumption: residentCount * 3,
-              };
-            } catch { char._householdInventory = null; }
-          }
-
-          try {
-            const finArr = await base44.asServiceRole.entities.CharacterFinancial.filter(
-              { character_id: char.id }, null, 1
-            ).catch(() => []);
-            char._financialBalance = finArr[0] ? (finArr[0].current_balance || 0) : null;
-          } catch { char._financialBalance = null; }
-        }
+        await preloadHouseholdAndFinancial(base44, char, userLocations);
 
         // ── READ FULL NEEDS + DECIDE IF MOVEMENT IS REQUIRED ─────────────────
         const top = highestUrgencyEntry(vals);
@@ -2241,6 +2206,45 @@ Deno.serve(async (req) => {
           }
         }
 
+        // ── A ROUTINE IS NOT A NEED ───────────────────────────────────────────
+        // A person also lives their own life: a rehearsal for a show they are preparing, a
+        // shift at the piano, the laundromat they always use. None of that waits for a need
+        // to fall. Offered only to someone awake, free of an obligation, not locked where
+        // they stand and not already out on their own errand. A built venue serving some
+        // unrelated activity does not cancel it — the outing is the character's business,
+        // not the venue's — and the named place is committed through the same authority as
+        // every other move, so it is a real arrival, never a status change.
+        const _freeForOwnLife = char.resolved_presence_status !== 'at_work'
+          && char.resolved_presence_status !== 'at_school'
+          && char.resolved_location_type !== 'rabbit_hole'
+          && char.presence_stay_lock !== true
+          && !['sleeping', 'napping', 'passed_out', 'hospitalized'].includes(char.resolved_presence_status || '');
+        if (!isMandatory && _freeForOwnLife && Math.random() < 0.30) {
+          const outing = await chooseEstablishedOuting(base44, char, vals, userLocations, nowET);
+          if (outing) {
+            await writeCharacterToDestination(base44, char, outing.location_id || 'rabbit_hole', outing.destination_name, {
+              resolvedPresenceStatus: 'visiting',
+              resolvedLocationType: outing.location_id ? 'visit' : 'rabbit_hole',
+              resolvedSourceReason: `established_routine: ${outing.activity}`,
+              nowET,
+              requestedLocationName: outing.destination_name,
+            });
+            // What they went to do — the authority the Life Needs pass reads to apply the
+            // effects of the activity itself rather than of a venue's name.
+            await base44.asServiceRole.entities.Character
+              .update(char.id, { current_activity: outing.activity })
+              .catch(() => {});
+            totalMoved++;
+            moveLog.push(`${char.name} → ${outing.destination_name} [ROUTINE] ${outing.activity}`);
+            console.log(`[autonomousMovement] ✓ ${char.name} → ${outing.destination_name} (own routine: ${outing.activity})`);
+            if (totalMoved >= MAX_MOVES_PER_RUN) {
+              console.log(`[autonomousMovement] MAX_MOVES_PER_RUN (${MAX_MOVES_PER_RUN}) reached — stopping run`);
+              return Response.json({ success: true, users_processed: Object.keys(byUser).length, characters_moved: totalMoved, moves: moveLog, blocked_with_reason: blockedLog, skipped: skippedLog.length, capped: true, timestamp: new Date().toISOString() });
+            }
+            continue;
+          }
+        }
+
         // ── CURRENT-LOCATION SATISFACTION CHECK (REPAIRED) ─────────────────
         // Uses satisfactionQuality() — evaluates ALL urgent needs at current loc.
         // Returns quality level: fully/partially/weakly/not.
@@ -2295,7 +2299,7 @@ Deno.serve(async (req) => {
           // from living their life. Their own context names where they go, and the move is
           // committed through the same authority as every other move, as a rabbit hole:
           // no built location is created to accommodate it, and nothing is added to a list.
-          const contextual = urgentNeeds ? await chooseContextualRabbitHole(base44, char, top) : null;
+          const contextual = urgentNeeds ? await chooseContextualRabbitHole(base44, char, top, userLocations) : null;
           if (contextual?.destination_name) {
             await writeCharacterToDestination(base44, char, 'rabbit_hole', contextual.destination_name, {
               resolvedPresenceStatus: 'visiting',

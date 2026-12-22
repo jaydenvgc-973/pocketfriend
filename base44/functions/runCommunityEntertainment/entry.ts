@@ -141,10 +141,77 @@ Deno.serve(async (req) => {
       ...((location?.residential_units || []).flatMap((unit) => unit.occupant_character_ids || [])),
     ]);
 
+    // ── WHO DECIDES TO COME ─────────────────────────────────────────────────
+    // A scheduled evening is the world's own occasion. A rabbit-hole venue has no built
+    // record to check anyone against, so the people who go are the people who decided to:
+    // free of an obligation, not locked where they stand, not asleep, not confined, and
+    // wanting company more than most. Their arrival is committed through the same authority
+    // as every other move, so it is real presence — visible on their cards afterwards — and
+    // never a name added to a list. A manual Run the Show never does this: pressing a button
+    // cannot fill a room, and an evening nobody came to is reported as it is.
+    const venueNameKey = clean(event.location_name).toLowerCase();
+    if (!event.location_id && autonomous && venueNameKey) {
+      const eligible = (roster || [])
+        .filter((c) => c && c.life_status !== 'deceased' && c.status !== 'deleted')
+        .filter((c) => c.is_jailed !== true && c.house_arrest_active !== true)
+        .filter((c) => c.presence_stay_lock !== true)
+        .filter((c) => !['sleeping', 'napping', 'passed_out', 'hospitalized', 'at_work', 'at_school']
+          .includes(c.resolved_presence_status || ''))
+        .filter((c) => clean(c.resolved_current_location_name).toLowerCase() !== venueNameKey)
+        .sort((a, b) => (a.social_value ?? 70) - (b.social_value ?? 70))
+        .slice(0, 6);
+
+      for (const person of eligible) {
+        try {
+          await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
+            character_id: person.id,
+            owner_email: actingEmail,
+            requested_presence_status: 'visiting',
+            requested_location_id: 'rabbit_hole',
+            requested_location_name: event.location_name,
+            requested_location_type: 'rabbit_hole',
+            requested_source_reason: `community_event_attendance: ${event.name}`,
+            requested_relocation: true,
+            clear_stay_lock: true,
+          });
+          // The record in memory follows the committed move, so this evening counts the
+          // people who actually went rather than the state they were in a moment ago.
+          person.resolved_current_location_id = 'rabbit_hole';
+          person.resolved_current_location_name = event.location_name;
+          person.resolved_location_type = 'rabbit_hole';
+          person.resolved_presence_status = 'visiting';
+          person.resolved_source_reason = `community_event_attendance: ${event.name}`;
+          await base44.asServiceRole.entities.Character
+            .update(person.id, { current_activity: `at ${event.name}` })
+            .catch(() => {});
+        } catch (_) { /* the authority refused — they are not there, and are not counted */ }
+      }
+    }
+
+    // ── ATTENDANCE IS PRESENCE, NOT MEMBERSHIP OF AN ACCOUNT ────────────────
+    // A venue with no built record is a rabbit-hole venue: the event's own venue name is
+    // its identity. Being on the account establishes nothing — a person is there when their
+    // own presence names that venue, or when they established a commitment to be there.
+    // Potential attendance stays potential, and an event nobody came to is reported as
+    // such rather than filled with people who were elsewhere.
+    const venueKey = clean(event.location_name).toLowerCase();
+    let committedIds = new Set();
+    if (!event.location_id && venueKey) {
+      const commitments = await base44.asServiceRole.entities.CharacterCommitment
+        .filter({ owner_email: actingEmail, status: 'active' }, null, 100)
+        .catch(() => []);
+      committedIds = new Set((commitments || [])
+        .filter((c) => clean(c.destination_location_name).toLowerCase() === venueKey)
+        .map((c) => c.character_id));
+    }
+
     const present = (roster || []).filter((character) => {
       if (!character || character.life_status === 'deceased' || character.status === 'deleted') return false;
       if (character.is_jailed === true || character.house_arrest_active === true) return false;
-      if (!event.location_id) return true;
+      if (!event.location_id) {
+        const theirPlace = clean(character.resolved_current_location_name).toLowerCase();
+        return (!!venueKey && theirPlace === venueKey) || committedIds.has(character.id);
+      }
       if (character.resolved_current_location_id === event.location_id) return true;
       if (residentIds.has(character.id)) return true;
       return false;

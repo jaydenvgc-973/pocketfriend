@@ -80,7 +80,12 @@ Deno.serve(async (req) => {
           owner_email: char.owner_email,
           requested_presence_status: 'visiting',
           requested_location_id: char.next_location_id,
-          requested_location_type: 'visit',
+          // The destination the promise established travels with the move. A rabbit-hole
+          // destination has no built record to read a name from, so without this the arrival
+          // resolved to the place the person was leaving — the departure ran, and arrived
+          // somewhere they were never going.
+          requested_location_name: char.next_location_name || null,
+          requested_location_type: char.next_location_id === 'rabbit_hole' ? 'rabbit_hole' : 'visit',
           requested_source_reason: 'scheduled_user_confirmed_relocation',
           requested_relocation: true,
           clear_stay_lock: true,
