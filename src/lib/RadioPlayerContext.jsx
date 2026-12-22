@@ -117,7 +117,8 @@ export function RadioPlayerProvider({ children }) {
   };
 
   // The same player in both places. Nothing about it changes with the place it is drawn in.
-  const playerBody = (
+  // Nothing is built while the radio is closed: there is no song to draw.
+  const playerBody = (!active || !current) ? null : (
     <>
       {minimized ? (
         <RadioMiniPlayer
