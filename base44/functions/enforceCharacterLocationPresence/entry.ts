@@ -10,6 +10,9 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { resolveAssignedSleepZone, resolveAssignedWorkZone } from './zoneAssignments.ts';
 import { emitObligatedTransitionNarrative } from './transitionNarrative.ts';
 import { applyVacationResidenceAuthority, validateTransition } from './presenceGuards.ts';
+// Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
+// Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
+import { isUnhousedLivingSpace, isValidSleepLocation, resolveValidSleepLocationId } from './sleepResolution.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION.
 // A summons commits presence ahead of every travel, custody, care, institutional-home and
 // schedule gate. Only the resolved presence is written: custody, housing, sentence and
@@ -336,96 +339,8 @@ function isCharacterOnSchoolSchedule(character, etTime, locationMap) {
   return false;
 }
 
-// Sleep-eligibility is based on location capabilities, not just top-level category.
-// A location is sleep-eligible if:
-//   1. Its category is inherently sleep-permitting (home, hotel, shelter, generic,
-//      confinement facilities, transportation), OR
-//   2. It contains a sleep-permitting environment (residential or community).
-// Multi-use locations (schools with dorms, community centers with residential
-// space, mixed-use buildings) are eligible when they have at least one
-// sleep-permitting environment — the primary category does not disqualify them.
-const VALID_SLEEP_CATEGORIES = new Set([
-  'home', 'hotel', 'shelter', 'generic',
-  'jail', 'prison', 'detention_center', 'correctional_facility',
-  'juvenile_detention', 'halfway_house', 'holding_cell',
-  'transportation'
-]);
-
-const SLEEP_PERMITTING_ENVIRONMENT_TYPES = new Set(['residential', 'community']);
-
-// An Unhoused Living Space — a tent, a bridge, a bench, a vacant lot — is a place a
-// character really sleeps. It is not housing, and being able to sleep there never
-// changes the character's housing status.
-function isUnhousedLivingSpace(loc) {
-  const t = loc?.subtype;
-  const list = Array.isArray(t) ? t : [t];
-  return list.filter(Boolean).some(v => String(v).toLowerCase() === 'unhoused_living_space');
-}
-
-function isValidSleepLocation(location) {
-  if (!location) return false;
-  // 1. Category-based eligibility — inherently sleep-permitting categories
-  if (VALID_SLEEP_CATEGORIES.has(location.category || '')) return true;
-  // 1b. An established place to stay without housing is sleep-eligible whatever its
-  // category. The absence of a bed or a residence is not a disqualification.
-  if (isUnhousedLivingSpace(location)) return true;
-  // 2. Environment-based eligibility — multi-use locations with a sleep-permitting environment
-  if (Array.isArray(location.environments)) {
-    for (const env of location.environments) {
-      if (SLEEP_PERMITTING_ENVIRONMENT_TYPES.has(env.type)) return true;
-    }
-  }
-  return false;
-}
-
-function resolveValidSleepLocationId(character, locationMap) {
-  // ── VACATION HOME AUTHORITY ──────────────────────────────────────────────
-  // When Vacation Mode is ON and a Vacation Home is designated, the Vacation
-  // Home is the authoritative sleep/return-home target. The permanent home is
-  // never overwritten — this is a temporary authority that ends when Vacation
-  // Mode is turned OFF. The Vacation Home must satisfy existing sleep
-  // eligibility (isValidSleepLocation) — it is NOT automatically valid just
-  // because it was selected.
-  if (character.vacation_mode === true && character.vacation_home_location_id) {
-    const vacHome = locationMap[character.vacation_home_location_id];
-    if (vacHome && isValidSleepLocation(vacHome)) {
-      return character.vacation_home_location_id;
-    }
-  }
-  // ── VACATION MODE: THE PERMANENT RESIDENCE IS NEVER THE SLEEP TARGET ─────
-  // While Vacation Mode is ON, a sleep, nap or rest resolves inside the vacation the user
-  // authorized: the designated Vacation Home when it is available, otherwise a place the
-  // user selected for THIS vacation, otherwise the place the character already is. It never
-  // falls back to the permanent residence — a character staying in a shared World is not
-  // relocated home just to sleep, because they can already rest where they are.
-  if (character.vacation_mode === true) {
-    const vacIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
-    const currentId = character.resolved_current_location_id;
-    if (currentId && locationMap[currentId] &&
-        (vacIds.length === 0 || vacIds.includes(currentId)) &&
-        isValidSleepLocation(locationMap[currentId])) {
-      return currentId;
-    }
-    const authorized = vacIds.find((locId) => locationMap[locId] && isValidSleepLocation(locationMap[locId]));
-    if (authorized) return authorized;
-    const permanentHomeIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
-    if (currentId && !permanentHomeIds.includes(currentId)) return currentId;
-    // The designation is the user's authority. A Vacation Home this lookup does not
-    // contain is a lookup gap — the permanent residence is still never the target, so
-    // this must not fall through to the home chain below.
-    return character.vacation_home_location_id || null;
-  }
-  if (character.temporary_housing_location_id && locationMap[character.temporary_housing_location_id]) {
-    return character.temporary_housing_location_id;
-  }
-  if (character.current_home_location_id && locationMap[character.current_home_location_id]) {
-    return character.current_home_location_id;
-  }
-  if (character.home_location_id && locationMap[character.home_location_id]) {
-    return character.home_location_id;
-  }
-  return null;
-}
+// Sleep-eligibility (isValidSleepLocation) and the sleep/return-home target
+// (resolveValidSleepLocationId) live in sleepResolution.ts, imported above.
 
 
 
@@ -1390,6 +1305,15 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     // ID — NOT a failed lookup. Do NOT attempt a locationMap lookup.
     if (destLocId === 'rabbit_hole') {
       const destName = requested.requested_location_name || character.resolved_current_location_name || 'Off-screen';
+      // An arrival is an event, not a reaffirmation. Re-committing the establishment they are
+      // already standing in — opening Scenes, leaving Scenes, another activity in the same
+      // place — must not restart the ordinary visit. Every off-screen establishment shares one
+      // marker, so the establishment's own NAME tells one visit from another.
+      const _offScreenKey = (value) => String(value || '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+      const _sameOffScreenEstablishment =
+        character.resolved_current_location_id === 'rabbit_hole' &&
+        !!character.last_arrived_time &&
+        _offScreenKey(character.resolved_current_location_name) === _offScreenKey(destName);
       const canonicalFields = {
         resolved_current_location_id: 'rabbit_hole',
         resolved_current_location_name: destName,
@@ -1397,7 +1321,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
         resolved_presence_status: requestedStatus || 'visiting',
         resolved_source_reason: requested.requested_source_reason || 'relocation',
         resolved_last_updated_at: new Date().toISOString(),
-        last_arrived_time: etTime.toISOString(),
+        last_arrived_time: _sameOffScreenEstablishment ? character.last_arrived_time : etTime.toISOString(),
         travel_status: 'not_traveling',
         travel_destination_location_id: null,
         traveling_to_location_id: null,
@@ -1472,6 +1396,12 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       }
     }
     const wasSleeping = currentStatus === 'sleeping' || currentStatus === 'napping';
+    // An arrival is an event. Re-committing the place they already stand in — same property,
+    // same space inside it — is not a new arrival, so the ordinary visit keeps running from
+    // when they actually got here.
+    const _sameEstablishment =
+      character.resolved_current_location_id === destLocId &&
+      (requested.requested_space_id || null) === (character.presence_space_location_id || null);
     const canonicalFields = {
       resolved_current_location_id: destLocId,
       resolved_current_location_name: destLoc.name,
@@ -1479,7 +1409,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       resolved_presence_status: requestedStatus || 'visiting',
       resolved_source_reason: requested.requested_source_reason || 'relocation',
       resolved_last_updated_at: new Date().toISOString(),
-      last_arrived_time: etTime.toISOString(),
+      last_arrived_time: (_sameEstablishment && character.last_arrived_time) || etTime.toISOString(),
       // Clear any stale travel fields
       travel_status: 'not_traveling',
       travel_destination_location_id: null,

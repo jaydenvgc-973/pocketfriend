@@ -9,6 +9,10 @@ import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts
 // a deficiency.
 import { chooseContextualRabbitHole, chooseEstablishedOuting, resetContextualNamingBudget } from './contextualDestination.ts';
 
+// The ordinary length of a visit — three hours from the arrival that actually happened.
+// It holds back only optional movement; every need, obligation and direction still moves them.
+import { withinDefaultVisit } from './visitDuration.ts';
+
 // Which clock a person's own day is read by — their World's World Time, their account's
 // Application Time, or Eastern Time. The established authorities, read once per run.
 import { loadTimeAuthorities, characterClock } from './timeAuthority.ts';
@@ -1991,20 +1995,29 @@ Deno.serve(async (req) => {
             || (probe.per_need || []).some((pn) => pn.quality === 'not');
         }
 
+        // ── ORDINARY VISIT DURATION ───────────────────────────────────────────
+        // Three hours from the arrival that actually happened at this establishment. During
+        // it the person stays and continues what they came to do; only OPTIONAL movement is
+        // held back. A developing need this place cannot answer, an urgent need, a shift, a
+        // sleep obligation, a closure, a commitment or the user's own direction all still
+        // move them — a visit is a stay, never a confinement, and never a pause in their care.
+        const onOrdinaryVisit = withinDefaultVisit(char, nowET.getTime());
+
         // The most consequential need decides how urgent this is — by its own scale, never by
         // whichever bar happens to sit lowest.
         if (top.level >= 2) {
           shouldAttempt = true;
           isMandatory = true;
         } else if (top.level === 1) {
-          shouldAttempt = unservedDevelopingNeed || Math.random() < 0.50;
+          shouldAttempt = unservedDevelopingNeed || (!onOrdinaryVisit && Math.random() < 0.50);
         } else {
-          shouldAttempt = Math.random() < 0.25;
+          shouldAttempt = !onOrdinaryVisit && Math.random() < 0.25;
         }
 
         if (!shouldAttempt) {
-          console.log(`[autonomousMovement] ${char.name}: needs OK, skipping`);
-          skippedLog.push(`${char.name}: all needs OK`);
+          const why = onOrdinaryVisit ? 'still on their ordinary visit' : 'all needs OK';
+          console.log(`[autonomousMovement] ${char.name}: skipping — ${why}`);
+          skippedLog.push(`${char.name}: ${why}`);
           continue;
         }
 
