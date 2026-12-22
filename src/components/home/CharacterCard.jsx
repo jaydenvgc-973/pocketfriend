@@ -18,8 +18,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  DropdownMenuTrigger } from
+"@/components/ui/dropdown-menu";
 
 const stateLabels = {
   calm: "calm",
@@ -86,7 +86,7 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
   // PROTECTED-DATA ASSERTIONS: active_created_character MUST have financial records.
   // CRITICAL: Assertions execute before any render. Missing data = failure.
   const isActiveCreated = character.character_type === 'active_created_character';
-  
+
   if (isActiveCreated) {
     // ASSERTION 1: Financial record exists
     if (!financialRecord) {
@@ -111,7 +111,7 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
       }).catch(() => {});
     }
   }
-  
+
   const balance = financialRecord?.current_balance;
 
   // ARCHITECTURE NOTE: CharacterCard no longer runs any independent queries.
@@ -124,9 +124,9 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
 
   const generateAvatar = async () => {
     setIsGeneratingAvatar(true);
-    const ethnicityPart = character.ethnicities?.length > 0
-      ? `${character.ethnicities.join(" and ")} descent, clearly reflecting their cultural background`
-      : "";
+    const ethnicityPart = character.ethnicities?.length > 0 ?
+    `${character.ethnicities.join(" and ")} descent, clearly reflecting their cultural background` :
+    "";
     const prompt = `Portrait photo of a real person. ${character.age_range || "adult"}${ethnicityPart ? ", " + ethnicityPart : ""}. Gender: ${character.gender || "person"}. ${character.personality_traits?.join(", ") || ""} energy. ${character.archetype ? character.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person.`;
     const result = await base44.integrations.Core.GenerateImage({ prompt });
     await base44.entities.Character.update(character.id, { avatar_url: result.url });
@@ -138,67 +138,67 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
   return (
     <>
       <AnimatePresence>
-        {showPhoto && character.avatar_url && (
-          <motion.div
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90"
-            onClick={() => setShowPhoto(false)}
-          >
+        {showPhoto && character.avatar_url &&
+        <motion.div
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90"
+          onClick={() => setShowPhoto(false)}>
+          
             <button className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors" onClick={() => setShowPhoto(false)}>
               <X className="w-5 h-5" />
             </button>
             <motion.img
-              initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.85, opacity: 0 }}
-              src={character.avatar_url} alt={character.name}
-              className="max-w-full max-h-full w-screen h-screen object-contain"
-              onClick={e => e.stopPropagation()}
-            />
+            initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.85, opacity: 0 }}
+            src={character.avatar_url} alt={character.name}
+            className="max-w-full max-h-full w-screen h-screen object-contain"
+            onClick={(e) => e.stopPropagation()} />
+          
           </motion.div>
-        )}
+        }
       </AnimatePresence>
 
       <AnimatePresence>
-        {showEditName && (
-          <EditCharacterNameDialog character={character} onClose={() => setShowEditName(false)} />
-        )}
+        {showEditName &&
+        <EditCharacterNameDialog character={character} onClose={() => setShowEditName(false)} />
+        }
       </AnimatePresence>
 
-      {showStatusPopup && (
-        <CharacterStatusPopup character={character} onClose={() => setShowStatusPopup(false)} />
-      )}
+      {showStatusPopup &&
+      <CharacterStatusPopup character={character} onClose={() => setShowStatusPopup(false)} />
+      }
 
       <AnimatePresence>
-        {showAvatarModal && (
-          <motion.div
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
-            onClick={() => !isGeneratingAvatar && setShowAvatarModal(false)}
-          >
+        {showAvatarModal &&
+        <motion.div
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
+          onClick={() => !isGeneratingAvatar && setShowAvatarModal(false)}>
+          
             <motion.div
-              initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
-              onClick={e => e.stopPropagation()}
-              className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-6 space-y-4"
-            >
+            initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-card border border-border rounded-t-2xl p-6 space-y-4 my-20">
+            
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-foreground">Add avatar for {character.name}</h3>
-                {!isGeneratingAvatar && (
-                  <button onClick={() => setShowAvatarModal(false)} className="text-muted-foreground hover:text-foreground">
+                {!isGeneratingAvatar &&
+              <button onClick={() => setShowAvatarModal(false)} className="text-muted-foreground hover:text-foreground">
                     <X className="w-4 h-4" />
                   </button>
-                )}
+              }
               </div>
               <p className="text-xs text-muted-foreground">AI will generate an avatar based on {character.name}'s personality, archetype, and backstory.</p>
               <button
-                onClick={generateAvatar}
-                disabled={isGeneratingAvatar}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-60"
-              >
+              onClick={generateAvatar}
+              disabled={isGeneratingAvatar}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-60">
+              
                 <Sparkles className="w-4 h-4" />
                 {isGeneratingAvatar ? "Generating..." : "Generate AI Avatar"}
               </button>
             </motion.div>
           </motion.div>
-        )}
+        }
       </AnimatePresence>
 
       <motion.div whileTap={{ scale: 0.99 }} className={`bg-card border border-border rounded-2xl p-4 ${isMovedAway ? "opacity-60" : ""}`}>
@@ -210,11 +210,11 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold text-foreground">{character.name}</h3>
-                {isMovedAway && (
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground bg-secondary px-2 py-0.5 rounded-full">
+                {isMovedAway &&
+                <span className="flex items-center gap-1 text-xs text-muted-foreground bg-secondary px-2 py-0.5 rounded-full">
                     <MapPin className="w-3 h-3" /> moved away
                   </span>
-                )}
+                }
               </div>
               {!isMovedAway && (() => {
                 const presence = getCharacterLivePresence(character, locationMap);
@@ -241,9 +241,9 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 // BLOCKING STATE: hospitalized/jailed/house_arrest — always wins.
                 // These are authority-committed crisis states the live resolver preserves.
                 const isBlockingState = character.is_jailed ||
-                  character.house_arrest_active ||
-                  canonicalPresence === 'hospitalized' ||
-                  canonicalPresence === 'incarcerated';
+                character.house_arrest_active ||
+                canonicalPresence === 'hospitalized' ||
+                canonicalPresence === 'incarcerated';
 
                 // SCHEDULE-VERIFIED states come from the LIVE resolver only (One Truth).
                 // The stale DB resolved_presence_status is NOT authoritative for work/school —
@@ -251,9 +251,9 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 // automation that hasn't run work-end must NOT show "at work" off-shift, and a
                 // stale 'sleeping' must NOT show "asleep" when the character is actually on shift.
                 const isVerifiedAtSchool = presence.status === 'at_school' ||
-                  (character.student_status === 'enrolled' && character.education_location_id &&
-                    presence.status === 'at_location' &&
-                    character.resolved_current_location_id === character.education_location_id);
+                character.student_status === 'enrolled' && character.education_location_id &&
+                presence.status === 'at_location' &&
+                character.resolved_current_location_id === character.education_location_id;
 
                 const isVerifiedAtWork = presence.status === 'at_work';
 
@@ -267,14 +267,14 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 const canonicalIsSleeping = !isVerifiedAtSchool && !isVerifiedAtWork && liveIsSleeping;
 
                 const derivedAsleep = canonicalIsSleeping ||
-                  (!isVerifiedAtSchool && !isVerifiedAtWork && sleepState.isSleeping);
-                const isNapping = !isVerifiedAtSchool && !isVerifiedAtWork &&
-                  (presence.status === 'napping' || sleepState.isNapping);
+                !isVerifiedAtSchool && !isVerifiedAtWork && sleepState.isSleeping;
+                const isNapping = !isVerifiedAtSchool && !isVerifiedAtWork && (
+                presence.status === 'napping' || sleepState.isNapping);
 
                 // RESTING: awake state — relaxing but NOT asleep.
                 // Never grouped with sleeping/napping. Uses location icon, not sleep icon.
                 const isResting = !isVerifiedAtSchool && !isVerifiedAtWork &&
-                  presence.status === 'resting' && sleepState.displayLabel === 'resting';
+                presence.status === 'resting' && sleepState.displayLabel === 'resting';
 
                 let IconComponent = null;
                 let color = 'text-muted-foreground';
@@ -287,18 +287,18 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 // it lags a committed change, and reading it first is what produced
                 // "Sleeping at <the permanent residence>" while the character was staying
                 // somewhere else entirely.
-                const restSpaceName = presence.sublabel
-                  || character.resolved_current_location_name
-                  || locationMap[character.current_home_location_id]?.name
-                  || null;
+                const restSpaceName = presence.sublabel ||
+                character.resolved_current_location_name ||
+                locationMap[character.current_home_location_id]?.name ||
+                null;
                 const locationSuffix = restSpaceName ? ` at ${restSpaceName}` : '';
 
                 // SLEEP: actual sleep states — Moon icon, blue/amber color
-                if (derivedAsleep || isNapping || (!isVerifiedAtSchool && !isVerifiedAtWork && presence.isSleeping)) {
+                if (derivedAsleep || isNapping || !isVerifiedAtSchool && !isVerifiedAtWork && presence.isSleeping) {
                   IconComponent = Moon;
                   color = sleepState.confidence >= 0.8 ? 'text-blue-300' : 'text-amber-300';
                   label = `${isNapping ? 'Napping' : 'Sleeping'}${locationSuffix}`;
-                // RESTING: awake relaxing — Coffee icon, not a sleep state
+                  // RESTING: awake relaxing — Coffee icon, not a sleep state
                 } else if (isResting) {
                   IconComponent = Coffee;
                   color = 'text-amber-400';
@@ -356,11 +356,11 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 } else if (presence.status === 'visiting' || presence.status === 'at_location') {
                   const loc = locationMap[character.resolved_current_location_id];
                   const category = loc?.category;
-                  if (category === 'gym') { IconComponent = Dumbbell; color = 'text-cyan-400'; }
-                  else if (category === 'food_drink') { IconComponent = Wine; color = 'text-amber-400'; }
-                  else if (category === 'home') { IconComponent = Home; color = 'text-pink-400'; }
-                  else if (category === 'school' || category === 'education') { IconComponent = BookOpen; color = 'text-amber-400'; }
-                  else { IconComponent = MapPin; color = 'text-blue-400'; }
+                  if (category === 'gym') {IconComponent = Dumbbell;color = 'text-cyan-400';} else
+                  if (category === 'food_drink') {IconComponent = Wine;color = 'text-amber-400';} else
+                  if (category === 'home') {IconComponent = Home;color = 'text-pink-400';} else
+                  if (category === 'school' || category === 'education') {IconComponent = BookOpen;color = 'text-amber-400';} else
+                  {IconComponent = MapPin;color = 'text-blue-400';}
                 }
 
                 return (
@@ -369,77 +369,77 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                     currentLabel={label}
                     currentColor={color}
                     IconComponent={IconComponent}
-                    onTeleported={() => queryClient.invalidateQueries({ queryKey: ["character", character.id] })}
-                  />
-                );
+                    onTeleported={() => queryClient.invalidateQueries({ queryKey: ["character", character.id] })} />);
+
+
               })()}
             </div>
             <div className="flex items-center gap-2 mt-1">
               <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${stateDots[state] || "bg-zinc-500"}`} />
               <span className="text-xs text-muted-foreground capitalize">{stateLabels[state] || state}</span>
               {/* Balance display: neutral loading state while fetching, real value when ready */}
-              {balance !== undefined && balance !== null ? (
-                <span className="ml-auto flex items-center gap-0.5 text-xs text-green-400 font-medium">
+              {balance !== undefined && balance !== null ?
+              <span className="ml-auto flex items-center gap-0.5 text-xs text-green-400 font-medium">
                   <DollarSign className="w-3 h-3" />{Number(balance).toLocaleString()}
-                </span>
-              ) : isActiveCreated ? (
-                isFinancialLoading ? (
-                  <span className="ml-auto flex items-center gap-0.5 text-xs text-muted-foreground/50 font-medium">
+                </span> :
+              isActiveCreated ?
+              isFinancialLoading ?
+              <span className="ml-auto flex items-center gap-0.5 text-xs text-muted-foreground/50 font-medium">
                     <DollarSign className="w-3 h-3" />--
-                  </span>
-                ) : (
-                  <span className="ml-auto text-xs text-muted-foreground/40">$ --</span>
-                )
-              ) : null}
+                  </span> :
+
+              <span className="ml-auto text-xs text-muted-foreground/40">$ --</span> :
+
+              null}
             </div>
 
           </div>
         </div>
 
-        {isMovedAway ? (
-           <div className="mt-4 flex gap-2">
-             {onMoveAway && (
-               <button onClick={() => onMoveAway()} className="flex-1 px-3 py-2 rounded-xl bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-colors">
+        {isMovedAway ?
+        <div className="mt-4 flex gap-2">
+             {onMoveAway &&
+          <button onClick={() => onMoveAway()} className="flex-1 px-3 py-2 rounded-xl bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-colors">
                  They can move back
                </button>
-             )}
-             {!onMoveAway && (
-               <div className="flex-1 px-3 py-2 rounded-xl bg-secondary text-xs text-muted-foreground text-center">
+          }
+             {!onMoveAway &&
+          <div className="flex-1 px-3 py-2 rounded-xl bg-secondary text-xs text-muted-foreground text-center">
                  They moved on. Still out there somewhere.
                </div>
-             )}
-           </div>
-         ) : (
-          <div className="flex items-center gap-2 mt-4">
+          }
+           </div> :
+
+        <div className="flex items-center gap-2 mt-4">
             <Link to={`/chat/${character.id}`} className="flex-1 relative">
               <button className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-primary/10 text-primary text-sm font-medium hover:bg-primary/20 transition-colors">
                 <MessageCircle className="w-4 h-4" /> Chat
               </button>
               <AnimatePresence>
-                {unreadChat > 0 && (
-                  <motion.span
-                    key="chat-badge"
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.8, opacity: 0 }}
-                    className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
+                {unreadChat > 0 &&
+              <motion.span
+                key="chat-badge"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
                     {unreadChat > 9 ? "9+" : unreadChat}
                   </motion.span>
-                )}
+              }
               </AnimatePresence>
               {/* Green badge: World Phone / World Contact unread messages */}
               <AnimatePresence>
-                {unreadWorldPhone > 0 && (
-                  <motion.span
-                    key="world-phone-badge"
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.8, opacity: 0 }}
-                    title="Unread World Phone / World Contact messages"
-                    className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 bg-green-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
+                {unreadWorldPhone > 0 &&
+              <motion.span
+                key="world-phone-badge"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                title="Unread World Phone / World Contact messages"
+                className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 bg-green-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
                     {unreadWorldPhone > 9 ? "9+" : unreadWorldPhone}
                   </motion.span>
-                )}
+              }
               </AnimatePresence>
             </Link>
             <Link to={`/text/${character.id}`} className="flex-1 relative">
@@ -447,27 +447,27 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 <Phone className="w-4 h-4" /> Text
               </button>
               <AnimatePresence>
-                {unreadPhone > 0 && (
-                  <motion.span
-                    key="phone-badge"
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.8, opacity: 0 }}
-                    className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
+                {unreadPhone > 0 &&
+              <motion.span
+                key="phone-badge"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-background flex items-center justify-center">
                     {unreadPhone > 9 ? "9+" : unreadPhone}
                   </motion.span>
-                )}
+              }
               </AnimatePresence>
             </Link>
             <button
-              onClick={(e) => { e.stopPropagation(); setShowStatusPopup(true); }}
-              className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-              title="View relationship status"
-            >
+            onClick={(e) => {e.stopPropagation();setShowStatusPopup(true);}}
+            className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="View relationship status">
+            
               <BarChart2 className="w-4 h-4" />
             </button>
-            {character.is_default ? (
-              <DropdownMenu>
+            {character.is_default ?
+          <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors">
                     <MoreVertical className="w-4 h-4" />
@@ -491,16 +491,16 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    onClick={() => setActiveCharacter(activeCharacter?.id === character.id ? null : character)}
-                    className="gap-2 text-muted-foreground"
-                  >
+                onClick={() => setActiveCharacter(activeCharacter?.id === character.id ? null : character)}
+                className="gap-2 text-muted-foreground">
+                
                     <Gamepad2 className="w-4 h-4" />
                     {activeCharacter?.id === character.id ? "Stop playing as" : "Play as"} {character.name}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (onDelete || onMoveAway) && (
-              <DropdownMenu>
+              </DropdownMenu> :
+          (onDelete || onMoveAway) &&
+          <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors">
                     <MoreVertical className="w-4 h-4" />
@@ -518,41 +518,41 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    onClick={() => setActiveCharacter(activeCharacter?.id === character.id ? null : character)}
-                    className="gap-2 text-muted-foreground"
-                  >
+                onClick={() => setActiveCharacter(activeCharacter?.id === character.id ? null : character)}
+                className="gap-2 text-muted-foreground">
+                
                     <Gamepad2 className="w-4 h-4" />
                     {activeCharacter?.id === character.id ? "Stop playing as" : "Play as"} {character.name}
                   </DropdownMenuItem>
-                  {!character.avatar_url && (
-                    <>
+                  {!character.avatar_url &&
+              <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => setShowAvatarModal(true)} className="gap-2 text-muted-foreground">
                         <ImagePlus className="w-4 h-4" /> Add avatar
                       </DropdownMenuItem>
                     </>
-                  )}
+              }
                   {onMoveAway && <DropdownMenuSeparator />}
-                  {onMoveAway && (
-                    <DropdownMenuItem onClick={() => onMoveAway(character.id)} className="gap-2 text-muted-foreground">
+                  {onMoveAway &&
+              <DropdownMenuItem onClick={() => onMoveAway(character.id)} className="gap-2 text-muted-foreground">
                       <MapPin className="w-4 h-4" /> They moved away
                     </DropdownMenuItem>
-                  )}
+              }
                   {onDelete && onMoveAway && <DropdownMenuSeparator />}
-                  {onDelete && (
-                    <DropdownMenuItem onClick={() => onDelete(character.id)} className="gap-2 text-destructive focus:text-destructive">
+                  {onDelete &&
+              <DropdownMenuItem onClick={() => onDelete(character.id)} className="gap-2 text-destructive focus:text-destructive">
                       <Trash2 className="w-4 h-4" /> Delete character
                     </DropdownMenuItem>
-                  )}
+              }
                 </DropdownMenuContent>
               </DropdownMenu>
-            )}
+          }
           </div>
-        )}
-        {!isMovedAway && !isDefault && (
-          <CharacterMovementStatus character={character} userEmail={character.owner_email} />
-        )}
+        }
+        {!isMovedAway && !isDefault &&
+        <CharacterMovementStatus character={character} userEmail={character.owner_email} />
+        }
       </motion.div>
-    </>
-  );
+    </>);
+
 }
