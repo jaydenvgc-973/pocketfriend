@@ -1396,12 +1396,15 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       }
     }
     const wasSleeping = currentStatus === 'sleeping' || currentStatus === 'napping';
-    // An arrival is an event. Re-committing the place they already stand in — same property,
-    // same space inside it — is not a new arrival, so the ordinary visit keeps running from
-    // when they actually got here.
+    // An arrival is an event. Re-committing the establishment they already stand in is not a
+    // new arrival, so the ordinary visit keeps running from when they actually got here.
+    // The internal space is compared with the space the character actually occupies
+    // (presence_space_id). presence_space_location_id is the PARENT location of that space,
+    // never the space itself — comparing the two classified every reaffirmation as a new
+    // arrival, and moving between zones of one establishment as a new visit.
     const _sameEstablishment =
       character.resolved_current_location_id === destLocId &&
-      (requested.requested_space_id || null) === (character.presence_space_location_id || null);
+      (requested.requested_space_id || null) === (character.presence_space_id || null);
     const canonicalFields = {
       resolved_current_location_id: destLocId,
       resolved_current_location_name: destLoc.name,

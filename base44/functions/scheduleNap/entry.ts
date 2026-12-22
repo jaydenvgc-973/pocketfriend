@@ -135,6 +135,9 @@ Deno.serve(async (req) => {
         current_activity: '',
         pending_alarm_time: null,
         last_need_simulated_at: wakeTime,
+        // The intentional wake is recorded so another system cannot put them straight back
+        // to sleep. The marker ages out, so their own sleep schedule resumes normally.
+        sleep_interrupted_at: wakeTime,
       };
       if (hadRecentPassOut) {
         noncanonicalWakePayload.mental_value = wakePayload.mental_value;

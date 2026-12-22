@@ -11,7 +11,7 @@ import { chooseContextualRabbitHole, chooseEstablishedOuting, resetContextualNam
 
 // The ordinary length of a visit — three hours from the arrival that actually happened.
 // It holds back only optional movement; every need, obligation and direction still moves them.
-import { withinDefaultVisit } from './visitDuration.ts';
+import { atOwnHome, withinDefaultVisit } from './visitDuration.ts';
 
 // Which clock a person's own day is read by — their World's World Time, their account's
 // Application Time, or Eastern Time. The established authorities, read once per run.
@@ -1899,9 +1899,14 @@ Deno.serve(async (req) => {
         // ── TIER 5: PRESENCE STAY LOCK VALIDATION ────────────────────────────
         // Inline validator — no network call per character.
         // Observes authoritative state; does NOT duplicate sleep/work/school logic.
+        // An explicitly established activity block governs that visit on its own terms: once
+        // it has run its course the ordinary visit length does not start a second, competing
+        // wait behind it.
+        let explicitDurationGoverned = false;
         if (char.presence_stay_lock === true) {
           const lockResult = validateStayLock(char, nowET);
           const { shouldRespectLock, shouldReleaseLock, releaseReason, proof } = lockResult;
+          if (lockResult.lockReason === 'established_activity_block') explicitDurationGoverned = true;
 
           if (shouldReleaseLock) {
             console.log(`[autonomousMovement] ${char.name}: Releasing presence_stay_lock. Reason: ${releaseReason}. Proof: ${proof}`);
@@ -2001,7 +2006,11 @@ Deno.serve(async (req) => {
         // held back. A developing need this place cannot answer, an urgent need, a shift, a
         // sleep obligation, a closure, a commitment or the user's own direction all still
         // move them — a visit is a stay, never a confinement, and never a pause in their care.
-        const onOrdinaryVisit = withinDefaultVisit(char, nowET.getTime());
+        // Being at their own home is not a visit, and an explicitly established activity has
+        // already governed its own duration — neither leaves the ordinary visit in force.
+        const onOrdinaryVisit = !explicitDurationGoverned
+          && !atOwnHome(char, placeTheyAreIn)
+          && withinDefaultVisit(char, nowET.getTime());
 
         // The most consequential need decides how urgent this is — by its own scale, never by
         // whichever bar happens to sit lowest.

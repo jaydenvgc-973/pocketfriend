@@ -39,3 +39,39 @@ export function defaultVisitRemainingMs(char, nowMs = Date.now()) {
 export function withinDefaultVisit(char, nowMs = Date.now()) {
   return defaultVisitRemainingMs(char, nowMs) > 0;
 }
+
+/**
+ * Whether the person is at their own home rather than on a visit.
+ *
+ * Being at home is not a visit, so the ordinary visit length never applies there: returning
+ * home after work or between errands leaves them free to go out again. This is decided from
+ * the character's own residence, never from the parent World or property — someone can visit
+ * a business inside the World they live in without being "home".
+ */
+export function atOwnHome(char, place = null) {
+  const currentId = char?.resolved_current_location_id;
+  if (!currentId) return false;
+
+  const homeIds = [
+    char?.current_home_location_id,
+    char?.temporary_housing_location_id,
+    char?.home_location_id,
+    char?.vacation_mode === true ? char?.vacation_home_location_id : null,
+  ].filter(Boolean);
+  if (!homeIds.includes(currentId)) return false;
+
+  // The place itself — no internal space claimed.
+  const spaceId = char?.presence_space_id || null;
+  if (!spaceId) return true;
+
+  // The authorized residence inside a Vacation Home.
+  if (char?.vacation_mode === true && char?.vacation_home_unit_id === spaceId) return true;
+
+  // Their own residence inside a multi-dwelling property: the unit lists them as an occupant.
+  const units = Array.isArray(place?.residential_units) ? place.residential_units : [];
+  const unit = units.find((u) => u?.unit_id === spaceId);
+  if (unit) return (unit.occupant_character_ids || []).includes(char?.id);
+
+  // A business or communal space inside the same property is not their home.
+  return false;
+}
