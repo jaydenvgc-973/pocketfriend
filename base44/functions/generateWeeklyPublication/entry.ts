@@ -150,7 +150,7 @@ Deno.serve(async (req) => {
       const protectionIndex = buildParticipantIndex(fixture.material || []);
       const classified = classifyEditionArticles(
         { headliner: null, sections: fixture.articles },
-        { supplement: fixture.supplement !== false },
+        { supplement: fixture.supplement !== false, material: fixture.material || [] },
       );
       return Response.json({
         success: true,
@@ -652,7 +652,10 @@ If no story is strong enough to be a headliner, set headliner to null.`;
     // story is never stripped — including one whose returned associations were incomplete,
     // which the existing recovery pathway still resolves — and an original article can
     // never acquire an established person, whatever ids or names it came back with.
-    const editionData = classifyEditionArticles(llmResult, { supplement: useSupplement });
+    const editionData = classifyEditionArticles(llmResult, {
+      supplement: useSupplement,
+      material: allMaterial,
+    });
 
     // ── AUTHORITATIVE PARTICIPANTS, FROM THE SOURCE RECORDS ──────────────
     // The Weekly already knows which established characters each story involved:

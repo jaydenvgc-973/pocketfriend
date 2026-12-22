@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, Check, Loader2, Save, Sparkles, Wallet } from "lucide-react";
+import { ArrowLeft, Check, Eye, Loader2, Save, Sparkles, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { base44 } from "@/api/base44Client";
@@ -11,6 +11,7 @@ import DesignSpacePicker from "@/components/design/DesignSpacePicker";
 import DesignScoreCard from "@/components/design/DesignScoreCard";
 import { DESIGN_STYLES, ROOM_PURPOSES, catalogById, styleByKey } from "@/lib/furnishingCatalog";
 import { canEditLocation } from "@/lib/locationEditingAuthority";
+import { decorationForSpace } from "@/lib/savedDecoration";
 
 /**
  * DesignStudio — the room design experience.
@@ -19,6 +20,9 @@ import { canEditLocation } from "@/lib/locationEditingAuthority";
  * pieces, the same rendering and the same judging are used in both. Nothing here changes a
  * location, charges anyone or writes a record until a button is deliberately pressed:
  * previewing is always free.
+ *
+ * Placing a piece never ends the person's ability to work on it: every piece stays selectable,
+ * draggable, resizable, recolourable and removable for as long as the studio is open.
  */
 const uid = () => `l_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -43,6 +47,8 @@ export default function DesignStudio() {
   const [panel, setPanel] = useState("catalog");
   const [scores, setScores] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [presenting, setPresenting] = useState(false);
+  const [savedRoom, setSavedRoom] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -76,12 +82,35 @@ export default function DesignStudio() {
     return row?.furniture || [];
   }, [belongings, payerId, user]);
 
-  const ownedItemIds = ownedPieces.filter((p) => !p.stored).map((p) => p.item_id);
+  // A stored piece is still owned: it can be brought back into a room without buying it again.
+  const ownedItemIds = ownedPieces.map((p) => p.item_id);
 
   const selectedLayer = layers.find((l) => l.uid === selectedUid) || null;
 
+  // The room this space already has, if it has one. Switching rooms shows that room's own
+  // arrangement — never another room's, and never a generic template.
+  useEffect(() => {
+    if (mode !== "personal" || !space.locationId || !space.spaceId) return;
+    let cancelled = false;
+    decorationForSpace(space.locationId, space.spaceId).then((saved) => {
+      if (cancelled) return;
+      if (saved?.layers?.length) {
+        setLayers(saved.layers);
+        setSavedRoom(true);
+        if (saved.style) setStyle(saved.style);
+        if (saved.purpose) setPurpose(saved.purpose);
+      } else {
+        setLayers([]);
+        setSavedRoom(false);
+      }
+      setSelectedUid(null);
+      setScores(null);
+    });
+    return () => { cancelled = true; };
+  }, [mode, space.locationId, space.spaceId]);
+
   const addPiece = (item) => {
-    const ownedPiece = ownedPieces.find((p) => p.item_id === item.id && !p.stored);
+    const unplaced = ownedPieces.find((p) => p.item_id === item.id && !p.stored);
     const layer = {
       uid: uid(),
       item_id: item.id,
@@ -89,10 +118,10 @@ export default function DesignStudio() {
       name: item.name,
       color: item.defaultColor,
       x: 30 + Math.random() * 40,
-      y: item.wall ? 22 : 52 + Math.random() * 20,
+      y: item.wall ? 22 : 56 + Math.random() * 16,
       scale: 1,
       z: item.floorLayer ? -2 : item.wall ? 12 : 0,
-      owned_item_id: ownedPiece?.belonging_id || null,
+      owned_item_id: unplaced?.belonging_id || null,
     };
     setLayers((prev) => [...prev, layer]);
     setSelectedUid(layer.uid);
@@ -181,36 +210,69 @@ export default function DesignStudio() {
     }
     setBusy("commit");
     try {
-      // Pieces the owner already has are never bought again; only new ones are purchased.
-      const toBuy = layers.filter((l) => {
-        const owned = ownedPieces.some((p) => p.item_id === l.item_id);
-        return !owned && !l.owned_item_id;
-      });
-      const total = toBuy.reduce((sum, l) => sum + (catalogById(l.item_id)?.price || 0), 0);
       const payerType = payerId === "user" ? "user" : "character";
-      let finalLayers = layers;
+      const payerRef = payerId === "user" ? user.id : payerId;
+
+      // ── Which pieces are already owned, and which are an additional purchase ──
+      // Every owned piece of a model is available for reuse, including one in storage.
+      // Only a piece beyond what the owner has is a new purchase, so buying a second
+      // identical chair is a deliberate act rather than something reuse silently prevents.
+      const byItem = new Map();
+      layers.forEach((layer) => {
+        const group = byItem.get(layer.item_id) || [];
+        group.push(layer);
+        byItem.set(layer.item_id, group);
+      });
+
+      const assignments = new Map(); // layer uid → belonging_id
+      const toBuy = [];
+      byItem.forEach((group, itemId) => {
+        const owned = ownedPieces.filter((p) => p.item_id === itemId);
+        group.forEach((layer, index) => {
+          if (owned[index]) assignments.set(layer.uid, owned[index].belonging_id);
+          else toBuy.push(layer);
+        });
+      });
+
+      const total = toBuy.reduce((sum, l) => sum + (catalogById(l.item_id)?.price || 0), 0);
       if (total > 0) {
         const confirmed = window.confirm(`Buy ${toBuy.length} new piece${toBuy.length === 1 ? "" : "s"} for $${total}?`);
         if (!confirmed) { setBusy(null); return; }
-        const bought = [];
-        for (const layer of toBuy) {
-          const res = await base44.functions.invoke("purchaseFurniture", {
-            payer_type: payerType,
-            payer_id: payerId === "user" ? user.id : payerId,
-            item_id: layer.item_id,
-            color: layer.color,
-            location_id: space.locationId,
-            location_name: selectedLocation?.name,
-          });
-          if (res.data?.error) throw new Error(res.data.error);
-          bought.push({ uid: layer.uid, belonging_id: res.data.belonging?.belonging_id });
-        }
-        finalLayers = layers.map((l) => {
-          const match = bought.find((b) => b.uid === l.uid);
-          return match ? { ...l, owned_item_id: match.belonging_id } : l;
-        });
-        setLayers(finalLayers);
       }
+
+      const purchased = new Map();
+      for (const layer of toBuy) {
+        const res = await base44.functions.invoke("purchaseFurniture", {
+          payer_type: payerType,
+          payer_id: payerRef,
+          item_id: layer.item_id,
+          additional: true,
+          color: layer.color,
+          location_id: space.locationId,
+          location_name: selectedLocation?.name,
+        });
+        if (res.data?.error) throw new Error(res.data.error);
+        purchased.set(layer.uid, res.data.belonging?.belonging_id || null);
+      }
+
+      // A piece already owned is put in the room — free, and out of storage if it was there.
+      for (const [layerUid, belongingId] of assignments.entries()) {
+        if (!belongingId) continue;
+        const layer = layers.find((l) => l.uid === layerUid);
+        const res = await base44.functions.invoke("purchaseFurniture", {
+          payer_type: payerType,
+          payer_id: payerRef,
+          item_id: layer.item_id,
+          belonging_id: belongingId,
+        });
+        if (res.data?.error) throw new Error(res.data.error);
+      }
+
+      const finalLayers = layers.map((l) => ({
+        ...l,
+        owned_item_id: assignments.get(l.uid) || purchased.get(l.uid) || l.owned_item_id || null,
+      }));
+      setLayers(finalLayers);
 
       const summary = finalLayers.map((l) => `${l.item_type.replace(/_/g, " ")} (${(l.color || "").trim()})`).join(", ");
       const res = await base44.functions.invoke("commitSpaceDecoration", {
@@ -225,8 +287,11 @@ export default function DesignStudio() {
         is_shared_space: (selectedLocation?.residents || []).length > 1,
       });
       if (res.data?.error) throw new Error(res.data.error);
-      toast({ title: "Saved to the space", description: "This room's decoration is now part of the place." });
+
       setBelongings(await base44.entities.OwnerBelongings.filter({ owner_email: user.email }, null, 50).catch(() => belongings));
+      setSavedRoom(true);
+      toast({ title: "Saved to the space", description: "This room's decoration is now part of the place." });
+      setPresenting(true);
     } catch (error) {
       toast({ title: "Could not save the room", description: error?.message || "Please try again.", variant: "destructive" });
     } finally {
@@ -241,6 +306,9 @@ export default function DesignStudio() {
       </div>
     );
   }
+
+  const wallColor = styleByKey(style)?.palette?.[2] || "#2b2b33";
+  const floorColor = styleByKey(style)?.palette?.[3] || "#3f3630";
 
   return (
     <div className="min-h-screen bg-background pb-24">
@@ -277,6 +345,11 @@ export default function DesignStudio() {
                 ))}
               </select>
             </div>
+            {savedRoom && (
+              <p className="text-[11px] text-emerald-400/90">
+                Showing this room's saved decoration. Change anything and save it again.
+              </p>
+            )}
           </div>
         )}
 
@@ -285,8 +358,8 @@ export default function DesignStudio() {
           selectedUid={selectedUid}
           onSelect={setSelectedUid}
           onMove={moveLayer}
-          wallColor={styleByKey(style)?.palette?.[2] || "#2b2b33"}
-          floorColor={styleByKey(style)?.palette?.[3] || "#3f3630"}
+          wallColor={wallColor}
+          floorColor={floorColor}
         />
 
         <div className="flex flex-wrap items-center gap-2">
@@ -345,6 +418,10 @@ export default function DesignStudio() {
           </Button>
         </div>
 
+        <Button variant="secondary" className="w-full" onClick={() => setPresenting(true)} disabled={!layers.length}>
+          <Eye className="w-4 h-4" /> View the finished room
+        </Button>
+
         {mode === "personal" && (
           <Button className="w-full" onClick={commit} disabled={busy === "commit" || !layers.length}>
             {busy === "commit" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -357,6 +434,40 @@ export default function DesignStudio() {
           </p>
         )}
       </div>
+
+      {presenting && (
+        <div className="fixed inset-0 z-50 bg-black/92 flex flex-col">
+          <div className="flex items-center gap-2 px-4 py-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-white truncate">{title || "The finished room"}</p>
+              <p className="text-[11px] text-white/60 truncate">
+                {space.spaceName || styleByKey(style)?.label} · {layers.length} piece{layers.length === 1 ? "" : "s"}
+                {mode === "personal" && savedRoom ? " · saved to this room" : ""}
+              </p>
+            </div>
+            <Button variant="ghost" size="icon" className="text-white" onClick={() => setPresenting(false)}>
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+          <div className="flex-1 flex items-center px-3 pb-4">
+            <DesignRoomCanvas
+              layers={layers}
+              readOnly
+              wallColor={wallColor}
+              floorColor={floorColor}
+              className="w-full"
+            />
+          </div>
+          <div className="px-4 pb-6 flex items-center gap-2">
+            <div className="flex-1 flex items-center gap-1.5">
+              {[...new Set(layers.map((l) => l.color).filter(Boolean))].slice(0, 6).map((c) => (
+                <span key={c} className="w-4 h-4 rounded-full border border-white/20" style={{ background: c }} />
+              ))}
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => setPresenting(false)}>Keep decorating</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

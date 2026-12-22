@@ -1,11 +1,15 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 
 /**
- * purchaseFurniture — buying a furnishing for actual use.
+ * purchaseFurniture — buying a furnishing, or putting an owned one to use.
  *
  * The price is worked out here, from the approved range for that item type and the design
- * direction, so a client can never name its own price. A piece the owner already has is
- * never charged again: it is simply returned, because it is already theirs.
+ * direction, so a client can never name its own price.
+ *
+ * Three different actions, kept apart:
+ *   · place an owned piece again (belonging_id)      — free, and it leaves storage
+ *   · use an owned piece that matches the model      — free, including one in storage
+ *   · buy an additional piece of the same model      — charged, and it becomes a new belonging
  *
  * The purchase uses the existing financial system — the character's own financial record, or
  * the account holder's balance — and the existing belongings record, never a parallel wallet
@@ -43,7 +47,7 @@ Deno.serve(async (req) => {
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { payer_type, payer_id, item_id, color, location_id, location_name } = body || {};
+    const { payer_type, payer_id, item_id, belonging_id, additional, color, location_id, location_name } = body || {};
     if (!item_id || typeof item_id !== 'string') return Response.json({ error: 'item_id required' }, { status: 400 });
 
     const [style, type] = item_id.split(':');
@@ -66,21 +70,68 @@ Deno.serve(async (req) => {
       ownerName = character.name || character.display_name || ownerName;
     }
 
-    // ── Existing belongings: a piece already owned is never bought twice ──
     const belongingRows = await base44.asServiceRole.entities.OwnerBelongings.filter(
       { owner_type: ownerType, owner_id: ownerId }, null, 1
     );
     const belongings = belongingRows[0] || null;
-    const existing = (belongings?.furniture || []).find((f) => f.item_id === item_id && !f.stored);
-    if (existing) {
-      return Response.json({ success: true, already_owned: true, charged: 0, belonging: existing });
+    const ownedFurniture = belongings?.furniture || [];
+
+    const persistFurniture = async (furniture) => {
+      if (belongings) {
+        await base44.asServiceRole.entities.OwnerBelongings.update(belongings.id, { furniture, owner_name: ownerName });
+      } else {
+        await base44.asServiceRole.entities.OwnerBelongings.create({
+          owner_type: ownerType,
+          owner_id: ownerId,
+          owner_email: user.email,
+          owner_name: ownerName,
+          furniture,
+        });
+      }
+    };
+
+    // ── Placing a piece the owner already has: free, and it leaves storage ──
+    if (belonging_id) {
+      const piece = ownedFurniture.find((f) => f.belonging_id === belonging_id);
+      if (!piece) return Response.json({ error: 'That piece is not one of this owner\u2019s belongings' }, { status: 404 });
+      if (piece.item_id !== item_id) return Response.json({ error: 'That belonging is a different piece' }, { status: 400 });
+      if (piece.stored) {
+        const furniture = ownedFurniture.map((f) => (f.belonging_id === belonging_id ? { ...f, stored: false } : f));
+        await persistFurniture(furniture);
+      }
+      return Response.json({
+        success: true, charged: 0, reused: true, new_balance: null,
+        belonging: { ...piece, stored: false },
+      });
     }
 
-    // ── Charge through the existing financial system ──
+    // ── Using an owned piece of this model: free, whether or not it is in storage ──
+    if (!additional) {
+      const unplaced = ownedFurniture.find((f) => f.item_id === item_id && !f.stored);
+      if (unplaced) {
+        return Response.json({ success: true, already_owned: true, charged: 0, new_balance: null, belonging: unplaced });
+      }
+      const inStorage = ownedFurniture.find((f) => f.item_id === item_id && f.stored);
+      if (inStorage) {
+        const furniture = ownedFurniture.map((f) => (f.belonging_id === inStorage.belonging_id ? { ...f, stored: false } : f));
+        await persistFurniture(furniture);
+        return Response.json({
+          success: true, charged: 0, reused_from_storage: true, new_balance: null,
+          belonging: { ...inStorage, stored: false },
+        });
+      }
+    }
+
+    // ── An additional piece of the same model: charged ──
     let newBalance = null;
     if (ownerType === 'character') {
-      const financials = await base44.asServiceRole.entities.CharacterFinancial.filter({ character_id: ownerId }, null, 1);
-      const financial = financials[0];
+      const financials = await base44.asServiceRole.entities.CharacterFinancial.filter({ character_id: ownerId });
+      // One authoritative record per character: the character's own original ledger, never
+      // whichever row a query happened to return first.
+      const ordered = [...(financials || [])].sort((a, b) =>
+        String(a.created_date || '').localeCompare(String(b.created_date || ''))
+      );
+      const financial = ordered[0];
       if (!financial) return Response.json({ error: 'This character has no financial record' }, { status: 400 });
       if ((financial.current_balance || 0) < price) {
         return Response.json({ error: 'Not enough money for this piece', balance: financial.current_balance, price }, { status: 400 });
@@ -98,7 +149,7 @@ Deno.serve(async (req) => {
         amount: price,
         direction: 'expense',
         transaction_type: 'purchase',
-        description: `Furnishing purchased: ${item_id.split(':')[1].replace(/_/g, ' ')} (${style.replace(/_/g, ' ')})`,
+        description: `Furnishing purchased: ${type.replace(/_/g, ' ')} (${style.replace(/_/g, ' ')})`,
         location_id: location_id || null,
         location_name: location_name || null,
         balance_after: newBalance,
@@ -129,7 +180,7 @@ Deno.serve(async (req) => {
         amount: price,
         direction: 'expense',
         transaction_type: 'purchase',
-        description: `Furnishing purchased: ${item_id.split(':')[1].replace(/_/g, ' ')} (${style.replace(/_/g, ' ')})`,
+        description: `Furnishing purchased: ${type.replace(/_/g, ' ')} (${style.replace(/_/g, ' ')})`,
         location_id: location_id || null,
         location_name: location_name || null,
         balance_after: newBalance,
@@ -149,19 +200,7 @@ Deno.serve(async (req) => {
       acquired_for_location_id: location_id || null,
       stored: false,
     };
-
-    const furniture = [...(belongings?.furniture || []), belonging];
-    if (belongings) {
-      await base44.asServiceRole.entities.OwnerBelongings.update(belongings.id, { furniture, owner_name: ownerName });
-    } else {
-      await base44.asServiceRole.entities.OwnerBelongings.create({
-        owner_type: ownerType,
-        owner_id: ownerId,
-        owner_email: user.email,
-        owner_name: ownerName,
-        furniture,
-      });
-    }
+    await persistFurniture([...ownedFurniture, belonging]);
 
     return Response.json({
       success: true,

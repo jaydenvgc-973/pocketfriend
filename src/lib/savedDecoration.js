@@ -3,27 +3,65 @@ import { base44 } from '@/api/base44Client';
 /**
  * savedDecoration — the room a place actually has.
  *
- * Once an authorized person saves a design into a space, that design IS the room. Scene
+ * Once an authorized person saves a design into a space, that design IS that space. Scene
  * imagery is composed to show the room that exists, so it may not quietly redesign it,
  * replace its furniture or fall back to a generic version of the same kind of room.
+ *
+ * A decoration belongs to the exact space it was saved for. A decorated living room is not
+ * the bedroom: an undecorated room keeps its own appearance rather than borrowing another
+ * room's furniture merely because that room is the only one decorated in the property.
  *
  * This only reads. Nothing here creates or changes a decoration.
  */
 
 const ZONE_PREFIX = 'zone:';
+export const LOCATION_SPACE = 'location';
 
+/** The room name a space id refers to, or null for a unit, a business or the place itself. */
+export function zoneNameFromSpaceId(spaceId) {
+  if (!spaceId) return null;
+  if (spaceId.startsWith(ZONE_PREFIX)) return spaceId.slice(ZONE_PREFIX.length);
+  const marker = spaceId.indexOf(`::${ZONE_PREFIX}`);
+  if (marker >= 0) return spaceId.slice(marker + ZONE_PREFIX.length + 2);
+  return null;
+}
+
+/**
+ * The decoration saved for one exact space. No guessing and no fallback to another room:
+ * an exact space id, or nothing.
+ */
+export async function decorationForSpace(locationId, spaceId) {
+  if (!locationId || !spaceId) return null;
+  try {
+    const records = await base44.entities.SpaceDecoration.filter({ location_id: locationId }, '-committed_at', 20);
+    return (records || []).find((r) => r.space_id === spaceId) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The decoration that governs a room while scene imagery is composed.
+ *
+ * With a room name, only that room's own decoration applies. Two different rooms of one
+ * property may both be called "Living Room"; when that is ambiguous the room is left alone
+ * rather than given another room's furniture. With no room name, the place's own
+ * location-level decoration applies.
+ */
 export async function loadSavedDecoration(locationId, zoneName) {
   if (!locationId) return null;
   try {
-    const records = await base44.entities.SpaceDecoration.filter({ location_id: locationId }, '-committed_at', 10);
+    const records = await base44.entities.SpaceDecoration.filter({ location_id: locationId }, '-committed_at', 20);
     if (!records || records.length === 0) return null;
-    if (zoneName) {
-      const exact = records.find((r) => r.space_id === `${ZONE_PREFIX}${zoneName}` || r.space_name === zoneName);
-      if (exact) return exact;
+
+    if (!zoneName) {
+      return records.find((r) => r.space_id === LOCATION_SPACE) || null;
     }
-    // A property with a single decorated space uses it; several undecorated-for-this-room
-    // spaces are not guessed at, so the room keeps its own reference imagery.
-    return records.length === 1 ? records[0] : null;
+
+    // The room is identified by the space id itself, so a room saved as part of a residence
+    // ("<unit>::zone:Living Room") is found by the same name a scene reports ("Living Room").
+    const named = records.filter((r) => zoneNameFromSpaceId(r.space_id) === zoneName);
+    return named.length === 1 ? named[0] : null;
   } catch {
     return null;
   }

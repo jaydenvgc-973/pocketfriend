@@ -9,7 +9,34 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  * A character living in a shared residence does not make that place theirs. The authority is
  * the one Places already applies — the account that owns the record, the account that created
  * it, and an administrator.
+ *
+ * The space must be one the place actually has: a residence, a room of a residence, a business
+ * inside the property, a communal space, a room of the property itself, or the place as a
+ * whole. An unrelated or invented space identifier is refused, so a decoration can never be
+ * filed against a room that does not exist in this property.
  */
+
+function allowedSpaceIds(location) {
+  const ids = new Set(['location']);
+  (location.residential_units || []).forEach((unit) => {
+    if (!unit?.unit_id) return;
+    ids.add(unit.unit_id);
+    (unit.zone_names || []).filter(Boolean).forEach((zone) => ids.add(`${unit.unit_id}::zone:${zone}`));
+  });
+  (location.environments || []).forEach((env) => {
+    if (env?.id) ids.add(`communal:${env.id}`);
+  });
+  (location.workplaces || []).forEach((w) => {
+    if (!w?.workplace_id) return;
+    ids.add(`workspace:${w.workplace_id}`);
+    (w.zone_names || []).filter(Boolean).forEach((zone) => ids.add(`${w.workplace_id}::zone:${zone}`));
+  });
+  (location.zones || []).forEach((z) => {
+    if (z?.zone_name) ids.add(`zone:${z.zone_name}`);
+  });
+  return ids;
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -34,6 +61,13 @@ Deno.serve(async (req) => {
       }, { status: 403 });
     }
 
+    if (!allowedSpaceIds(location).has(space_id)) {
+      return Response.json({
+        error: 'That room does not belong to this place.',
+        denied_reason: 'space_not_part_of_location',
+      }, { status: 400 });
+    }
+
     const payload = {
       location_id,
       location_name: location.name || null,
@@ -53,7 +87,7 @@ Deno.serve(async (req) => {
     const existing = await base44.asServiceRole.entities.SpaceDecoration.filter(
       { location_id, space_id }, null, 5
     );
-    const record = existing.find((r) => r.space_id === space_id) || existing[0] || null;
+    const record = existing.find((r) => r.space_id === space_id) || null;
 
     const saved = record
       ? await base44.asServiceRole.entities.SpaceDecoration.update(record.id, payload)

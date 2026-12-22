@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Car, PawPrint } from "lucide-react";
+import { Car, PawPrint, Sofa } from "lucide-react";
 import CarBelongingsEditor from "@/components/property/CarBelongingsEditor";
 import PetBelongingsEditor from "@/components/property/PetBelongingsEditor";
+import FurnitureBelongingsList from "@/components/property/FurnitureBelongingsList";
 import { emptyCar, emptyPet, loadBelongings, saveBelongings } from "@/lib/ownerBelongings";
 
 /**
@@ -49,7 +50,7 @@ export default function BelongingsPanel({ ownerType, ownerId, ownerEmail, ownerN
         What {isUser ? "you own" : "they own"}. A car here is the vehicle used when {isUser ? "you take" : "they take"} a ride; a pet here is the animal walked at the park and sometimes seen at home.
       </p>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <button
           onClick={() => setChoice(choice === "car" ? null : "car")}
           className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium transition-colors ${choice === "car" ? "bg-primary/10 border-primary/50 text-primary" : "bg-secondary border-border text-foreground hover:border-primary/40"}`}
@@ -62,6 +63,12 @@ export default function BelongingsPanel({ ownerType, ownerId, ownerEmail, ownerN
         >
           <PawPrint className="w-3.5 h-3.5" /> Pet
         </button>
+        <button
+          onClick={() => setChoice(choice === "furniture" ? null : "furniture")}
+          className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium transition-colors ${choice === "furniture" ? "bg-primary/10 border-primary/50 text-primary" : "bg-secondary border-border text-foreground hover:border-primary/40"}`}
+        >
+          <Sofa className="w-3.5 h-3.5" /> Furniture
+        </button>
       </div>
 
       {!loaded ? (
@@ -70,10 +77,12 @@ export default function BelongingsPanel({ ownerType, ownerId, ownerEmail, ownerN
         <>
           {choice === "car" && <CarBelongingsEditor car={record?.car} onChange={saveCar} />}
           {choice === "pet" && <PetBelongingsEditor pet={record?.pet} onChange={savePet} />}
+          {choice === "furniture" && <FurnitureBelongingsList furniture={record?.furniture || []} />}
           {!choice && (
             <div className="text-[10px] text-muted-foreground space-y-0.5">
               <p>Car: {record?.car?.label ? record.car.label : "not added"}</p>
               <p>Pet: {record?.pet?.name || record?.pet?.pet_type ? `${record.pet.name || ""} ${record.pet.pet_type_custom || record.pet.pet_type || ""}`.trim() : "not added"}</p>
+              <p>Furniture: {(record?.furniture || []).length ? `${record.furniture.length} piece${record.furniture.length === 1 ? "" : "s"}` : "none yet"}</p>
             </div>
           )}
         </>

@@ -7,8 +7,10 @@ import { catalogById } from "@/lib/furnishingCatalog";
  *
  * A back wall and a floor, with every placed piece drawn in its own layer. A piece nearer
  * the front of the room is drawn over one behind it, so the arrangement reads in depth.
- * Everything here is the design being worked on: nothing on this canvas touches a saved
- * room, a location record or a character's money.
+ *
+ * Every placed piece stays selectable and draggable for as long as the studio is open:
+ * the drag is tracked on the window, not on the piece, because a captured pointer would
+ * deliver every movement to the piece and the room would never hear it.
  */
 export default function DesignRoomCanvas({
   layers = [],
@@ -17,6 +19,7 @@ export default function DesignRoomCanvas({
   onMove,
   wallColor = "#2b2b33",
   floorColor = "#3f3630",
+  readOnly = false,
   className = "",
 }) {
   const stageRef = useRef(null);
@@ -27,65 +30,83 @@ export default function DesignRoomCanvas({
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return null;
     return {
-      x: Math.max(2, Math.min(98, ((clientX - rect.left) / rect.width) * 100)),
-      y: Math.max(6, Math.min(98, ((clientY - rect.top) / rect.height) * 100)),
+      x: ((clientX - rect.left) / rect.width) * 100,
+      y: ((clientY - rect.top) / rect.height) * 100,
     };
   }, []);
 
   const handlePointerDown = (event, layer) => {
+    if (readOnly) return;
     event.stopPropagation();
     onSelect?.(layer.uid);
     const point = pointToPercent(event.clientX, event.clientY);
     if (!point) return;
     dragRef.current = { uid: layer.uid, offsetX: layer.x - point.x, offsetY: layer.y - point.y };
     setDragging(true);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
-  const handlePointerMove = (event) => {
-    if (!dragRef.current) return;
-    const point = pointToPercent(event.clientX, event.clientY);
-    if (!point) return;
-    onMove?.(dragRef.current.uid, {
-      x: Math.max(2, Math.min(98, point.x + dragRef.current.offsetX)),
-      y: Math.max(6, Math.min(98, point.y + dragRef.current.offsetY)),
-    });
-  };
-
-  const endDrag = () => {
-    dragRef.current = null;
-    setDragging(false);
-  };
-
+  // The drag is followed on the window so it keeps working however the pointer is captured,
+  // over the room or outside it.
   useEffect(() => {
     if (!dragging) return;
-    const up = () => endDrag();
+    const move = (event) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const point = pointToPercent(event.clientX, event.clientY);
+      if (!point) return;
+      onMove?.(drag.uid, {
+        x: Math.max(4, Math.min(96, point.x + drag.offsetX)),
+        y: Math.max(6, Math.min(94, point.y + drag.offsetY)),
+      });
+    };
+    const up = () => {
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, [dragging]);
+  }, [dragging, onMove, pointToPercent]);
 
   const ordered = [...layers].sort((a, b) => (a.z || 0) - (b.z || 0));
+  const wallFloorLine = 58;
 
   return (
     <div
       ref={stageRef}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onClick={() => onSelect?.(null)}
-      className={`relative w-full overflow-hidden rounded-xl border border-border select-none touch-none ${className}`}
+      onPointerDown={readOnly ? undefined : () => onSelect?.(null)}
+      className={`relative w-full overflow-hidden rounded-xl border border-border select-none ${readOnly ? "" : "touch-none"} ${className}`}
       style={{ aspectRatio: "16 / 11" }}
     >
-      {/* Back wall */}
-      <div className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${wallColor} 0%, ${wallColor} 58%, #1b1b20 58%)` }} />
-      {/* Wall/floor seam and floor, giving the room its depth */}
-      <div className="absolute left-0 right-0" style={{ top: "58%", bottom: 0, background: `linear-gradient(180deg, ${floorColor} 0%, #241f1b 100%)` }} />
-      <div className="absolute left-0 right-0" style={{ top: "58%", height: "2px", background: "rgba(255,255,255,0.08)" }} />
-      {/* Light fall-off from the room's own light sources */}
-      <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(120% 70% at 50% 10%, rgba(255,246,214,0.10), transparent 60%)" }} />
+      {/* Wall */}
+      <div className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${wallColor} 0%, ${shadeHex(wallColor, -12)} 56%, #191a1e 58%)` }} />
+      {/* Skirting board, so the wall meets the floor instead of ending */}
+      <div className="absolute left-0 right-0" style={{ top: `calc(${wallFloorLine}% - 6px)`, height: "6px", background: shadeHex(wallColor, 16), opacity: 0.5 }} />
+      {/* Floor with perspective boards running away from the viewer */}
+      <div className="absolute left-0 right-0" style={{ top: `${wallFloorLine}%`, bottom: 0, background: `linear-gradient(180deg, ${floorColor} 0%, ${shadeHex(floorColor, -26)} 100%)` }}>
+        <svg viewBox="0 0 100 42" preserveAspectRatio="none" className="w-full h-full">
+          {[...Array(7)].map((_, i) => (
+            <line
+              key={i}
+              x1={50 + (i - 3) * 9}
+              y1="0"
+              x2={50 + (i - 3) * 26}
+              y2="42"
+              stroke={shadeHex(floorColor, -16)}
+              strokeWidth="0.4"
+              opacity="0.45"
+            />
+          ))}
+        </svg>
+      </div>
+      {/* Room light and a soft vignette */}
+      <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(120% 70% at 50% 8%, rgba(255,246,214,0.12), transparent 62%)" }} />
+      <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(130% 100% at 50% 55%, transparent 55%, rgba(0,0,0,0.35) 100%)" }} />
 
       {ordered.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center">
@@ -96,23 +117,25 @@ export default function DesignRoomCanvas({
       {ordered.map((layer) => {
         const item = catalogById(layer.item_id);
         if (!item) return null;
-        const width = 22 * (layer.scale || 1) * (item.ratio > 1.6 ? 1.25 : 1);
-        const isSelected = layer.uid === selectedUid;
+        const isSelected = layer.uid === selectedUid && !readOnly;
+        // Wide pieces take more of the room's width, tall pieces less, so proportions hold.
+        const width = 20 * (layer.scale || 1) * Math.min(1.9, Math.max(0.7, item.ratio / 1.35));
+        // A floor piece stands on its anchor point; a wall piece is centred on it.
+        const anchorY = item.wall ? -50 : item.floorLayer ? -50 : -88;
         return (
           <div
             key={layer.uid}
-            onPointerDown={(e) => handlePointerDown(e, layer)}
-            onClick={(e) => e.stopPropagation()}
-            className={`absolute ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
+            onPointerDown={(event) => handlePointerDown(event, layer)}
+            className={`absolute ${readOnly ? "" : dragging ? "cursor-grabbing" : "cursor-grab"}`}
             style={{
               left: `${layer.x}%`,
               top: `${layer.y}%`,
               width: `${width}%`,
-              transform: "translate(-50%, -78%)",
-              zIndex: 10 + Math.round(layer.z || 0),
-              filter: item.floorLayer ? "none" : "drop-shadow(0 6px 10px rgba(0,0,0,0.45))",
+              transform: `translate(-50%, ${anchorY}%)`,
+              zIndex: 10 + Math.round(layer.y) + Math.round((layer.z || 0) * 2),
+              filter: item.floorLayer ? "none" : "drop-shadow(0 5px 8px rgba(0,0,0,0.35))",
               outline: isSelected ? "1.5px dashed hsl(var(--primary))" : "none",
-              outlineOffset: 4,
+              outlineOffset: 3,
               borderRadius: 4,
             }}
             title={item.name}
@@ -120,9 +143,24 @@ export default function DesignRoomCanvas({
             <svg viewBox="0 0 100 100" className="w-full h-auto block" style={{ aspectRatio: String(item.ratio) }}>
               <FurnitureShape type={item.type} color={layer.color || item.defaultColor} />
             </svg>
+            {isSelected && (
+              <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-primary px-1.5 py-0.5 text-[9px] font-medium text-primary-foreground">
+                drag to move
+              </span>
+            )}
           </div>
         );
       })}
     </div>
   );
+}
+
+function shadeHex(hex, amount) {
+  const h = String(hex || "#2b2b33").replace("#", "");
+  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const num = parseInt(n, 16);
+  const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + amount));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + amount));
+  const b = Math.max(0, Math.min(255, (num & 255) + amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
