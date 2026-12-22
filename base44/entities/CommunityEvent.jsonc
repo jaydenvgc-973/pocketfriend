@@ -6,6 +6,10 @@
       "type": "string",
       "description": "Event name (e.g., 'Open Mic Night', 'Community Cookout')"
     },
+    "default_template_id": {
+      "type": "string",
+      "description": "The community activity this record is, when the activity is one the app itself provides (def_pulsefest, def_ampfest, def_openmic, ...). A provided activity's card is the activity: the first time it is staged, its own record is created here once and carries this identity, so every later run resolves to that same record instead of a duplicate. Empty for a user-created event."
+    },
     "event_type": {
       "type": "string",
       "enum": [

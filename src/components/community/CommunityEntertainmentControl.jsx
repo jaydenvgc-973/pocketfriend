@@ -19,15 +19,36 @@ export default function CommunityEntertainmentControl({ event }) {
 
   const isEntertainment = !!event
     && (ENTERTAINMENT_FORMATS.includes(event.entertainment_format) || event.event_type === "entertainment");
-  const isRealEvent = !!event?.id && !String(event.id).startsWith("default");
 
-  if (!isEntertainment || !isRealEvent) return null;
+  // An activity the app itself provides (PulseFest, AmpFest, Open Mic Night, …) is shown from
+  // its own card, and that card's id IS the activity's identity (def_pulsefest) rather than a
+  // stored record's id. It is still the same activity the card shows, so it runs from the card
+  // itself: the evening resolves to the one record that represents this activity.
+  const isProvidedActivity = !!event?.id && (event._isDefault === true || /^def_/.test(String(event.id)));
+  const isStoredEvent = !!event?.id && !isProvidedActivity && !String(event.id).startsWith("default");
+
+  if (!isEntertainment || (!isProvidedActivity && !isStoredEvent)) return null;
 
   const run = async () => {
     setRunning(true);
     setMessage(null);
     try {
-      const response = await base44.functions.invoke("runCommunityEntertainment", { event_id: event.id });
+      const response = await base44.functions.invoke("runCommunityEntertainment", isProvidedActivity
+        ? {
+            event_id: event.id,
+            default_event: {
+              template_id: event.id,
+              name: event.name,
+              event_type: event.event_type,
+              entertainment_format: event.entertainment_format,
+              location_id: event.location_id,
+              location_name: event.location_name,
+              start_date: event.start_date,
+              vibe: event.vibe,
+              description: event.description,
+            },
+          }
+        : { event_id: event.id });
       if (response.data?.outcome) {
         setOutcome(response.data.outcome);
       } else {

@@ -476,11 +476,17 @@ export default function CommunityEventsStrip({ currentUser, characters = [], all
     const seenIds = new Set();
     const merged = [];
 
+    // A provided activity (PulseFest, AmpFest, …) gains its own event record the first time it
+    // is staged. From then on that record IS the activity's card, so the generated card for the
+    // same activity is not added a second time.
+    const stagedActivityIds = new Set();
+
     for (const e of globalDbEvents) {
       if (!isEligible(e)) continue;
       if (isConfinementVenue(e.location_name)) continue;
       if (seenIds.has(e.id)) continue;
       seenIds.add(e.id);
+      if (e.default_template_id) stagedActivityIds.add(e.default_template_id);
       merged.push(e);
     }
 
@@ -489,11 +495,13 @@ export default function CommunityEventsStrip({ currentUser, characters = [], all
       if ((e.source === 'user_calendar' || e.source === 'user') && e.show_on_community_strip === false) continue;
       if (seenIds.has(e.id)) continue;
       seenIds.add(e.id);
+      if (e.default_template_id) stagedActivityIds.add(e.default_template_id);
       merged.push(e);
     }
 
     for (const e of buildDefaultCommunityEvents(appLocations)) {
       if (!isEligible(e)) continue;
+      if (stagedActivityIds.has(e.id)) continue;
       if (seenIds.has(e.id)) continue;
       seenIds.add(e.id);
       merged.push(e);

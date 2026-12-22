@@ -38,10 +38,63 @@ Deno.serve(async (req) => {
     const eventId = body.event_id;
     if (!eventId) return Response.json({ error: 'event_id is required' }, { status: 400 });
 
-    const event = await base44.asServiceRole.entities.CommunityEvent
+    // ── THE CARD'S OWN EVENT ──────────────────────────────────────────────
+    // A community activity the app itself provides (PulseFest, AmpFest, Open Mic Night, …)
+    // is shown from its own card, and that card carries the activity's identity
+    // (def_pulsefest), not a stored record's id. The card IS the activity, so the evening is
+    // run against the one record that represents it: found by that identity and the
+    // occurrence being shown, and created once from the card the first time this account
+    // stages it. Every later run resolves to that same record — no duplicate event is ever
+    // created — and the activity's scheduled date, time and venue are carried over exactly
+    // as the card shows them.
+    const storedEvent = await base44.asServiceRole.entities.CommunityEvent
       .get(eventId)
-      .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
-    if (!event) return Response.json({ error: 'That community event does not exist.' }, { status: 404 });
+      .catch((e) => ((e.status === 404 || e.status === 400) ? null : Promise.reject(e)));
+
+    let event = storedEvent;
+
+    if (!event) {
+      const card = body.default_event && typeof body.default_event === 'object' ? body.default_event : null;
+      const templateId = clean(card?.template_id || eventId);
+
+      if (!/^def_/.test(templateId) && !card) {
+        return Response.json({ error: 'That community event does not exist.' }, { status: 404 });
+      }
+
+      // The occurrence the card is showing. Two occurrences of the same activity are two
+      // evenings, so the occurrence is part of its identity — while one occurrence stays one
+      // record, however many times it is run.
+      const existing = await base44.asServiceRole.entities.CommunityEvent
+        .filter({ default_template_id: templateId, owner_email: user.email }, '-start_date', 5)
+        .catch(() => []);
+
+      const wantedMs = clean(card?.start_date) ? new Date(card.start_date).getTime() : null;
+      event = (existing || []).find(
+        (record) => wantedMs !== null && record.start_date && new Date(record.start_date).getTime() === wantedMs,
+      ) || null;
+
+      if (!event) {
+        if (!card || !clean(card.name) || !clean(card.start_date)) {
+          return Response.json({ error: 'That community event does not exist.' }, { status: 404 });
+        }
+        event = await base44.asServiceRole.entities.CommunityEvent.create({
+          name: clean(card.name),
+          default_template_id: templateId,
+          event_type: card.event_type || 'entertainment',
+          ...(ENTERTAINMENT_FORMATS.includes(card.entertainment_format)
+            ? { entertainment_format: card.entertainment_format }
+            : {}),
+          ...(card.location_id ? { location_id: card.location_id } : {}),
+          ...(card.location_name ? { location_name: card.location_name } : {}),
+          start_date: card.start_date,
+          ...(card.vibe ? { vibe: card.vibe } : {}),
+          ...(card.description ? { description: card.description } : {}),
+          source: 'system',
+          is_active: true,
+          owner_email: user.email,
+        });
+      }
+    }
 
     // An event belongs to the account that manages it. A shared/system event with no owner
     // may be run by any account that can see it.
