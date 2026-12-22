@@ -7,7 +7,16 @@ import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts
 // rabbit-hole destination named from their own life, never from a list of allowed places.
 // The same naming serves the life they pursue with no need outstanding: a routine is not
 // a deficiency.
-import { chooseContextualRabbitHole, chooseEstablishedOuting } from './contextualDestination.ts';
+import { chooseContextualRabbitHole, chooseEstablishedOuting, resetContextualNamingBudget } from './contextualDestination.ts';
+
+// Which clock a person's own day is read by — their World's World Time, their account's
+// Application Time, or Eastern Time. The established authorities, read once per run.
+import { loadTimeAuthorities, characterClock } from './timeAuthority.ts';
+
+// The established urgency scale and per-need place evaluation, shared from one definition.
+import { urgencyLevel, highestUrgencyEntry, satisfactionQuality } from './needsEvaluation.ts';
+
+let _timeAuthorities = null;
 
 // The household and financial facts this loop scores with.
 import { preloadHouseholdAndFinancial } from './householdContext.ts';
@@ -133,114 +142,6 @@ async function getProtectedArrivalCommitment(base44, char) {
 // "weakly" = possible but not great (text/call for critical social)
 // "not" = cannot satisfy here
 // NOTE: This is a FACTOR in stay-vs-travel, NOT a hard block.
-function satisfactionQuality(char, vals, currentLoc) {
-  if (!currentLoc) return { quality: 'no_location', detail: 'No current location' };
-  const urgentNeeds = Object.entries(vals).filter(([, v]) => urgencyLevel(v) >= 2);
-  if (urgentNeeds.length === 0) return { quality: 'no_need', detail: 'No urgent need' };
-
-  const cat = (currentLoc.category || '').toLowerCase();
-  const se = char.social_energy || 'ambivert';
-  const qualities = [];
-
-  for (const [key, val] of urgentNeeds) {
-    const urg = urgencyLevel(val);
-
-    if (key === 'hunger') {
-      if (cat === 'home')
-        qualities.push({ key, quality: 'fully', detail: 'Can cook/eat at home' });
-      else if (cat === 'food_drink')
-        qualities.push({ key, quality: 'fully', detail: 'At a food venue' });
-      else if (cat === 'grocery')
-        qualities.push({ key, quality: 'fully', detail: 'Can buy food' });
-      else if (cat === 'workplace' && char.resolved_presence_status === 'at_work')
-        qualities.push({ key, quality: 'partially', detail: 'May eat at work' });
-      else
-        qualities.push({ key, quality: 'not', detail: 'No food available here' });
-    }
-    else if (key === 'energy') {
-      if (cat === 'home')
-        qualities.push({ key, quality: 'fully', detail: 'Can rest at home' });
-      else
-        qualities.push({ key, quality: 'not', detail: 'Cannot properly rest here' });
-    }
-    else if (key === 'social') {
-      if (cat === 'social' || cat === 'food_drink')
-        qualities.push({ key, quality: 'fully', detail: 'Real in-person social interaction available' });
-      else if (cat === 'outdoor' || cat === 'community')
-        qualities.push({ key, quality: 'fully', detail: 'Public space with social possibilities' });
-      else if (cat === 'workplace' && char.resolved_presence_status === 'at_work')
-        qualities.push({ key, quality: 'partially', detail: 'Coworker interaction available' });
-      else if (cat === 'school')
-        qualities.push({ key, quality: 'partially', detail: 'Peer interaction available' });
-      else if (cat === 'home') {
-        if (urg <= 2 && val >= 40)
-          qualities.push({ key, quality: 'fully', detail: 'Text/call sufficient for mild social need' });
-        else if (urg >= 3 || val < 25)
-          qualities.push({ key, quality: 'weakly', detail: 'Only text/call at home — in-person would be better' });
-        else
-          qualities.push({ key, quality: 'partially', detail: 'Text/call possible but in-person better' });
-      }
-      else {
-        if (val < 30)
-          qualities.push({ key, quality: 'weakly', detail: 'Only text/call available' });
-        else
-          qualities.push({ key, quality: 'partially', detail: 'Text/call is possible' });
-      }
-    }
-    else if (key === 'hygiene') {
-      if (cat === 'home')
-        qualities.push({ key, quality: 'fully', detail: 'Can shower/groom at home' });
-      else if (cat === 'gym') {
-        const features = (currentLoc.features || []).map(f => f.toLowerCase());
-        if (features.some(f => f.includes('shower') || f.includes('locker')))
-          qualities.push({ key, quality: 'partially', detail: 'Gym has shower/locker facilities' });
-        else
-          qualities.push({ key, quality: 'weakly', detail: 'Gym without showers' });
-      }
-      else
-        qualities.push({ key, quality: 'not', detail: 'No hygiene facilities here' });
-    }
-    else if (key === 'comfort') {
-      if (cat === 'home')
-        qualities.push({ key, quality: 'fully', detail: 'Home is comfortable' });
-      else if (cat === 'outdoor')
-        qualities.push({ key, quality: 'partially', detail: 'Change of scenery helps' });
-      else
-        qualities.push({ key, quality: 'weakly', detail: 'Limited comfort options' });
-    }
-    else if (key === 'health') {
-      if (cat === 'medical')
-        qualities.push({ key, quality: 'fully', detail: 'Medical facility' });
-      else if (cat === 'home' && urg <= 2)
-        qualities.push({ key, quality: 'partially', detail: 'Can rest at home' });
-      else
-        qualities.push({ key, quality: 'not', detail: 'Cannot address health here' });
-    }
-    else if (key === 'mental') {
-      if (cat === 'home' || cat === 'outdoor' || cat === 'religion')
-        qualities.push({ key, quality: 'fully', detail: 'Calm environment' });
-      else if (cat === 'gym')
-        qualities.push({ key, quality: 'partially', detail: 'Exercise helps mental state' });
-      else
-        qualities.push({ key, quality: 'weakly', detail: 'Limited mental recovery' });
-    }
-    else {
-      qualities.push({ key, quality: 'not', detail: `Cannot satisfy ${key}` });
-    }
-  }
-
-  const rank = { fully: 3, partially: 2, weakly: 1, not: 0 };
-  qualities.sort((a, b) => rank[a.quality] - rank[b.quality]);
-  const worst = qualities[0];
-  const allDetails = qualities.map(q => `${q.key}:${q.quality}`).join(', ');
-
-  return {
-    quality: worst.quality,
-    detail: `${worst.detail} [${allDetails}]`,
-    per_need: qualities,
-  };
-}
-
 // ── STAY-VS-TRAVEL WEIGHTED DECISION ──────────────────────────────────────────
 // When the character CAN satisfy their top need at their current location,
 // this computes a probability of staying. It considers:
@@ -350,22 +251,6 @@ function needValues(char) {
   };
 }
 
-// ── URGENCY LEVEL ──────────────────────────────────────────────────────────────
-// 0 = none | 1 = awareness | 2 = urgent | 3 = high | 4 = emergency
-function urgencyLevel(value) {
-  if (value < 10) return 4;
-  if (value < 25) return 3;
-  if (value < 50) return 2;
-  if (value < 70) return 1;
-  return 0;
-}
-
-// ── LOWEST URGENCY NEED ────────────────────────────────────────────────────────
-function highestUrgencyEntry(vals) {
-  return Object.entries(vals)
-    .map(([k, v]) => ({ key: k, value: v, urgency: urgencyLevel(v) }))
-    .sort((a, b) => b.urgency - a.urgency || a.value - b.value)[0];
-}
 
 // ── NIGHTLIFE / CLUB DETECTION ────────────────────────────────────────────────
 // A location is "nightlife" if its category is 'social' and its name/subtype
@@ -966,7 +851,12 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
 Deno.serve(async (req) => {
   const base44 = createClientFromRequest(req);
   try {
-    
+    // The contextual naming allowances belong to ONE run. A warm isolate serving several
+    // runs must not carry a spent allowance forward: a later run's needs fulfilment would be
+    // refused because an earlier run had already named its destinations.
+    resetContextualNamingBudget();
+    _timeAuthorities = null;
+
 
     // The user's presence never suspends autonomous behavior. Whether the user is on Home,
     // in Chat, in Travel, on a profile or inside a Scene, characters keep recognizing and
@@ -2077,11 +1967,24 @@ Deno.serve(async (req) => {
         let shouldAttempt = false;
         let isMandatory = false;
 
+        // ── PREVENTATIVE ACTION, NOT ONLY RESCUE ─────────────────────────────
+        // Urgency is the fallback for when ordinary fulfilment was not enough — never the
+        // entry condition for needs-driven movement. A developing need the place they are
+        // standing in cannot answer is acted on now, while it is still recoverable; waiting
+        // for it to become urgent is what turns a missed opportunity into a hospitalisation.
+        // No threshold changes: the same established evaluation simply acts earlier.
+        const placeTheyAreIn = userLocations.find(l => l.id === char.resolved_current_location_id) || null;
+        let unservedDevelopingNeed = false;
+        if (top.urgency === 1) {
+          const probe = satisfactionQuality(char, { ...vals, [top.key]: Math.min(top.value, 49) }, placeTheyAreIn);
+          unservedDevelopingNeed = !placeTheyAreIn || probe.quality === 'no_location' || probe.quality === 'not';
+        }
+
         if (top.urgency >= 2) {
           shouldAttempt = true;
           isMandatory = true;
         } else if (top.urgency === 1) {
-          shouldAttempt = Math.random() < 0.50;
+          shouldAttempt = unservedDevelopingNeed || Math.random() < 0.50;
         } else {
           shouldAttempt = Math.random() < 0.25;
         }
@@ -2214,13 +2117,22 @@ Deno.serve(async (req) => {
         // unrelated activity does not cancel it — the outing is the character's business,
         // not the venue's — and the named place is committed through the same authority as
         // every other move, so it is a real arrival, never a status change.
+        // The clock their own day is read by — World Time where they are inside a World that
+        // has one, otherwise their Application Time, otherwise Eastern. Read once here and
+        // reused by both the outing and the needs-driven destination naming.
+        const clockCtx = characterClock(char, _timeAuthorities || (_timeAuthorities = await loadTimeAuthorities(base44)), userLocations);
         const _freeForOwnLife = char.resolved_presence_status !== 'at_work'
           && char.resolved_presence_status !== 'at_school'
           && char.resolved_location_type !== 'rabbit_hole'
           && char.presence_stay_lock !== true
           && !['sleeping', 'napping', 'passed_out', 'hospitalized'].includes(char.resolved_presence_status || '');
         if (!isMandatory && _freeForOwnLife && Math.random() < 0.30) {
-          const outing = await chooseEstablishedOuting(base44, char, vals, userLocations, nowET);
+          const outing = await chooseEstablishedOuting(base44, char, vals, userLocations, {
+            now: nowET,
+            clock: clockCtx.clock,
+            clockLabel: clockCtx.clock_label,
+            worldName: clockCtx.world_name,
+          });
           if (outing) {
             await writeCharacterToDestination(base44, char, outing.location_id || 'rabbit_hole', outing.destination_name, {
               resolvedPresenceStatus: 'visiting',
@@ -2289,8 +2201,11 @@ Deno.serve(async (req) => {
         const bestLocation = selectBestLocation(eligibleLocations, char, vals, nowET);
 
         if (!bestLocation) {
+          // Every developing need is a reason the built world may not serve them — not only
+          // the urgent ones. A need at level 1 is precisely when preventative action still
+          // works, so it is a legitimate reason to name a real destination.
           const urgentNeeds = Object.entries(vals)
-            .filter(([, v]) => urgencyLevel(v) >= 2)
+            .filter(([, v]) => urgencyLevel(v) >= 1)
             .map(([k, v]) => `${k}(${Math.round(v)})`)
             .join(', ');
 
@@ -2299,7 +2214,13 @@ Deno.serve(async (req) => {
           // from living their life. Their own context names where they go, and the move is
           // committed through the same authority as every other move, as a rabbit hole:
           // no built location is created to accommodate it, and nothing is added to a list.
-          const contextual = urgentNeeds ? await chooseContextualRabbitHole(base44, char, top, userLocations) : null;
+          const contextual = urgentNeeds
+            ? await chooseContextualRabbitHole(base44, char, top, userLocations, {
+              clock: clockCtx.clock,
+              clockLabel: clockCtx.clock_label,
+              worldName: clockCtx.world_name,
+            })
+            : null;
           if (contextual?.destination_name) {
             await writeCharacterToDestination(base44, char, 'rabbit_hole', contextual.destination_name, {
               resolvedPresenceStatus: 'visiting',

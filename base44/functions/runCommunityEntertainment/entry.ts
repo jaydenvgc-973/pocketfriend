@@ -150,7 +150,47 @@ Deno.serve(async (req) => {
     // never a name added to a list. A manual Run the Show never does this: pressing a button
     // cannot fill a room, and an evening nobody came to is reported as it is.
     const venueNameKey = clean(event.location_name).toLowerCase();
-    if (!event.location_id && autonomous && venueNameKey) {
+    // An evening that has begun is an evening people can go to — whether it was started by the
+    // schedule or by somebody pressing Run the Show. The decision is still the character's own:
+    // the button never places anyone, and before the evening begins it places nobody either.
+    const eventStartMs = event.start_date ? new Date(event.start_date).getTime() : NaN;
+    const eventHasBegun = Number.isFinite(eventStartMs)
+      && eventStartMs <= Date.now()
+      && Date.now() - eventStartMs <= 24 * 60 * 60 * 1000;
+
+    if (!event.location_id && venueNameKey && (autonomous || eventHasBegun)) {
+      // An established intention to be there — carried out here, and weighted as the person's
+      // own decision rather than as a substitute for actually attending.
+      const dueCommitments = new Set(
+        (await base44.asServiceRole.entities.CharacterCommitment
+          .filter({ owner_email: actingEmail, status: 'active' }, null, 100)
+          .catch(() => []) || [])
+          .filter((c) => clean(c.destination_location_name).toLowerCase() === venueNameKey)
+          .map((c) => c.character_id),
+      );
+
+      // What about this evening fits this particular person, read from what they already are.
+      const eventWords = `${event.name} ${event.event_type || ''} ${event.entertainment_format || ''} ${event.description || ''} ${event.vibe || ''}`.toLowerCase();
+      const eventFit = (person) => {
+        let score = 0;
+        const signals = [
+          ...(Array.isArray(person.personality_traits) ? person.personality_traits : []),
+          ...(Array.isArray(person.quirks) ? person.quirks : []),
+          person.favorites?.favorite_hobby,
+          person.favorites?.favorite_music,
+          person.favorites?.favorite_place,
+          person.occupation,
+          person.current_activity,
+        ].filter(Boolean).map((value) => String(value).toLowerCase());
+        for (const signal of signals) {
+          const words = signal.split(/[^a-z0-9]+/).filter((word) => word.length >= 4);
+          if (words.some((word) => eventWords.includes(word))) score += 2;
+        }
+        if ((person.social_value ?? 70) < 60) score += 1;   // wanting company counts, but is not the reason
+        if (dueCommitments.has(person.id)) score += 3;      // they already said they would be there
+        return score;
+      };
+
       const eligible = (roster || [])
         .filter((c) => c && c.life_status !== 'deceased' && c.status !== 'deleted')
         .filter((c) => c.is_jailed !== true && c.house_arrest_active !== true)
@@ -158,7 +198,12 @@ Deno.serve(async (req) => {
         .filter((c) => !['sleeping', 'napping', 'passed_out', 'hospitalized', 'at_work', 'at_school']
           .includes(c.resolved_presence_status || ''))
         .filter((c) => clean(c.resolved_current_location_name).toLowerCase() !== venueNameKey)
-        .sort((a, b) => (a.social_value ?? 70) - (b.social_value ?? 70))
+        // ── WHY THIS PERSON, NOT "WHO IS LONELIEST" ──────────────────────────
+        // Attendance is a choice about this evening, not a correction for a deficient Social
+        // bar. The signals are the ones the person already carries: what they enjoy, what they
+        // listen to, what they do, what they are already carrying, and whether they already
+        // said they would come. A low Social value counts for something, never as the reason.
+        .sort((a, b) => eventFit(b) - eventFit(a))
         .slice(0, 6);
 
       for (const person of eligible) {
@@ -200,8 +245,18 @@ Deno.serve(async (req) => {
       const commitments = await base44.asServiceRole.entities.CharacterCommitment
         .filter({ owner_email: actingEmail, status: 'active' }, null, 100)
         .catch(() => []);
+      // ── INTENT IS NOT ARRIVAL ─────────────────────────────────────────────
+      // A commitment establishes that the person means to be there. It becomes attendance only
+      // once its time has actually arrived — a promise about tonight is not evidence that
+      // somebody is standing in the room this afternoon. Until then they may attend; they are
+      // not counted, and their own movement carries the decision out when the time comes.
+      const nowMs = Date.now();
       committedIds = new Set((commitments || [])
         .filter((c) => clean(c.destination_location_name).toLowerCase() === venueKey)
+        .filter((c) => {
+          const dueMs = c.expected_arrival_time ? new Date(c.expected_arrival_time).getTime() : NaN;
+          return Number.isFinite(dueMs) && dueMs <= nowMs;
+        })
         .map((c) => c.character_id));
     }
 

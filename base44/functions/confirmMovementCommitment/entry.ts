@@ -52,10 +52,22 @@ Deno.serve(async (req) => {
       destination_location_id,
       destination_name,
       scheduled_arrival_time,
+      activity_end_time,
+      commitment_time_kind,
       conversation_id,
       message_id,
       travel_reason,
     } = body;
+
+    // ── AN ESTABLISHED TIME BLOCK IS ONE COMMITMENT ─────────────────────────
+    // When the character stated both a beginning and an ending ("rehearsing from 2 until 5"),
+    // the ending is part of the same commitment: it is what keeps them there for the activity
+    // instead of being moved on by the next movement pass. It is only ever stored when it was
+    // actually established — no commitment is given an ending time it did not have.
+    const activityEndIso = activity_end_time ? new Date(activity_end_time).toISOString() : null;
+    const timeKind = ['arrival', 'departure', 'block'].includes(commitment_time_kind)
+      ? commitment_time_kind
+      : (activityEndIso ? 'block' : 'arrival');
 
     // Validate required fields
     if (!character_id) {
@@ -150,6 +162,8 @@ Deno.serve(async (req) => {
         source_conversation_id: conversation_id,
         commitment_text: travel_reason || `${character.name} committed to being at ${destLocName}`,
         expected_arrival_time: scheduled_arrival_time,
+        activity_end_time: activityEndIso,
+        commitment_time_kind: timeKind,
         expected_arrival_window_minutes: 15,
         interruptible: false,
         status: 'active',
@@ -218,6 +232,8 @@ Deno.serve(async (req) => {
       destination_id: destLocId,
       eta_time: etaTime,
       scheduled_arrival_time,
+      activity_end_time: activityEndIso,
+      commitment_time_kind: timeKind,
       proof: {
         character: character.name,
         from_location: character.resolved_current_location_name || 'Home',

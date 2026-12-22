@@ -26,6 +26,7 @@ export default function MovementCommitmentPrompt({
   destinationLocationId, // resolved ID (prefill, editable)
   etaMinutes,
   scheduledTime,
+  activityEndTime,      // end of an established time block, when the person stated one
   conversationId,
   messageId,
   onConfirm,
@@ -192,6 +193,9 @@ export default function MovementCommitmentPrompt({
       destination_location_id: isRabbitHole ? 'rabbit_hole' : selectedLocId,
       destination_name: selectedLocName,
       scheduled_arrival_time: finalTime,
+      // An established time block travels with the commitment: the arrival is its beginning
+      // and this is its end, so the person stays for the activity they actually described.
+      activity_end_time: activityEndTime || null,
       conversation_id: conversationId,
       message_id: messageId,
       travel_reason: `${characterName} committed to being at ${selectedLocName}`,

@@ -10,19 +10,29 @@
  * is committed by the caller through the same presence authority as every other move.
  *
  * Two circumstances reach here, and they are different:
- *   • a need that cannot be met by anything built (chooseContextualRabbitHole)
+ *   • a Life Need the built world cannot serve (chooseContextualRabbitHole) — at any
+ *     developing level, not only when it has become urgent
  *   • the person's own life — a routine, a craft, a habit they keep (chooseEstablishedOuting)
  * A person pursuing their own business does not first have to become deficient.
  *
- * The cap exists only because this runs inside the recurring movement pass; it is not a
- * restriction on where a character may go.
+ * ── THE TWO ALLOWANCES ARE SEPARATE ───────────────────────────────────────────
+ * Naming a destination costs a generation. Cost control therefore exists — but it must never
+ * make one person's legitimate needs fulfilment depend on how many unrelated characters were
+ * named earlier in the same run. Ordinary outings draw on their own allowance, and a need that
+ * nothing built can serve draws on a separate one that outings cannot consume.
  */
 
-const NAMING_PER_RUN = 5;
-let namingUsed = 0;
+// Needs-driven naming is the one that must not be starved: it is what prevents a developing
+// need from becoming an emergency. Outings are bounded more tightly because they are optional.
+const NEEDS_NAMING_PER_RUN = 12;
+const OUTINGS_NAMING_PER_RUN = 5;
+
+let needsNamingUsed = 0;
+let outingsNamingUsed = 0;
 
 export function resetContextualNamingBudget() {
-  namingUsed = 0;
+  needsNamingUsed = 0;
+  outingsNamingUsed = 0;
 }
 
 function normalize(value) {
@@ -57,13 +67,28 @@ function isRestrictedDestination(loc, char) {
   return !(char.vacation_mode === true && vacationIds.includes(loc.id));
 }
 
-// The name, settled against the places that actually exist.
-function settleNamedPlace(rawName, char, userLocations) {
-  const name = String(rawName || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+/**
+ * The name, settled against the places that actually exist.
+ *
+ * Inside a World the establishment belongs to that World: the presentation carries it, so
+ * the card, the narrative, the memory and the imagery all keep the person where they are.
+ * Nothing new is created — the World is the one they are already in.
+ */
+function settleNamedPlace(rawName, char, userLocations, worldName = null) {
+  let name = String(rawName || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) return null;
   const place = resolveNamedPlace(userLocations, name);
   if (place && isRestrictedDestination(place, char)) return null;
-  return { destination_name: place ? place.name : name, location_id: place ? place.id : null };
+  const resolvedName = place ? place.name : name;
+
+  // "At Flea Market in Meridian City" — the World the person is actually in.
+  if (worldName && !normalize(resolvedName).includes(normalize(worldName))) {
+    name = `${resolvedName} in ${worldName}`;
+  } else {
+    name = resolvedName;
+  }
+
+  return { destination_name: name, location_id: place ? place.id : null };
 }
 
 function personBlock(char) {
@@ -80,6 +105,7 @@ function personBlock(char) {
       : null,
     char.favorites?.favorite_hobby ? `favourite hobby: ${char.favorites.favorite_hobby}` : null,
     char.favorites?.favorite_place ? `a place they love: ${char.favorites.favorite_place}` : null,
+    char.favorites?.favorite_music ? `music they love: ${char.favorites.favorite_music}` : null,
     char.health_habits ? `health habits: ${String(char.health_habits).slice(0, 200)}` : null,
     char.current_activity ? `doing lately: ${char.current_activity}` : null,
   ].filter(Boolean).join('\n- ');
@@ -91,13 +117,18 @@ function needsLine(need, value) {
 }
 
 /**
- * A need nothing built can serve. Used only when the movement loop found no eligible
- * destination for an urgent need.
+ * A Life Need nothing built can serve.
+ *
+ * Reached whenever the built world offers no place that answers the need — not only once the
+ * need has become urgent. A need at a developing level is exactly the moment preventative
+ * action is still possible, so it is served here just as an urgent one is.
  */
-export async function chooseContextualRabbitHole(base44, char, topNeed, userLocations = []) {
+export async function chooseContextualRabbitHole(base44, char, topNeed, userLocations = [], options = {}) {
   if (!topNeed?.key) return null;
-  if (namingUsed >= NAMING_PER_RUN) return null;
-  namingUsed += 1;
+  if (needsNamingUsed >= NEEDS_NAMING_PER_RUN) return null;
+  needsNamingUsed += 1;
+
+  const { worldName = null, clock = null, clockLabel = 'Eastern Time' } = options;
 
   try {
     const named = await base44.asServiceRole.integrations.Core.InvokeLLM({
@@ -108,6 +139,11 @@ PERSON
 
 WHAT THEY NEED RIGHT NOW
 ${needsLine(topNeed)}
+
+${clock ? `It is ${clock} (${clockLabel}).` : ''}
+${worldName
+  ? `They are currently in ${worldName}. Name an ordinary establishment inside ${worldName} — the kind of place a person living there would go. They must NOT leave ${worldName} for this: no travel, no flight, no other city or World.`
+  : ''}
 
 Name the real destination this specific person would go to, as they themselves would say it: a specific business, a kind of place, or a place their own life points at. It must follow from who they are and what they need — a performer preparing for a show goes to a rehearsal room or a recording studio, someone who reads goes to a library or a bookshop, someone hungry goes to a diner or a kitchen they use, someone doing laundry goes to a laundromat. Do not pick a place that contradicts their circumstances, their money or their obligations. Do not name a real-world celebrity or a real business that exists in the real world. Never name a far-off city or a holiday destination — this is an ordinary outing where they already are.
 
@@ -121,7 +157,7 @@ Also say what they will actually be doing there, in a few words.`,
       },
     });
 
-    const settled = settleNamedPlace(named?.destination_name, char, userLocations);
+    const settled = settleNamedPlace(named?.destination_name, char, userLocations, worldName);
     if (!settled) return null;
     return {
       ...settled,
@@ -140,8 +176,8 @@ Also say what they will actually be doing there, in a few words.`,
  * their own to pursue. It may legitimately decline: a character with nothing they would
  * actually go and do stays where they are rather than being sent somewhere invented.
  */
-export async function chooseEstablishedOuting(base44, char, vals, userLocations = [], nowET = new Date()) {
-  if (namingUsed >= NAMING_PER_RUN) return null;
+export async function chooseEstablishedOuting(base44, char, vals, userLocations = [], options = {}) {
+  if (outingsNamingUsed >= OUTINGS_NAMING_PER_RUN) return null;
 
   // A life to draw on. Without one there is nothing to pursue, and nothing is invented.
   const hobby = char.favorites?.favorite_hobby || null;
@@ -155,12 +191,14 @@ export async function chooseEstablishedOuting(base44, char, vals, userLocations 
 
   // Settled long enough to have finished arriving — a person does not leave the same place
   // twice in a row within minutes.
+  const nowMs = options.now ? new Date(options.now).getTime() : Date.now();
   const arrivedMs = char.last_arrived_time ? new Date(char.last_arrived_time).getTime() : 0;
-  if (arrivedMs && nowET.getTime() - arrivedMs < 90 * 60 * 1000) return null;
+  if (arrivedMs && nowMs - arrivedMs < 90 * 60 * 1000) return null;
 
-  namingUsed += 1;
+  outingsNamingUsed += 1;
 
-  const clock = nowET.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const { worldName = null, clock = null, clockLabel = 'Eastern Time' } = options;
+
   const needs = Object.entries(vals || {})
     .filter(([, v]) => typeof v === 'number')
     .map(([k, v]) => `- ${k}: ${Math.round(v)}`)
@@ -168,13 +206,17 @@ export async function chooseEstablishedOuting(base44, char, vals, userLocations 
 
   try {
     const named = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `It is ${clock} Eastern. A person in a living fictional world has some time of their own, and no obligation they have to be at. Decide what they would actually do with it — or that they would stay where they are.
+      prompt: `It is ${clock || 'now'} (${clockLabel}). A person in a living fictional world has some time of their own, and no obligation they have to be at. Decide what they would actually do with it — or that they would stay where they are.
 
 PERSON
 - ${personBlock(char)}
 
 WHERE THEY STAND ON THEIR NEEDS (0 is urgent, 100 is fine)
 ${needs || '- nothing pressing'}
+
+${worldName
+  ? `They are currently in ${worldName}. Anything they do happens inside ${worldName} — the kind of place a person living there would go. They must NOT leave ${worldName} for this: no travel, no flight, no other city or World.`
+  : ''}
 
 Decide from this person's own established life: their craft, their habits, the routines they keep, what they are preparing for, what they care about. A performer with a show coming up rehearses; a musician works on music; someone who keeps a garden goes to a nursery; someone who always uses a laundromat does their laundry. It must be something this specific person would genuinely do today, at this hour.
 
@@ -192,7 +234,7 @@ If nothing genuinely fits — if they would simply stay in — set staying_in to
     });
 
     if (named?.staying_in === true) return null;
-    const settled = settleNamedPlace(named?.destination_name, char, userLocations);
+    const settled = settleNamedPlace(named?.destination_name, char, userLocations, worldName);
     if (!settled) return null;
     const activity = String(named?.activity || '').replace(/\s+/g, ' ').trim().slice(0, 120) || null;
     if (!activity) return null;

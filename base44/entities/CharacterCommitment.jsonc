@@ -51,7 +51,26 @@
     "expected_arrival_time": {
       "type": "string",
       "format": "date-time",
-      "description": "When character committed to arrive"
+      "description": "When character committed to arrive \u2014 the beginning of an established time block, or the single time they named."
+    },
+    "activity_end_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The end of an established time block, when the character stated one ('rehearsing from 2 until 5'). Empty when no duration was established \u2014 a commitment is never given an ending time it did not have. The person stays at the destination for the activity until this time, and is released afterwards."
+    },
+    "commitment_time_kind": {
+      "type": "string",
+      "enum": [
+        "arrival",
+        "departure",
+        "block"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "purple"
+      ],
+      "description": "What the established time describes: arrival = they will be there at that time; departure = they leave at that time; block = one activity with a stated beginning and end."
     },
     "expected_arrival_window_minutes": {
       "type": "number",
@@ -69,9 +88,9 @@
         "active",
         "arrived",
         "cancelled",
-        "blocked"
+        "blocked",
+        "failed"
       ],
-      "default": "active",
       "description": "Current commitment status"
     },
     "completed_at": {

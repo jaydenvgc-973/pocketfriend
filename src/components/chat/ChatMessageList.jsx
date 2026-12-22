@@ -112,6 +112,11 @@ export default function ChatMessageList({
       /\bjust\s+(walked\s+(in|through|over)|pulled\s+up|arrived|got\s+here|got\s+there|came\s+through)\b/i,
       /\bi'?m\s+(here|outside|downstairs|at\s+the\s+door|at\s+your\s+door)\b/i,
       /\bi\s+just\s+walk(ed)?\s+(through|in)\b/i,
+      // An established clock time is a commitment. "I'll be at Rosa's at 6", "I leave at 2",
+      // "rehearsing from 2 until 5" — the person has named the time themselves.
+      /\b(?:i'?ll\s+be|i\s+will\s+be|i'?ll\s+get|i'?ll\s+arrive)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
+      /\b(?:i'?ll|i\s+will|i'?m\s+going\s+to)\s+(?:leave|head\s+out|set\s+off|be\s+leaving)\b[^.!?]*\bat\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
+      /\b(?:from|between)\s+\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)/i,
     ];
 
     const matched = commitmentPhrases.some(p => p.test(content));
@@ -119,7 +124,7 @@ export default function ChatMessageList({
 
     // Extract destination — only from explicit directional prepositions, not bare "to"
     // Require capital-letter start to avoid matching verb phrases as locations
-    const destMatch = latestCharMsg.content.match(/(?:heading\s+to|going\s+to|on\s+my\s+way\s+to|walking\s+to|heading\s+over\s+to|driving\s+to|meet\s+(?:you\s+)?at)\s+([A-Z][A-Za-z0-9\s']{2,35}?)(?:\s+in\s+\d|\s*[.!?,]|$)/);
+    const destMatch = latestCharMsg.content.match(/(?:heading\s+to|going\s+to|on\s+my\s+way\s+to|walking\s+to|heading\s+over\s+to|driving\s+to|meet\s+(?:you\s+)?at|i'?ll\s+be\s+at|i\s+will\s+be\s+at|be\s+at)\s+([A-Z][A-Za-z0-9\s']{2,35}?)(?:\s+in\s+\d|\s+at\s+\d|\s+from\s+\d|\s*[.!?,]|$)/);
     const DEST_BLOCKLIST = /^(the|a|an|it|that|this|you|me|us|him|her|them|there|here|now|up|down|out|in|over|by|away|back|around|through|inside|outside|home|work|school)\b/i;
     const rawDestText = destMatch?.[1]?.trim() || null;
     const rawDestination = (rawDestText && !DEST_BLOCKLIST.test(rawDestText)) ? rawDestText : null;
@@ -138,13 +143,67 @@ export default function ChatMessageList({
     }
     // Anchor ETA to message send time, not current time — prevents ETA drift on re-mount
     const msgTime = latestCharMsg.timestamp ? new Date(latestCharMsg.timestamp).getTime() : now;
-    const scheduledArrivalTime = new Date(msgTime + minutes * 60000).toISOString();
+
+    // ── AN ESTABLISHED CLOCK TIME ────────────────────────────────────────────
+    // A time the person states themselves is their own established time, read on the app's
+    // authoritative clock (Eastern Time). A stated range — "rehearsing from 2 until 5" — is
+    // ONE time block: the beginning is the arrival and the ending is how long they stay,
+    // never two unrelated start events. Nothing is invented when no time was stated: the
+    // existing ETA behaviour stands.
+    const etWall = (ms) => {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      }).formatToParts(new Date(ms));
+      return Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    };
+    const etInstant = (baseMs, hour, minute) => {
+      const p = etWall(baseMs);
+      const naive = Date.UTC(+p.year, +p.month - 1, +p.day, hour, minute, 0);
+      const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - baseMs;
+      let target = naive - offset;
+      if (target <= baseMs) target += 24 * 60 * 60 * 1000; // a time already past today is tomorrow
+      return target;
+    };
+    const to24 = (h, mer) => {
+      let hour = parseInt(h, 10);
+      if (/p/i.test(mer || '') && hour < 12) hour += 12;
+      if (/a/i.test(mer || '') && hour === 12) hour = 0;
+      return hour;
+    };
+
+    const rangeMatch = content.match(
+      /(?:from|between)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:until|till|to|through|-)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i,
+    );
+    const clockMatch = content.match(
+      /(?:at|by|around|about)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i,
+    );
+
+    let scheduledArrivalTime = new Date(msgTime + minutes * 60000).toISOString();
+    let activityEndTime = null;
+
+    if (rangeMatch) {
+      const [, h1, m1, mer1, h2, m2, mer2] = rangeMatch;
+      // A range states one period: the second meridiem governs when only one was written.
+      const startMs = etInstant(msgTime, to24(h1, mer1 || mer2), m1 ? parseInt(m1, 10) : 0);
+      let endMs = etInstant(startMs, to24(h2, mer2), m2 ? parseInt(m2, 10) : 0);
+      if (endMs <= startMs) endMs += 24 * 60 * 60 * 1000;
+      scheduledArrivalTime = new Date(startMs).toISOString();
+      activityEndTime = new Date(endMs).toISOString();
+      minutes = Math.max(0, Math.round((startMs - msgTime) / 60000));
+    } else if (clockMatch) {
+      const [, h, m, mer] = clockMatch;
+      const startMs = etInstant(msgTime, to24(h, mer), m ? parseInt(m, 10) : 0);
+      scheduledArrivalTime = new Date(startMs).toISOString();
+      minutes = Math.max(0, Math.round((startMs - msgTime) / 60000));
+    }
 
     return {
       messageId: latestCharMsg.id,
       rawDestination,
       etaMinutes: minutes,
       scheduledArrivalTime,
+      activityEndTime,
       characterName: character?.name || latestCharMsg.character_name,
     };
   }, [messages, dismissedCommitmentIds, character]);
@@ -247,6 +306,7 @@ export default function ChatMessageList({
               currentCharacter={character}
               etaMinutes={c.etaMinutes}
               scheduledTime={c.scheduledArrivalTime}
+              activityEndTime={c.activityEndTime || null}
               recentMessages={messages.slice(-15)}
               conversationId={conversationId}
               messageId={c.messageId}

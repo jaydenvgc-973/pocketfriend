@@ -182,6 +182,30 @@ Deno.serve(async (req) => {
             }
           }
 
+          // ── THE ESTABLISHED ACTIVITY KEEPS THEM THERE ────────────────────────
+          // When the commitment carried an ending time, the person is at that activity until
+          // then. The existing stay lock is used — no second scheduler and no second presence
+          // authority — and it expires by itself at the established end, after which ordinary
+          // autonomous life resumes.
+          const blockEndMs = (commitments || [])
+            .map((c) => c.activity_end_time)
+            .filter(Boolean)
+            .map((t) => new Date(t).getTime())
+            .filter((t) => Number.isFinite(t) && t > Date.now())
+            .sort((a, b) => b - a)[0];
+          if (blockEndMs) {
+            await base44.asServiceRole.entities.Character.update(char.id, {
+              presence_stay_lock: true,
+              presence_stay_lock_location_id: committed?.resolved_current_location_id || char.next_location_id,
+              presence_stay_lock_set_at: nowIso,
+              presence_stay_lock_reason: 'established_activity_block',
+              presence_stay_lock_authority: 'processScheduledRelocations',
+              presence_stay_lock_expires_at: new Date(blockEndMs).toISOString(),
+              presence_stay_lock_release_condition: 'activity_complete',
+              presence_stay_lock_created_by: char.owner_email,
+            }).catch(() => {});
+          }
+
           relocated.push({
             character_name: char.name,
             from: fromLocation,
