@@ -64,6 +64,7 @@ import FirstCharacterOnboardingModal from './components/character/FirstCharacter
 import AvatarHydrationProvider from '@/components/common/AvatarHydrationProvider';
 import { LocationEditProvider } from '@/components/location/LocationEditConflictManager';
 import { ForegroundPriorityProvider } from '@/lib/ForegroundPriorityContext';
+import { RadioPlayerProvider } from '@/lib/RadioPlayerContext';
 import { base44 } from '@/api/base44Client';
 
 // The heaviest pages load on demand, so the first screen does not carry their code.
@@ -286,12 +287,14 @@ function App() {
             <QueryClientProvider client={queryClientInstance}>
               <Router>
                 <ForegroundPriorityProvider>
+                <RadioPlayerProvider>
                 <PlayAsCharacterBanner />
                 <AvatarMilestonePrompt />
                 <FirstCharacterOnboardingModal />
                 <AvatarHydrationProvider>
                   <AuthenticatedApp holidaysEnabled={holidaysEnabled} />
                 </AvatarHydrationProvider>
+                </RadioPlayerProvider>
                 </ForegroundPriorityProvider>
               </Router>
             <HolidayPopup isEnabled={holidaysEnabled} />

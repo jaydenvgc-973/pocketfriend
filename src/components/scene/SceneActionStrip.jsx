@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { ArrestControl, NextSceneControl, ArriveAtDestinationControl, SendMoneyControl, ReceiveMoneyControl, OpenPhoneControl, RideControl } from "@/components/scene/SceneStripTransitionControls";
+import { ArrestControl, NextSceneControl, ArriveAtDestinationControl, SendMoneyControl, ReceiveMoneyControl, OpenPhoneControl, RideControl, RadioControl } from "@/components/scene/SceneStripTransitionControls";
 import { isInCarActivity } from "@/lib/sceneRide";
 import usePurchasedMeal from "@/hooks/usePurchasedMeal";
 import { REAL_ESTATE_ACTIVITY_IDS } from "@/lib/actionGenerator";
@@ -125,6 +125,7 @@ export default function SceneActionStrip({
   actionCooldown,
   onOpenMoney,
   onOpenPhone,
+  onOpenRadio,
   onTakeARide,
   // The scene is currently inside a car. The strip keeps working, but only with what a
   // person can actually do in a car: no venue business, no kitchen, bathroom or bedroom,
@@ -420,6 +421,9 @@ export default function SceneActionStrip({
           {/* Open Phone is the strip's first option: outside every folder, always reachable,
               and opening the phone changes nothing about the scene. */}
           <OpenPhoneControl onClick={() => onOpenPhone?.()} />
+          {/* DiGi Radio plays above the scene: opening it, or minimizing it again, never
+              interrupts the conversation. */}
+          <RadioControl onClick={() => onOpenRadio?.()} />
           {/* Changing clothes and taking a second ride are not things done in a moving car. */}
           {!inRide && (
             <button onClick={() => setShowChangeClothesModal(true)} disabled={actionCooldown} className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`} title={observeMode ? "Change their clothes" : "Change your outfit"}><span className="text-base leading-none">👕</span><span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Change Clothes</span></button>

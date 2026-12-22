@@ -1,4 +1,4 @@
-import { Siren, Compass, DollarSign, HandCoins, Smartphone, Car, Flag } from "lucide-react";
+import { Siren, Compass, DollarSign, HandCoins, Smartphone, Car, Flag, Radio } from "lucide-react";
 
 /**
  * The scene's financial and phone entries. Both money controls open the ONE established
@@ -33,6 +33,19 @@ export function OpenPhoneControl({ onClick }) {
     <button onClick={onClick} title="Open your phone" className={extraCardClass}>
       <Smartphone className="w-4 h-4 text-primary" />
       <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Open Phone</span>
+    </button>
+  );
+}
+
+/**
+ * DiGi Radio — the same radio the Music page plays, started here so the people in the scene
+ * listen along. Opening it changes nothing about the scene; it plays above it.
+ */
+export function RadioControl({ onClick }) {
+  return (
+    <button onClick={onClick} title="Listen to DiGi Radio together" className={extraCardClass}>
+      <Radio className="w-4 h-4 text-primary" />
+      <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Radio</span>
     </button>
   );
 }

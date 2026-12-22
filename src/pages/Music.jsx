@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { ArrowLeft, Radio, Music2, Loader2, Trash2, Pencil } from "lucide-react";
-import RadioPlayer from "@/components/music/RadioPlayer";
 import MusicAddForm from "@/components/music/MusicAddForm";
 import MusicEntryEditor from "@/components/music/MusicEntryEditor";
+import { Button } from "@/components/ui/button";
+import { useRadioPlayer } from "@/lib/RadioPlayerContext";
 
 /**
  * Music — one music ecosystem, two availabilities.
@@ -26,6 +27,7 @@ export default function Music() {
   const [personal, setPersonal] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
+  const radio = useRadioPlayer();
 
   const load = async () => {
     const user = await base44.auth.me().catch(() => null);
@@ -77,7 +79,11 @@ export default function Music() {
         </div>
       ) : (
         <div className="p-3 space-y-4 max-w-2xl mx-auto">
-          <RadioPlayer tracks={official} title="DiGi Radio · Collective" />
+          {/* The radio itself lives above every page, so it keeps playing when this page is
+              left and can be minimized and expanded without restarting the song. */}
+          <Button className="w-full rounded-xl" onClick={() => radio?.openRadio?.(official)} disabled={official.length === 0}>
+            <Radio className="w-4 h-4 mr-1.5" /> {radio?.active ? "Show DiGi Radio" : "Play DiGi Radio"}
+          </Button>
 
           <section className="space-y-2">
             <div className="flex items-center gap-1.5">
