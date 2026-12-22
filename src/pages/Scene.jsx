@@ -40,7 +40,7 @@ import { generateObserveBeat, recordObserveBeatMemories, recordVoicedLineMemory,
 import { buildCurrentSituation, buildProgressionContract, buildAutonomyContract, autonomousActionsFrom } from "@/lib/sceneProgression";
 import NPCEvolutionTracker from "@/components/scene/NPCEvolutionTracker";
 import { getEnvironmentTypeForZone, getLocationEnvironments, isEnvironmentAccessibleNow } from "@/components/location/EnvironmentSelectorModal";
-import { isOnSiteResidenceZone } from "@/lib/onsiteResidence";
+import { isResidentialSceneSpace } from "@/lib/sceneResidentialSpace"; import { useSceneStaffAutoSelect } from "@/hooks/useSceneStaffAutoSelect";
 import { ACTION_IMAGE_PROMPTS, buildDirectedActionPrompt, HOUSEHOLD_ACTION_IDS, EATING_ACTION_IDS, SHOWER_ACTION_IDS, IN_WORLD_ACTIVITY_TEXT } from "@/lib/sceneActionConfig";
 import { getSceneInteractions, getTemporarySceneStaff } from "@/lib/sceneInteractionEngine";
 import { resolveActivityStaff } from "@/lib/sceneStaffResolver";
@@ -342,10 +342,11 @@ export default function Scene() {
   // here has returned. A visiting adult never ends it, and it is never a random NPC.
   const isAssignedCaregiverHere = (c) => isCaregiverOnDuty(c, location?.id);
   const isHomeLocation = location?.category === "home";
-  // An On-Site Residence inside a business property is a living space, not a workplace.
-  // Its own zones behave residentially; the business's zones keep their operational behavior.
-  const inOnSiteResidence = isOnSiteResidenceZone(location, activeZone || locationZones[0]?.zone_name);
-  const isResidentialSpace = isHomeLocation || inOnSiteResidence;
+  // A living space is decided by the SPACE on screen — a house, an apartment, a hotel room
+  // or suite, an on-site residence — never by the surrounding property alone. A hotel's
+  // employee, a building's worker or a city's NPC is not inside someone's residence because
+  // their workplace or World contains it. See sceneResidentialSpace.
+  const isResidentialSpace = isResidentialSceneSpace(location, { spaceId: activeUnitId, zoneName: activeZone || locationZones[0]?.zone_name });
   // A resident of this property is at home inside the residence; anyone else here is
   // visiting. Only someone whose OWN home is this place is 'home': the 'home' presence
   // branch returns a character to their own residence, so marking a guest 'home' at
@@ -530,24 +531,10 @@ export default function Scene() {
   // single individual is the Who's Here entry and the active participant — never a copy.
   const onDutyCaregiverIds = useMemo(() => characters.filter((c) => isCaregiverOnDuty(c, location?.id)).map((c) => c.id), [characters, location?.id]);
 
-  // ONE TEMPORARY STAFF MEMBER IS ALREADY IN THE MOMENT. The established temporary staff
-  // mechanism already says which roles this venue needs; one member of that staff is
-  // selected through the same Who's Here selection the user uses, so a bar opens with its
-  // bartender there and an airport with its agent. Not every member — one. A person the
-  // user deliberately removes is never put back, for the rest of this scene at this place.
-  const staffAutoSelectRef = useRef(null);
-  const staffManualDeselectRef = useRef(new Set());
-  useEffect(() => {
-    if (!location?.id || staffAutoSelectRef.current === location.id) return;
-    staffAutoSelectRef.current = location.id;
-    const pick = (allPossibleNpcs || []).find((n) => n?.isNpc === true && n.npcType === "staff"
-      && !staffManualDeselectRef.current.has(n.id));
-    if (!pick?.id) return;
-    setSelectedNpcIds((prev) => {
-      const list = Array.isArray(prev) ? prev : [];
-      return list.includes(pick.id) ? list : [...list, pick.id];
-    });
-  }, [location?.id, allPossibleNpcs.length]);
+  // ONE TEMPORARY STAFF MEMBER IS ALREADY IN THE MOMENT — in the space where that staff
+  // belongs. A living space gets none, and moving into one releases the staff member this
+  // selection put in the scene. See useSceneStaffAutoSelect.
+  const { staffManualDeselectRef } = useSceneStaffAutoSelect({ locationId: location?.id, spaceId: activeUnitId, allPossibleNpcs, isResidentialSpace, setSelectedNpcIds });
   const selectedNpcIdList = useMemo(
     () => [...new Set([...(selectedNpcIds || []), ...onDutyCaregiverIds])],
     [selectedNpcIds, onDutyCaregiverIds.join(',')]
@@ -926,7 +913,8 @@ export default function Scene() {
     observeCandidates,
     isAssignedCaregiverHere,
     supervisedChildIds,
-  }), [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id]);
+    isResidentialSpace,
+  }), [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id, isResidentialSpace]);
   const observeCastIdList = observeCastIds || observeDefaultIds;
   const observeCast = observeCandidates.filter((c) => observeCastIdList.includes(c.id));
   // Change Clothes targets only the people taking part in THIS scene: the selected cast,
@@ -988,7 +976,7 @@ export default function Scene() {
     // A dorm room, studio apartment or other private living space of the property gets
     // no ambient population merely because it sits inside a school. The shared school
     // zones keep theirs.
-    isPrivateSpace: isPrivateResidentialZone(location, activeZone || locationZones[0]?.zone_name),
+    isPrivateSpace: isResidentialSpace || isPrivateResidentialZone(location, activeZone || locationZones[0]?.zone_name),
     activeZone: activeZone || locationZones[0]?.zone_name,
   }), [allPossibleNpcs.filter((n) => n.isNpc === true).map((n) => n.id).join(','), isHomeLocation, isRestrictedEnv, activeZone, location?.id]);
 

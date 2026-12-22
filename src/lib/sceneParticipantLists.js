@@ -66,9 +66,15 @@ export function buildObserveDefaultIds({
   observeCandidates = [],
   isAssignedCaregiverHere,
   supervisedChildIds = [],
+  isResidentialSpace = false,
 }) {
   const base = observeSentIds.length > 0 ? observeSentIds : presentHereIds;
-  const chosenBackground = observeCandidates.filter((c) => c.isNpc).map((c) => c.id);
+  // A living space is watched with the people who actually live in it. The surrounding
+  // property's staff and general population are never placed inside someone's room, suite
+  // or apartment by default — they stay offered, and the user may still add them.
+  const chosenBackground = observeCandidates
+    .filter((c) => c.isNpc && (!isResidentialSpace || c.npcType === 'resident'))
+    .map((c) => c.id);
   const supervision = observeCandidates
     .filter((c) => {
       if (c.isNpc === true) return false;
