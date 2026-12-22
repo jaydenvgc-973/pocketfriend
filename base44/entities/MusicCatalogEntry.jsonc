@@ -1,7 +1,7 @@
 {
   "name": "MusicCatalogEntry",
   "type": "object",
-  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. A song may carry an external link or an uploaded audio file; both are played by the same radio player, inside the app. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
+  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. A song may carry an external link or an uploaded audio file; both are played by the same radio player, inside the app. An entry also carries the song's own information \u2014 lyrics, meaning, mood, instrumentation, tempo and key \u2014 which is the authority characters use when they listen to, reference or discuss it. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -63,7 +63,12 @@
       "type": "string"
     },
     "genre": {
-      "type": "string"
+      "type": "string",
+      "description": "The song's genre."
+    },
+    "subgenre": {
+      "type": "string",
+      "description": "A more specific style within the genre, when one applies (e.g. neo-soul, drill, synth-pop)."
     },
     "release_year": {
       "type": "number"
@@ -91,6 +96,34 @@
     "audio_file_name": {
       "type": "string",
       "description": "The uploaded file's own name, kept for display."
+    },
+    "lyrics": {
+      "type": "string",
+      "description": "The song's lyrics as the catalog holds them. Characters quote only from this \u2014 never from a guess."
+    },
+    "meaning_themes": {
+      "type": "string",
+      "description": "What the song is about and the themes it carries, in the words of the person who added it."
+    },
+    "mood": {
+      "type": "string",
+      "description": "The emotional character of the song (e.g. aching, defiant, euphoric, reflective)."
+    },
+    "vocal_style": {
+      "type": "string",
+      "description": "How the song is sung (e.g. breathy alto, rasped, spoken-word, layered harmonies, instrumental)."
+    },
+    "instrumentation": {
+      "type": "string",
+      "description": "The instruments and production style (e.g. warm Rhodes, live drums, tape hiss, sparse synth)."
+    },
+    "tempo_bpm": {
+      "type": "number",
+      "description": "Tempo in beats per minute."
+    },
+    "musical_key": {
+      "type": "string",
+      "description": "The song's musical key (e.g. C minor, F# major)."
     },
     "url": {
       "type": "string",

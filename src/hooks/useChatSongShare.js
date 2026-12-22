@@ -60,16 +60,31 @@ export function useChatSongShare({
             }
             for (const song of msgData.songs_heard) {
               try {
-                const res1 = await base44.functions.invoke('analyzeMediaUnderstanding', { mediaObject: song, sources: {} });
-                const understanding = res1?.data?.understanding;
-                const res2 = await base44.functions.invoke('deepMediaResearch', { mediaObject: song, tracks: song.tracks || [] });
-                const deepResearch = res2?.data?.deepResearch;
+                // A DiGiSideLife Radio song already carries its own authoritative information.
+                // It is reused exactly as stored: nothing is analysed again and no research is
+                // repeated, so the same song always yields the same understanding.
+                const catalog = await base44.functions
+                  .invoke('resolveCatalogSong', { url: song.link, title: song.title })
+                  .catch(() => null);
+                const catalogEntry = catalog?.data?.entry || null;
+
+                let understanding;
+                let deepResearch = null;
+                if (catalogEntry) {
+                  understanding = catalog.data.understanding;
+                } else {
+                  const res1 = await base44.functions.invoke('analyzeMediaUnderstanding', { mediaObject: song, sources: {} });
+                  understanding = res1?.data?.understanding;
+                  const res2 = await base44.functions.invoke('deepMediaResearch', { mediaObject: song, tracks: song.tracks || [] });
+                  deepResearch = res2?.data?.deepResearch;
+                }
+
                 const res3 = await base44.functions.invoke('buildCharacterMediaKnowledge', { character, mediaObject: song, understanding, deepResearch });
                 const knowledge = res3?.data?.knowledge;
                 await base44.entities.Message.update(newMsg.id, {
                   songs_heard: msgData.songs_heard.map(s =>
                     s.spotify_id === song.spotify_id
-                      ? { ...s, _understanding: understanding, _deepResearch: deepResearch, _characterKnowledge: knowledge }
+                      ? { ...s, catalog_entry_id: catalogEntry?.id || null, _understanding: understanding, _deepResearch: deepResearch, _characterKnowledge: knowledge }
                       : s
                   ),
                 }).catch(err => console.warn(`[SongShare] Message.update for media knowledge failed:`, err?.message));

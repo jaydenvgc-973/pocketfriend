@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import { ArrowLeft, Radio, Music2, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeft, Radio, Music2, Loader2, Trash2, Pencil } from "lucide-react";
 import RadioPlayer from "@/components/music/RadioPlayer";
 import MusicAddForm from "@/components/music/MusicAddForm";
+import MusicEntryEditor from "@/components/music/MusicEntryEditor";
 
 /**
  * Music — one music ecosystem, two availabilities.
@@ -24,6 +25,7 @@ export default function Music() {
   const [official, setOfficial] = useState([]);
   const [personal, setPersonal] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null);
 
   const load = async () => {
     const user = await base44.auth.me().catch(() => null);
@@ -103,15 +105,32 @@ export default function Music() {
                       </p>
                     </div>
                     {isAdmin && (
-                      <button onClick={() => remove(entry)} title="Remove" className="text-muted-foreground hover:text-destructive">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button onClick={() => setEditing(entry)} title="Song information" className="text-muted-foreground hover:text-foreground">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => remove(entry)} title="Remove" className="text-muted-foreground hover:text-destructive">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 ))}
               </div>
             )}
           </section>
+
+          {editing && (
+            <MusicEntryEditor
+              entry={editing}
+              onCancel={() => setEditing(null)}
+              onSaved={(updated) => {
+                setOfficial((current) => current.map((e) => (e.id === updated.id ? updated : e)));
+                setPersonal((current) => current.map((e) => (e.id === updated.id ? updated : e)));
+                setEditing(null);
+              }}
+            />
+          )}
 
           <section className="space-y-2">
             <div className="flex items-center gap-1.5">

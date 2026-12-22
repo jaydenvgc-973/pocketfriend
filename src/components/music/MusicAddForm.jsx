@@ -38,7 +38,11 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const [form, setForm] = useState({ title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "" });
+  const [form, setForm] = useState({
+    title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "",
+    subgenre: "", mood: "", vocal_style: "", instrumentation: "", musical_key: "",
+    tempo_bpm: "", meaning_themes: "", lyrics: "",
+  });
 
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   const uploading = isOfficial && mode === "upload";
@@ -65,12 +69,28 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
         genre: form.genre,
         celebrity_character_id: form.celebrity_character_id || null,
         ...(uploading
-          ? { audio_file_uri, audio_file_name: file?.name || null, duration_seconds }
+          ? {
+              audio_file_uri,
+              audio_file_name: file?.name || null,
+              duration_seconds,
+              subgenre: form.subgenre,
+              mood: form.mood,
+              vocal_style: form.vocal_style,
+              instrumentation: form.instrumentation,
+              musical_key: form.musical_key,
+              tempo_bpm: form.tempo_bpm,
+              meaning_themes: form.meaning_themes,
+              lyrics: form.lyrics,
+            }
           : { url: form.url }),
       });
       if (response.data?.entry) {
         onAdded?.(response.data.entry);
-        setForm({ title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "" });
+        setForm({
+          title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "",
+          subgenre: "", mood: "", vocal_style: "", instrumentation: "", musical_key: "",
+          tempo_bpm: "", meaning_themes: "", lyrics: "",
+        });
         setFile(null);
         setMode("link");
         setOpen(false);
@@ -136,6 +156,33 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
 
       <input value={form.genre} onChange={set("genre")} placeholder="Genre (optional)"
         className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+
+      {uploading && (
+        <div className="space-y-1.5 border-t border-border pt-2">
+          <p className="text-[10px] font-semibold text-foreground">Song information</p>
+          <p className="text-[10px] text-muted-foreground">
+            Optional. This is what characters know about the song when they listen to or discuss it.
+          </p>
+          <input value={form.subgenre} onChange={set("subgenre")} placeholder="Subgenre"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <input value={form.mood} onChange={set("mood")} placeholder="Mood — aching, defiant, euphoric"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <input value={form.vocal_style} onChange={set("vocal_style")} placeholder="Vocal style"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <input value={form.instrumentation} onChange={set("instrumentation")} placeholder="Instrumentation & production"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <div className="grid grid-cols-2 gap-1.5">
+            <input value={form.tempo_bpm} onChange={set("tempo_bpm")} inputMode="numeric" placeholder="BPM"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+            <input value={form.musical_key} onChange={set("musical_key")} placeholder="Key"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          </div>
+          <textarea value={form.meaning_themes} onChange={set("meaning_themes")} rows={2} placeholder="What the song is about and the themes it carries"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <textarea value={form.lyrics} onChange={set("lyrics")} rows={4} placeholder="Lyrics, exactly as they are sung"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+        </div>
+      )}
       {characters.length > 0 && (
         <select value={form.celebrity_character_id} onChange={set("celebrity_character_id")}
           className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground focus:outline-none focus:border-primary">

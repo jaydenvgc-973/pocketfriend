@@ -1,0 +1,97 @@
+import React, { useState } from "react";
+import { Loader2, Save } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { base44 } from "@/api/base44Client";
+
+const TEXT_FIELDS = [
+  { key: "subgenre", label: "Genre / subgenre", placeholder: "neo-soul, drill, synth-pop" },
+  { key: "mood", label: "Mood", placeholder: "aching, defiant, euphoric, reflective" },
+  { key: "vocal_style", label: "Vocal style", placeholder: "breathy alto, rasped, spoken-word" },
+  { key: "instrumentation", label: "Instrumentation & production", placeholder: "warm Rhodes, live drums, tape hiss" },
+  { key: "musical_key", label: "Musical key", placeholder: "C minor" },
+];
+
+const inputClass =
+  "w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary";
+
+/**
+ * MusicEntryEditor — corrects a catalog entry after it was added.
+ *
+ * Every field is optional and nothing has to be filled in for the song to play. What is
+ * saved here is what characters go on to know about the song.
+ */
+export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [form, setForm] = useState({
+    title: entry.title || "",
+    artist_name: entry.artist_name || "",
+    genre: entry.genre || "",
+    subgenre: entry.subgenre || "",
+    lyrics: entry.lyrics || "",
+    meaning_themes: entry.meaning_themes || "",
+    mood: entry.mood || "",
+    vocal_style: entry.vocal_style || "",
+    instrumentation: entry.instrumentation || "",
+    tempo_bpm: entry.tempo_bpm ?? "",
+    musical_key: entry.musical_key || "",
+    duration_seconds: entry.duration_seconds ?? "",
+  });
+
+  const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await base44.functions.invoke("manageMusicCatalog", {
+        action: "update",
+        id: entry.id,
+        ...form,
+        tempo_bpm: form.tempo_bpm === "" ? null : Number(form.tempo_bpm),
+        duration_seconds: form.duration_seconds === "" ? null : Number(form.duration_seconds),
+      });
+      if (response.data?.entry) onSaved?.(response.data.entry);
+      else setError(response.data?.error || "That entry could not be saved.");
+    } catch (err) {
+      setError(err?.response?.data?.error || err?.message || "That entry could not be saved.");
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="rounded-xl border border-primary/40 bg-card p-3 space-y-2">
+      <p className="text-xs font-semibold text-foreground">Song information</p>
+      <p className="text-[10px] text-muted-foreground">
+        This is what characters know about the song. Nothing here is required for it to play.
+      </p>
+
+      <input value={form.title} onChange={set("title")} placeholder="Song title" className={inputClass} />
+      <input value={form.artist_name} onChange={set("artist_name")} placeholder="Artist" className={inputClass} />
+      <div className="grid grid-cols-2 gap-1.5">
+        <input value={form.genre} onChange={set("genre")} placeholder="Genre" className={inputClass} />
+        <input value={form.subgenre} onChange={set("subgenre")} placeholder="Subgenre" className={inputClass} />
+      </div>
+      {TEXT_FIELDS.filter((f) => f.key !== "subgenre").map((field) => (
+        <input key={field.key} value={form[field.key]} onChange={set(field.key)}
+          placeholder={`${field.label} — ${field.placeholder}`} className={inputClass} />
+      ))}
+      <div className="grid grid-cols-2 gap-1.5">
+        <input value={form.tempo_bpm} onChange={set("tempo_bpm")} inputMode="numeric" placeholder="BPM" className={inputClass} />
+        <input value={form.duration_seconds} onChange={set("duration_seconds")} inputMode="numeric" placeholder="Seconds" className={inputClass} />
+      </div>
+      <textarea value={form.meaning_themes} onChange={set("meaning_themes")} rows={2}
+        placeholder="What the song is about and the themes it carries" className={inputClass} />
+      <textarea value={form.lyrics} onChange={set("lyrics")} rows={4}
+        placeholder="Lyrics, exactly as they are sung" className={inputClass} />
+
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <Button size="sm" className="flex-1 rounded-lg" onClick={save} disabled={saving || !form.title.trim()}>
+          {saving ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Saving…</> : <><Save className="w-3.5 h-3.5 mr-1.5" /> Save</>}
+        </Button>
+        <Button size="sm" variant="ghost" className="rounded-lg" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}

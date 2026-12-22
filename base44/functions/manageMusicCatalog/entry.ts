@@ -99,6 +99,16 @@ Deno.serve(async (req) => {
         genre: clean(body.genre) || null,
         release_year: Number(body.release_year) || null,
         duration_seconds: Number(body.duration_seconds) || null,
+        // The song's own information. Every field is optional and nothing here is required
+        // for the song to play — it is what characters know about the song.
+        subgenre: clean(body.subgenre) || null,
+        lyrics: String(body.lyrics || '').trim() || null,
+        meaning_themes: clean(body.meaning_themes) || null,
+        mood: clean(body.mood) || null,
+        vocal_style: clean(body.vocal_style) || null,
+        instrumentation: clean(body.instrumentation) || null,
+        tempo_bpm: Number(body.tempo_bpm) || null,
+        musical_key: clean(body.musical_key) || null,
         source_type: audioFileUri ? 'upload' : 'link',
         audio_file_uri: audioFileUri || null,
         audio_file_name: audioFileUri ? (clean(body.audio_file_name) || null) : null,
@@ -142,6 +152,15 @@ Deno.serve(async (req) => {
       if (body.album !== undefined) patch.album = clean(body.album) || null;
       if (body.genre !== undefined) patch.genre = clean(body.genre) || null;
       if (body.notes !== undefined) patch.notes = clean(body.notes) || null;
+      if (body.subgenre !== undefined) patch.subgenre = clean(body.subgenre) || null;
+      if (body.lyrics !== undefined) patch.lyrics = String(body.lyrics || '').trim() || null;
+      if (body.meaning_themes !== undefined) patch.meaning_themes = clean(body.meaning_themes) || null;
+      if (body.mood !== undefined) patch.mood = clean(body.mood) || null;
+      if (body.vocal_style !== undefined) patch.vocal_style = clean(body.vocal_style) || null;
+      if (body.instrumentation !== undefined) patch.instrumentation = clean(body.instrumentation) || null;
+      if (body.tempo_bpm !== undefined) patch.tempo_bpm = Number(body.tempo_bpm) || null;
+      if (body.musical_key !== undefined) patch.musical_key = clean(body.musical_key) || null;
+      if (body.duration_seconds !== undefined) patch.duration_seconds = Number(body.duration_seconds) || null;
       if (body.url !== undefined) {
         const resolved = resolveProvider(body.url);
         patch.url = String(body.url || '').trim();

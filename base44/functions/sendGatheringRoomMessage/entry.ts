@@ -354,6 +354,17 @@ Deno.serve(async (req) => {
         ? `\nThere is currently ${activeMedia.media_type === 'video' ? 'a video' : activeMedia.media_type === 'music' ? 'music' : 'an image'} playing in the room${activeMedia.title ? ` ("${activeMedia.title}")` : ''}. Characters can naturally react to it if appropriate.`
         : '';
 
+      // A song playing in the room is grounded in the catalog's own information about it, so
+      // reactions correspond to the actual song rather than to a guess from its title. The
+      // information is read once from the entry — never re-analysed, never invented.
+      if (activeMedia?.media_type === 'music' && (activeMedia.url || activeMedia.title)) {
+        const catalogSong = await base44.asServiceRole.functions
+          .invoke('resolveCatalogSong', { url: activeMedia.url, title: activeMedia.title })
+          .catch(() => null);
+        const songKnowledge = catalogSong?.data?.knowledge;
+        if (songKnowledge) mediaContext += `\n\n${songKnowledge}`;
+      }
+
       // Recent messages for context (last 12) — includes the message just committed
       // ── LIVE 20-MESSAGE WINDOW — scoped to current gathering ──────────────
       // Only messages from the current gathering (timestamp >= gathering_epoch)
