@@ -3,6 +3,10 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 // The stay-lock validator, the shared time helper and the effective home live in one place.
 import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts';
 
+// Where a character actually goes when no built location can serve them — a contextual
+// rabbit-hole destination named from their own life, never from a list of allowed places.
+import { chooseContextualRabbitHole } from './contextualDestination.ts';
+
 // ── FINANCIAL CONSEQUENCE TRIGGER ───────────────────────────────────────────────
 async function triggerSpendingForDestination(base44, char, destLocId, destLocName, destCategory, sourceReason, needType) {
   try {
@@ -906,6 +910,7 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
   nowET,
   spaceId = null,
   spaceName = null,
+  requestedLocationName = null,
 }) {
   // Route through the sole canonical writer — do NOT write canonical fields directly.
   try {
@@ -914,6 +919,9 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
       owner_email: char.owner_email,
       requested_presence_status: resolvedPresenceStatus,
       requested_location_id: destLocationId,
+      // A rabbit hole has no built record to read a name from, so the destination name the
+      // move established travels with it — presence, cards, narratives and imagery keep it.
+      requested_location_name: requestedLocationName || null,
       requested_location_type: resolvedLocationType,
       requested_source_reason: resolvedSourceReason,
       requested_relocation: true,
@@ -2281,6 +2289,39 @@ Deno.serve(async (req) => {
             .filter(([, v]) => urgencyLevel(v) >= 2)
             .map(([k, v]) => `${k}(${Math.round(v)})`)
             .join(', ');
+
+          // ── NO BUILT PLACE FITS — THE WORLD DOES NOT END AT THE MAP ──────────
+          // The absence of a constructed location must not stop a person with a real need
+          // from living their life. Their own context names where they go, and the move is
+          // committed through the same authority as every other move, as a rabbit hole:
+          // no built location is created to accommodate it, and nothing is added to a list.
+          const contextual = urgentNeeds ? await chooseContextualRabbitHole(base44, char, top) : null;
+          if (contextual?.destination_name) {
+            await writeCharacterToDestination(base44, char, 'rabbit_hole', contextual.destination_name, {
+              resolvedPresenceStatus: 'visiting',
+              resolvedLocationType: 'rabbit_hole',
+              resolvedSourceReason: `autonomous_context: ${top?.key || 'need'}(${Math.round(top?.value ?? 0)})`,
+              nowET,
+              requestedLocationName: contextual.destination_name,
+            });
+            // What they went there to do — the authority the Life Needs pass reads to apply
+            // the effects of the activity itself, rather than of a venue's name.
+            if (contextual.activity) {
+              await base44.asServiceRole.entities.Character
+                .update(char.id, { current_activity: contextual.activity })
+                .catch(() => {});
+            }
+            totalMoved++;
+            const rhMsg = `${char.name} → ${contextual.destination_name} [RABBIT_HOLE] needs: ${urgentNeeds || top?.key || 'unknown'}`;
+            moveLog.push(rhMsg);
+            console.log(`[autonomousMovement] ✓ ${rhMsg}`);
+            if (totalMoved >= MAX_MOVES_PER_RUN) {
+              console.log(`[autonomousMovement] MAX_MOVES_PER_RUN (${MAX_MOVES_PER_RUN}) reached — stopping run`);
+              return Response.json({ success: true, users_processed: Object.keys(byUser).length, characters_moved: totalMoved, moves: moveLog, blocked_with_reason: blockedLog, skipped: skippedLog.length, capped: true, timestamp: new Date().toISOString() });
+            }
+            continue;
+          }
+
           const msg = `${char.name}: URGENT [${urgentNeeds}] — NO valid location in scope`;
           blockedLog.push(msg);
           console.warn(`[autonomousMovement] BLOCK: ${msg}`);

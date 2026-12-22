@@ -350,6 +350,9 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
                 } else if (presence.status === 'rabbit_hole') {
                   IconComponent = Compass;
                   color = 'text-violet-400';
+                  // The destination they actually went to. Away stays for the case where no
+                  // destination was ever established — a name is never invented to fill it.
+                  label = presence.sublabel ? `At ${presence.sublabel}` : 'Away';
                 } else if (presence.status === 'health_critical') {
                   IconComponent = AlertTriangle;
                   color = 'text-red-400';

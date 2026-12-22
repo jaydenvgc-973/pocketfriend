@@ -1744,6 +1744,24 @@ export function getCharacterLivePresence(character, locationMap = {}) {
   // The space they are actually in — the residence, guest room, suite or establishment —
   // named with the place it sits in, so a card or tool never shows a bare building or city.
   const liveSpaceName = presencePlaceName(character, locationMap, liveLocId, liveStatus) || liveLocName;
+
+  // ── RABBIT HOLE — A REAL DESTINATION, NOT A MISSING ONE ────────────────────
+  // A rabbit hole has no built record by design. Its absence from the location map is not
+  // evidence that the character is nowhere, and must never turn an established destination
+  // into "Away". The name the character established IS their current location until it
+  // legitimately changes. Checked before the visit branches because the committed presence
+  // of an outing is 'visiting' while its location is the rabbit hole itself.
+  if (liveLocId === 'rabbit_hole' || resolved.resolved_location_type === 'rabbit_hole' || presenceStatus === 'rabbit_hole') {
+    const rawName = resolved.resolved_current_location_name || character.resolved_current_location_name || null;
+    const named = rawName && !/^off-?screen$/i.test(String(rawName).trim()) ? String(rawName).trim() : null;
+    if (named) {
+      return { status: 'rabbit_hole', label: `At ${named}`, sublabel: named, isTransit: false, isSleeping: false };
+    }
+    // Nothing was ever established for this visit — Away is the honest answer, and no
+    // destination is invented to replace it.
+    return { status: 'away', label: 'Away', sublabel: null, isTransit: false, isSleeping: false };
+  }
+
   if (liveStatus === 'visiting') {
     return { status: 'visiting', label: `Visiting ${liveSpaceName}`, sublabel: null, isTransit: false, isSleeping: false };
   }

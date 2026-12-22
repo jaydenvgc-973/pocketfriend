@@ -340,6 +340,24 @@ function getLocationContext(character, locationMap, now) {
     return 'default';
   }
   const loc = locationMap[locId];
+
+  // ── A RABBIT HOLE IS A DESTINATION, NOT AN UNRESOLVED LOCATION ─────────────
+  // It has no built record by design, so what the person is actually doing there — their
+  // own activity, and the reason they went — decides the context. Without this every rabbit
+  // hole fell through to 'default', so a rehearsal, a meal or a workout performed off-screen
+  // produced no Life Needs effect at all: exactly the inactive state a rabbit hole must
+  // never become. The activity is the authority, never the name of the destination.
+  if (locId === 'rabbit_hole' || character.resolved_location_type === 'rabbit_hole') {
+    const doing = `${activity} ${(character.resolved_source_reason || '').toLowerCase()}`;
+    if (!presenceIsStale) {
+      if (/\b(eat|eating|food|meal|lunch|dinner|breakfast|brunch|snack|hungry|hunger)\b/.test(doing)) return 'eating';
+      if (/\b(exercise|exercising|workout|work out|gym|training|train|run|running|yoga|rehearse|rehearsing|rehearsal|practice|practicing|dance|dancing|record|recording)\b/.test(doing)) return 'gym';
+      if (/\b(rest|resting|relax|relaxing|nap|napping|recover|recovering)\b/.test(doing)) return 'resting';
+    }
+    // Out in the world rather than at home — the same context any other outing receives.
+    return 'social_out';
+  }
+
   if (!loc) return 'default';
 
   // Being at one of their own workplaces is NOT by itself attendance. The established
