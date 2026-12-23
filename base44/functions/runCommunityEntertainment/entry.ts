@@ -425,7 +425,8 @@ Deno.serve(async (req) => {
 The people in this world who are actually at the venue tonight are listed below. Write the evening as it happened, using only them and only what the venue and the event already are.
 
 RULES
-- Every performer and every member of the audience is one of the listed people. Never add a named person who is not listed.
+- Any performer who is an established person in this world is one of the listed people. Never attribute an act to an established person who is not listed.
+- When the listed people cannot carry the evening — no established artist is available, none is suited to it, or nobody suited is here — the evening still happens. Stage it with fictional performers created for tonight: each with their own stage name, their own act and their own material. A fictional performer is never an established person's name, likeness, songs or billing, and is never written into the world as a character.
 - Write what each performer actually did on stage — specific and concrete, not generic praise.
 - Judge honestly: one winner or first place, with the reasoning a real judge would give. The result must be plausible from what the performances were.
 - Do not create a relationship, a history, a crime, a job or a school change, and do not state anything about these people outside this evening.
@@ -446,7 +447,8 @@ HOW TO USE THE CATALOG
 - When a listed Digi Radio artist performs, set performed_song_id to the id of the listed song they actually performed. Choose the song that fits this evening — its genre, mood and meaning against the event — not simply the first one listed.
 - A performer's role follows their own established professional abilities: a vocalist sings, a rapper raps, an instrumentalist plays what they play. Never hand someone an instrument or a role their own professional identity does not support.
 - A fictional performer standing in for an artist who is not there is their own act: never that artist's name, likeness, songs or billing.
-- If no Digi Radio artist is listed, stage the evening exactly as it would be staged without one.
+- If no Digi Radio artist is listed, stage the evening with fictional performers, exactly as it would be staged without one.
+- For a fictional performer, leave character_id empty and give performer_name. For an established person, give character_id.
 
 Return the evening: a host, a short summary of what happened, one performance entry per listed person who performed, the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
       response_json_schema: {
@@ -459,7 +461,10 @@ Return the evening: a host, a short summary of what happened, one performance en
             items: {
               type: 'object',
               properties: {
+                // The established person, when the performer is one. Empty for a fictional act.
                 character_id: { type: 'string' },
+                // The stage name of a fictional performer created for this evening.
+                performer_name: { type: 'string' },
                 act: { type: 'string' },
                 note: { type: 'string' },
                 // The exact catalog recording performed, chosen from that artist's own list.
@@ -473,6 +478,7 @@ Return the evening: a host, a short summary of what happened, one performance en
               type: 'object',
               properties: {
                 character_id: { type: 'string' },
+                performer_name: { type: 'string' },
                 place: { type: 'number' },
                 note: { type: 'string' },
               },
@@ -486,11 +492,19 @@ Return the evening: a host, a short summary of what happened, one performance en
     const nameOf = (id) => cast.find((c) => c.id === id)?.name || null;
     const hostId = cast.some((c) => c.id === written?.host_character_id) ? written.host_character_id : cast[0].id;
 
+    // A performance belongs to an established person only when that person is actually in the
+    // cast. A fictional performer — the fallback act staged when no established artist could be
+    // there — is recorded as their own act: no character id, no participation, no memory, and
+    // never an established person's name, likeness or catalog.
+    const establishedId = (p) => (cast.some((c) => c.id === p.character_id) ? p.character_id : null);
+    const fictionalName = (p) => (establishedId(p) ? null : clean(p.performer_name) || null);
+
     const performances = (Array.isArray(written?.performances) ? written.performances : [])
-      .filter((p) => cast.some((c) => c.id === p.character_id))
+      .filter((p) => establishedId(p) || fictionalName(p))
       .map((p) => ({
-        character_id: p.character_id,
-        character_name: nameOf(p.character_id),
+        character_id: establishedId(p),
+        character_name: establishedId(p) ? nameOf(p.character_id) : null,
+        performer_name: fictionalName(p),
         act: clean(p.act).slice(0, 200),
         note: clean(p.note).slice(0, 300),
         // The recording that was actually performed — identity kept, never re-guessed later.
@@ -511,10 +525,11 @@ Return the evening: a host, a short summary of what happened, one performance en
       }));
 
     const placements = (Array.isArray(written?.placements) ? written.placements : [])
-      .filter((p) => cast.some((c) => c.id === p.character_id) && Number.isFinite(Number(p.place)))
+      .filter((p) => (establishedId(p) || fictionalName(p)) && Number.isFinite(Number(p.place)))
       .map((p) => ({
-        character_id: p.character_id,
-        character_name: nameOf(p.character_id),
+        character_id: establishedId(p),
+        character_name: establishedId(p) ? nameOf(p.character_id) : null,
+        performer_name: fictionalName(p),
         place: Number(p.place),
         note: clean(p.note).slice(0, 300),
       }))
@@ -530,7 +545,7 @@ Return the evening: a host, a short summary of what happened, one performance en
       host_character_id: hostId,
       host_character_name: nameOf(hostId),
       winner_character_id: winner?.character_id || null,
-      winner_character_name: winner?.character_name || null,
+      winner_character_name: winner?.character_name || winner?.performer_name || null,
       performances,
       placements,
       attendance_count: cast.length,
@@ -644,10 +659,10 @@ Return the evening: a host, a short summary of what happened, one performance en
       })(),
       {
         kind: 'sign_off',
-        heading: winner ? `${winner.character_name} takes first place` : 'Good night',
+        heading: winner ? `${winner.character_name || winner.performer_name} takes first place` : 'Good night',
         on_screen_text: summary.slice(0, 160),
         narration: winner
-          ? `${winner.character_name} takes first place. ${summary}`
+          ? `${winner.character_name || winner.performer_name} takes first place. ${summary}`
           : summary,
         duration_seconds: speakingLength(summary),
       },
