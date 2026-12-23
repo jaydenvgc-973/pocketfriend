@@ -362,7 +362,7 @@ Deno.serve(async (req) => {
             : (!!venueKey && clean(result.resolved_current_location_name).toLowerCase() === venueKey);
         }
 
-        if (!arrived) continue;   // the existing fictional performer fallback stages the evening
+        if (!arrived) continue;   // that act on the bill goes to a fictional performer instead
 
         if (!alreadyHere) {
           present.push({
@@ -422,11 +422,13 @@ Deno.serve(async (req) => {
     const written = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: `You are staging one evening at "${event.name}" — a ${format.replace(/_/g, ' ')} at ${location?.name || event.location_name || 'a local venue'} in a living fictional world.
 
-The people in this world who are actually at the venue tonight are listed below. Write the evening as it happened, using only them and only what the venue and the event already are.
+The people in this world who are actually at the venue tonight are listed below. They are the people of this world who are here. Write the evening as it happened, using them and only what the venue and the event already are.
 
 RULES
 - Any performer who is an established person in this world is one of the listed people. Never attribute an act to an established person who is not listed.
-- When the listed people cannot carry the evening — no established artist is available, none is suited to it, or nobody suited is here — the evening still happens. Stage it with fictional performers created for tonight: each with their own stage name, their own act and their own material. A fictional performer is never an established person's name, likeness, songs or billing, and is never written into the world as a character.
+- Fictional performers belong to this world's entertainment and may appear at any event, on any bill: opening acts, supporting musicians, a house band, another act on the lineup. Give each their own stage name, their own act and their own material. Their presence is never conditional on an established artist being unavailable, absent or unsuccessful, and an established headliner never excludes them — established and fictional performers share the same stage whenever the event suits it.
+- A fictional performer is never an established person's name, likeness, songs or billing, and is never written into the world as a character.
+- Give an established person priority for the role their own established abilities fit. When that person cannot legitimately be here, or is not suited to it, that act goes to a fictional performer instead. Priority applies to each act on the bill, not to the whole evening, so an established headliner can stand beside fictional support and the reverse.
 - Write what each performer actually did on stage — specific and concrete, not generic praise.
 - Judge honestly: one winner or first place, with the reasoning a real judge would give. The result must be plausible from what the performances were.
 - Do not create a relationship, a history, a crime, a job or a school change, and do not state anything about these people outside this evening.
@@ -446,11 +448,10 @@ HOW TO USE THE CATALOG
 - An artist's songs are their work, not their autobiography: never claim a lyric happened to them personally.
 - When a listed Digi Radio artist performs, set performed_song_id to the id of the listed song they actually performed. Choose the song that fits this evening — its genre, mood and meaning against the event — not simply the first one listed.
 - A performer's role follows their own established professional abilities: a vocalist sings, a rapper raps, an instrumentalist plays what they play. Never hand someone an instrument or a role their own professional identity does not support.
-- A fictional performer standing in for an artist who is not there is their own act: never that artist's name, likeness, songs or billing.
-- If no Digi Radio artist is listed, stage the evening with fictional performers, exactly as it would be staged without one.
+- A fictional act is its own act: never an established artist's name, likeness, songs or billing, even when it takes the place that artist would have had.
 - For a fictional performer, leave character_id empty and give performer_name. For an established person, give character_id.
 
-Return the evening: a host, a short summary of what happened, one performance entry per listed person who performed, the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
+Return the evening: a host, a short summary of what happened, one performance entry per act that performed — established or fictional — the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
       response_json_schema: {
         type: 'object',
         properties: {
@@ -493,9 +494,9 @@ Return the evening: a host, a short summary of what happened, one performance en
     const hostId = cast.some((c) => c.id === written?.host_character_id) ? written.host_character_id : cast[0].id;
 
     // A performance belongs to an established person only when that person is actually in the
-    // cast. A fictional performer — the fallback act staged when no established artist could be
-    // there — is recorded as their own act: no character id, no participation, no memory, and
-    // never an established person's name, likeness or catalog.
+    // cast. A fictional act is recorded as its own act — no character id, no participation, no
+    // memory, and never an established person's name, likeness or catalog — and it stands on the
+    // same bill as established performers rather than replacing the whole evening.
     const establishedId = (p) => (cast.some((c) => c.id === p.character_id) ? p.character_id : null);
     const fictionalName = (p) => (establishedId(p) ? null : clean(p.performer_name) || null);
 
@@ -630,8 +631,8 @@ Return the evening: a host, a short summary of what happened, one performance en
       },
       ...narrationLines.map((line, index) => ({
         kind: index === 0 ? 'highlight' : 'performance',
-        heading: index === 0 ? 'The evening' : (performances[index - 1]?.character_name || event.name),
-        on_screen_text: performances[index - 1]?.character_name || '',
+        heading: index === 0 ? 'The evening' : (performances[index - 1]?.character_name || performances[index - 1]?.performer_name || event.name),
+        on_screen_text: performances[index - 1]?.character_name || performances[index - 1]?.performer_name || '',
         narration: line,
         speaker: null,
         image_url: '',
