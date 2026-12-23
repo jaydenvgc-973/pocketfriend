@@ -240,7 +240,21 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
           disabled={saving || !form.title.trim() || (uploading ? !file : !form.url.trim())}>
           {saving ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Saving…</> : "Add"}
         </Button>
-        <Button size="sm" variant="ghost" className="rounded-lg" onClick={() => { setOpen(false); setError(null); }}>
+        <Button size="sm" variant="ghost" className="rounded-lg"
+          onClick={() => {
+            // A closed form starts empty next time: nothing entered for one recording can
+            // carry into the next one being added.
+            setForm({
+              title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "",
+              songwriters: "", cover_image_url: "",
+              subgenre: "", mood: "", vocal_style: "", instrumentation: "", musical_key: "",
+              tempo_bpm: "", meaning_themes: "", lyrics: "",
+            });
+            setFile(null);
+            setMode("link");
+            setOpen(false);
+            setError(null);
+          }}>
           Cancel
         </Button>
       </div>

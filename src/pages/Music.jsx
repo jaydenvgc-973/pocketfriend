@@ -132,6 +132,10 @@ export default function Music() {
 
           {editing && (
             <MusicEntryEditor
+              // Keyed by the recording's own id: opening a different recording starts a new
+              // editor, so one entry's information can never stay on screen under another's
+              // id and be saved onto it.
+              key={editing.id}
               entry={editing}
               characters={characters}
               onCancel={() => setEditing(null)}

@@ -44,6 +44,27 @@ export default function MusicEntryEditor({ entry, characters = [], onSaved, onCa
     duration_seconds: entry.duration_seconds ?? "",
   });
 
+  // What this entry actually holds right now. Saving sends only the fields the administrator
+  // actually changed, so a field that was never touched can never be written by accident —
+  // which is what let one recording's information end up on another.
+  const original = {
+    title: entry.title || "",
+    artist_name: entry.artist_name || "",
+    songwriters: entry.songwriters || "",
+    cover_image_url: entry.cover_image_url || "",
+    artist_character_id: entry.artist_character_id || "",
+    genre: entry.genre || "",
+    subgenre: entry.subgenre || "",
+    lyrics: entry.lyrics || "",
+    meaning_themes: entry.meaning_themes || "",
+    mood: entry.mood || "",
+    vocal_style: entry.vocal_style || "",
+    instrumentation: entry.instrumentation || "",
+    tempo_bpm: entry.tempo_bpm ?? "",
+    musical_key: entry.musical_key || "",
+    duration_seconds: entry.duration_seconds ?? "",
+  };
+
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
 
   // Cover artwork is a release image every listener sees, so it is stored as a public file and
@@ -66,16 +87,21 @@ export default function MusicEntryEditor({ entry, characters = [], onSaved, onCa
     setSaving(true);
     setError(null);
     try {
-      const response = await base44.functions.invoke("manageMusicCatalog", {
-        action: "update",
-        id: entry.id,
-        ...form,
-        // Sent under the field the catalog already stores, so an unrelated edit keeps the
-        // association and the professional artist name stays exactly as the administrator set it.
-        celebrity_character_id: form.artist_character_id,
-        tempo_bpm: form.tempo_bpm === "" ? null : Number(form.tempo_bpm),
-        duration_seconds: form.duration_seconds === "" ? null : Number(form.duration_seconds),
-      });
+      // Only this entry's own id is ever sent, and only what was actually changed on it.
+      const changed = {};
+      for (const field of Object.keys(form)) {
+        if (String(form[field] ?? "") !== String(original[field] ?? "")) changed[field] = form[field];
+      }
+      const payload = { action: "update", id: entry.id, ...changed };
+      // The connected character travels under the field the catalog already stores, and only
+      // when the administrator changed it. The recording's own MP3 association is never sent:
+      // editing song information never touches the file or its original filename.
+      if (changed.artist_character_id !== undefined) payload.celebrity_character_id = changed.artist_character_id;
+      delete payload.artist_character_id;
+      if (changed.tempo_bpm !== undefined) payload.tempo_bpm = changed.tempo_bpm === "" ? null : Number(changed.tempo_bpm);
+      if (changed.duration_seconds !== undefined) payload.duration_seconds = changed.duration_seconds === "" ? null : Number(changed.duration_seconds);
+
+      const response = await base44.functions.invoke("manageMusicCatalog", payload);
       if (response.data?.entry) onSaved?.(response.data.entry);
       else setError(response.data?.error || "That entry could not be saved.");
     } catch (err) {
@@ -130,6 +156,18 @@ export default function MusicEntryEditor({ entry, characters = [], onSaved, onCa
           Changing this does not change the artist name, and the artist name never changes this.
         </p>
       </div>
+
+      {/* ── UPLOADED MP3 ──────────────────────────────────────────────────────
+          Which recording this entry actually plays, shown by its original filename so an
+          administrator can tell two songs by the same artist apart. Identification only: the
+          private storage address and any playback link are never shown here. */}
+      {entry.audio_file_name && (
+        <div className="rounded-lg border border-border bg-secondary/40 p-2 space-y-0.5">
+          <p className="text-[10px] font-semibold text-foreground">Uploaded MP3</p>
+          <p className="text-[11px] text-foreground break-all">{entry.audio_file_name}</p>
+          <p className="text-[10px] text-muted-foreground">The recording this entry plays. Saved edits never change it.</p>
+        </div>
+      )}
 
       <input value={form.songwriters} onChange={set("songwriters")}
         placeholder="Songwriter(s) — as credited, one or several" className={inputClass} />
