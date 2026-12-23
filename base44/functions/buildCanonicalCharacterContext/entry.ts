@@ -2136,7 +2136,7 @@ Deno.serve(async (req) => {
     // A song attached to this character on DiGi Radio is part of their professional catalog.
     // It is read here every time, so what an administrator records is what the character
     // knows — no biography edit, no duplicate record and no memory per song.
-    const ownMusicBlock = buildOwnMusicCatalogBlock(await loadOwnMusicCatalog(base44, character.id));
+    const ownMusicBlock = buildOwnMusicCatalogBlock(await loadOwnMusicCatalog(base44, character.id || characterId));
 
     const systemPrompt = buildFullCanonicalPrompt(character, memories, worldName, interactionContext, lifeJournalBlock, worldStateContext + travelContextBlock + communityEventsBlock + worldPhoneAwarenessBlock + commitmentAwarenessBlock + weeklyPublicationBlock + novelAwarenessBlock + recentMessageBlock + jobApplicationBlock, coPresence, userBirthdayFact, educationBlock, todayLocationBlock, worshipLocation, familyGraphBlock,       wardrobeBlock, selfClothingBlock, clothingAwarenessBlock, settings?.user_gender || null, activeStoryEventBlock, employmentIdentityBlock, employmentWorkplaces, interlocutor, ownMusicBlock);
 
