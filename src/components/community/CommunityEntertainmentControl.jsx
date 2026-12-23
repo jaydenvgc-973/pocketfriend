@@ -1,20 +1,26 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import { Loader2, Sparkles, Trophy } from "lucide-react";
+import { Loader2, Sparkles, Tv, Play } from "lucide-react";
 
 /**
  * CommunityEntertainmentControl — the stage, on the event itself.
  *
  * An entertainment event is not only announced: it can actually happen. Running it uses the
  * people who are really at that location, records their participation and what they
- * remember, stores the evening's result on the event, and puts it on television. Attendance
- * alone creates no recognition, no achievement and no news coverage.
+ * remember, stores the evening's result on the event, and puts it on television.
+ *
+ * Once the show has happened its broadcast is what the card offers. Watching it opens that
+ * specific program on DiGi TV — it never stages the evening again, so no second simulation,
+ * outcome, participation record, memory or movement is ever produced by watching.
  */
 const ENTERTAINMENT_FORMATS = ["talent_show", "concert", "comedy_night", "competition", "showcase", "open_mic"];
 
 export default function CommunityEntertainmentControl({ event }) {
+  const navigate = useNavigate();
   const [running, setRunning] = useState(false);
   const [outcome, setOutcome] = useState(event?.outcome || null);
+  const [programId, setProgramId] = useState(null);
   const [message, setMessage] = useState(null);
 
   const isEntertainment = !!event
@@ -26,6 +32,21 @@ export default function CommunityEntertainmentControl({ event }) {
   // itself: the evening resolves to the one record that represents this activity.
   const isProvidedActivity = !!event?.id && (event._isDefault === true || /^def_/.test(String(event.id)));
   const isStoredEvent = !!event?.id && !isProvidedActivity && !String(event.id).startsWith("default");
+
+  // The card may be showing an event whose evening already happened — on this account or on
+  // another. Its broadcast is found by the event it came from, so the same completed event
+  // offers Watch the Show however the page was reached and whoever is looking at it.
+  useEffect(() => {
+    setOutcome(event?.outcome || null);
+    setProgramId(null);
+    if (!event?.id || isProvidedActivity || !event?.outcome?.ran_at) return;
+    let cancelled = false;
+    base44.entities.TelevisionProgram
+      .filter({ source_event_id: event.id }, "-created_date", 1)
+      .then((list) => { if (!cancelled) setProgramId(list?.[0]?.id || null); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [event?.id, event?.outcome?.ran_at, isProvidedActivity]);
 
   if (!isEntertainment || (!isProvidedActivity && !isStoredEvent)) return null;
 
@@ -51,6 +72,7 @@ export default function CommunityEntertainmentControl({ event }) {
         : { event_id: event.id });
       if (response.data?.outcome) {
         setOutcome(response.data.outcome);
+        setProgramId(response.data.program_id || null);
       } else {
         setMessage(response.data?.message || response.data?.error || "The evening could not be staged.");
       }
@@ -60,17 +82,38 @@ export default function CommunityEntertainmentControl({ event }) {
     setRunning(false);
   };
 
+  const watch = () => {
+    if (!programId) return;
+    navigate(`/television?program=${programId}`);
+  };
+
   if (outcome) {
+    // Only a competition or a talent show has a result to announce. A festival, a concert or
+    // any other show is reported as an evening that happened, with no winner implied.
+    const resultLine = outcome.winner_character_name
+      ? `${outcome.winner_character_name} took first place`
+      : `${event.name} — the show is on DiGi TV`;
+
     return (
-      <div className="mt-2 rounded-lg border border-primary/25 bg-primary/5 px-2 py-1.5">
-        <div className="flex items-center gap-1 mb-0.5">
-          <Trophy className="w-3 h-3 text-primary" />
-          <p className="text-[10px] font-semibold text-foreground">
-            {outcome.winner_character_name ? `${outcome.winner_character_name} took first place` : "The evening happened"}
-          </p>
+      <div className="mt-2 rounded-lg border border-primary/25 bg-primary/5 px-2 py-1.5 space-y-1">
+        <div className="flex items-center gap-1">
+          <Tv className="w-3 h-3 text-primary flex-shrink-0" />
+          <p className="text-[10px] font-semibold text-foreground line-clamp-2">{resultLine}</p>
         </div>
         <p className="text-[10px] text-muted-foreground line-clamp-2">{outcome.summary}</p>
-        <p className="text-[9px] text-muted-foreground/70 mt-0.5">{outcome.attendance_count} there · on DiGi Community</p>
+        <p className="text-[9px] text-muted-foreground/70">
+          {outcome.attendance_count} there · available now on DiGi TV
+        </p>
+        {programId ? (
+          <button
+            onClick={watch}
+            className="w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-semibold hover:bg-primary/90 transition-colors"
+          >
+            <Play className="w-3 h-3" /> Watch the Show
+          </button>
+        ) : (
+          <p className="text-[9px] text-muted-foreground/70">Its broadcast is not available yet.</p>
+        )}
       </div>
     );
   }

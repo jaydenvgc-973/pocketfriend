@@ -24,6 +24,31 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 
 const ENTERTAINMENT_FORMATS = ['talent_show', 'concert', 'comedy_night', 'competition', 'showcase', 'open_mic'];
 
+// Only a competition or a talent show is judged. A festival, a concert, a showcase, an open
+// mic and a comedy night are performers entertaining an audience: no judges, no scoring, no
+// rankings, no placements and no winner.
+const COMPETITIVE_FORMATS = ['competition', 'talent_show'];
+
+/**
+ * What kind of evening this actually is.
+ *
+ * The event's own nature decides how it is presented — never the fact that several people
+ * performed. A stored entertainment_format is honoured; when the record carries none, the
+ * event's own name and description say what it is (AmpFest and PulseFest are music
+ * festivals, not competitions).
+ */
+const resolveFormat = (event) => {
+  if (ENTERTAINMENT_FORMATS.includes(event?.entertainment_format)) return event.entertainment_format;
+  const text = `${event?.name || ''} ${event?.description || ''}`.toLowerCase();
+  if (/festival|fest\b|concert|live music|tour\b|gig\b/.test(text)) return 'concert';
+  if (/talent/.test(text)) return 'talent_show';
+  if (/competition|contest|battle|championship|\bslam\b/.test(text)) return 'competition';
+  if (/open mic|open-mic/.test(text)) return 'open_mic';
+  if (/comedy|stand-up|standup/.test(text)) return 'comedy_night';
+  if (event?.event_type === 'entertainment') return 'showcase';
+  return null;
+};
+
 // How widely known a person already is, read from their existing Public Relations record.
 // This weights casting and billing; it calculates nothing and stores nothing.
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
@@ -114,16 +139,28 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, participants: 0, skipped: 'no_owner' });
     }
 
-    const format = ENTERTAINMENT_FORMATS.includes(event.entertainment_format)
-      ? event.entertainment_format
-      : (event.event_type === 'entertainment' ? 'showcase' : null);
+    const format = resolveFormat(event);
     if (!format) {
       return Response.json({ error: 'That event is not an entertainment event.' }, { status: 400 });
     }
 
-    // Already run: an evening happens once. A second request returns what happened.
+    // The format — not the number of performers — decides whether this evening is judged.
+    const competitive = COMPETITIVE_FORMATS.includes(format);
+    const formatLabel = format.replace(/_/g, ' ');
+
+    // Already run: an evening happens once. A second request returns what happened — and the
+    // broadcast it is already on, so the completed show stays reachable without being staged
+    // again.
     if (event.outcome?.ran_at) {
-      return Response.json({ success: true, outcome: event.outcome, already_run: true });
+      const existingProgram = await base44.asServiceRole.entities.TelevisionProgram
+        .filter({ source_event_id: event.id }, '-created_date', 1)
+        .catch(() => []);
+      return Response.json({
+        success: true,
+        outcome: event.outcome,
+        program_id: existingProgram?.[0]?.id || null,
+        already_run: true,
+      });
     }
 
     // ── WHO IS ACTUALLY THERE ─────────────────────────────────────────────
@@ -420,19 +457,23 @@ Deno.serve(async (req) => {
 
     // ── WRITE THE EVENING ─────────────────────────────────────────────────
     const written = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `You are staging one evening at "${event.name}" — a ${format.replace(/_/g, ' ')} at ${location?.name || event.location_name || 'a local venue'} in a living fictional world.
+      prompt: `You are staging one evening at "${event.name}" — a ${format.replace(/_/g, ' ')} at ${location?.name || event.location_name || 'a local venue'} in a living world.
 
 The people in this world who are actually at the venue tonight are listed below. They are the people of this world who are here. Write the evening as it happened, using them and only what the venue and the event already are.
 
 RULES
+- Write this evening as it happened in this world. Everyone on this stage is an entertainer who belongs here. Never describe anyone as fictional, invented, generated, simulated, virtual, synthetic, made-up or otherwise not a real person — and never use those words anywhere in your output: not in the summary, an act, a note, a placement or a narration line.
 - Any performer who is an established person in this world is one of the listed people. Never attribute an act to an established person who is not listed.
-- Fictional performers belong to this world's entertainment and may appear at any event, on any bill: opening acts, supporting musicians, a house band, another act on the lineup. Give each their own stage name, their own act and their own material. Their presence is never conditional on an established artist being unavailable, absent or unsuccessful, and an established headliner never excludes them — established and fictional performers share the same stage whenever the event suits it.
-- A fictional performer is never an established person's name, likeness, songs or billing, and is never written into the world as a character.
-- Give an established person priority for the role their own established abilities fit. When that person cannot legitimately be here, or is not suited to it, that act goes to a fictional performer instead. Priority applies to each act on the bill, not to the whole evening, so an established headliner can stand beside fictional support and the reverse.
+- A performer who is not one of the listed people is simply another act on the bill: give them their own stage name, their own act and their own material, and introduce them the way a host would introduce a guest act. They are never an established person's name, likeness, songs or billing.
+- Give an established person priority for the role their own established abilities fit. When that person cannot legitimately be here, or is not suited to it, that act belongs to another act on the bill instead. Priority applies to each act on the bill, not to the whole evening.
 - Write what each performer actually did on stage — specific and concrete, not generic praise.
-- Judge honestly: one winner or first place, with the reasoning a real judge would give. The result must be plausible from what the performances were.
 - Do not create a relationship, a history, a crime, a job or a school change, and do not state anything about these people outside this evening.
-- No real-world celebrities, no real-world names, no real-world songs. A celebrity created for this world or for this evening is not an invented real person — they belong here.
+- No real-world celebrities, no real-world names, no real-world songs.
+
+THIS EVENING'S FORMAT
+${competitive
+  ? `This is a judged ${formatLabel}. Judge each act honestly, and give placements and one winner, with the reasoning a real judge would give. The result must be plausible from what the performances were.`
+  : `This is a ${formatLabel} — a live show for an audience, not a competition. There are NO judges, NO scoring, NO rankings, NO placements and NO winner. Nobody is announced as first place, best act or winner, and no act is judged or compared competitively. Write it as a live bill: a host welcoming the crowd, an opening act, supporting acts, featured performers, a headliner, audience reactions between sets, and a closing performance with closing remarks.`}
 
 LISTED PEOPLE
 ${JSON.stringify(cast, null, 2)}
@@ -451,7 +492,7 @@ HOW TO USE THE CATALOG
 - A fictional act is its own act: never an established artist's name, likeness, songs or billing, even when it takes the place that artist would have had.
 - For a fictional performer, leave character_id empty and give performer_name. For an established person, give character_id.
 
-Return the evening: a host, a short summary of what happened, one performance entry per act that performed — established or fictional — the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
+Return the evening: a host, a short summary of what happened, one performance entry per act that performed, ${competitive ? 'the placements, ' : 'an empty placements list, '}and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
       response_json_schema: {
         type: 'object',
         properties: {
@@ -525,18 +566,22 @@ Return the evening: a host, a short summary of what happened, one performance en
         })(),
       }));
 
-    const placements = (Array.isArray(written?.placements) ? written.placements : [])
-      .filter((p) => (establishedId(p) || fictionalName(p)) && Number.isFinite(Number(p.place)))
-      .map((p) => ({
-        character_id: establishedId(p),
-        character_name: establishedId(p) ? nameOf(p.character_id) : null,
-        performer_name: fictionalName(p),
-        place: Number(p.place),
-        note: clean(p.note).slice(0, 300),
-      }))
-      .sort((a, b) => a.place - b.place);
+    // Only a judged evening has placements. A festival or any other show for an audience
+    // keeps none, however many acts performed, and nobody is announced as a winner.
+    const placements = competitive
+      ? (Array.isArray(written?.placements) ? written.placements : [])
+        .filter((p) => (establishedId(p) || fictionalName(p)) && Number.isFinite(Number(p.place)))
+        .map((p) => ({
+          character_id: establishedId(p),
+          character_name: establishedId(p) ? nameOf(p.character_id) : null,
+          performer_name: fictionalName(p),
+          place: Number(p.place),
+          note: clean(p.note).slice(0, 300),
+        }))
+        .sort((a, b) => a.place - b.place)
+      : [];
 
-    const winner = placements.find((p) => p.place === 1) || null;
+    const winner = competitive ? (placements.find((p) => p.place === 1) || null) : null;
     const summary = clean(written?.summary) || `${event.name} took place at ${location?.name || event.location_name || 'the venue'}.`;
     const ranAt = new Date().toISOString();
 
@@ -621,29 +666,70 @@ Return the evening: a host, a short summary of what happened, one performance en
       .filter(Boolean)
       .slice(0, 7);
 
+    // ── THE PROGRAM, AS IT WILL BE WATCHED ────────────────────────────────
+    // One segment per performance, so the name on screen always matches what is being
+    // described — the picture, the caption and the narration all belong to the same act.
+    const venueName = location?.name || event.location_name || 'the venue';
+
+    const venueRefs = [
+      ...(location?.image_urls || []),
+      ...((location?.zones || []).flatMap((zone) => zone.image_urls || [])),
+    ].filter((url) => typeof url === 'string' && url.startsWith('https://media.base44.com/')).slice(0, 3);
+
+    const avatarOf = (characterId) => {
+      const record = (roster || []).find((c) => c.id === characterId);
+      const url = record?.avatar_url;
+      return typeof url === 'string' && url.startsWith('https://media.base44.com/') ? url : null;
+    };
+
+    const picture = async (prompt, refs) => {
+      try {
+        const result = await base44.asServiceRole.integrations.Core.GenerateImage({
+          prompt,
+          aspect_ratio: '16:9',
+          existing_image_urls: (refs || []).filter(Boolean).slice(0, 4),
+        });
+        return result?.url || null;
+      } catch (_) {
+        return null;
+      }
+    };
+
+    const openingLine = clean(narrationLines[0]) || summary;
+
     const segments = [
       {
         kind: 'title_card',
         heading: event.name,
-        on_screen_text: `DiGi Community · ${location?.name || event.location_name || ''}`.trim(),
-        narration: `From ${location?.name || event.location_name || 'the community'}, this is ${event.name}.`,
+        on_screen_text: `DiGi Community · ${venueName}`,
+        narration: `From ${venueName}, this is ${event.name}.`,
+        image_url: '',
+        caption: venueName,
         duration_seconds: 8,
       },
-      ...narrationLines.map((line, index) => ({
-        kind: index === 0 ? 'highlight' : 'performance',
-        heading: index === 0 ? 'The evening' : (performances[index - 1]?.character_name || performances[index - 1]?.performer_name || event.name),
-        on_screen_text: performances[index - 1]?.character_name || performances[index - 1]?.performer_name || '',
-        narration: line,
-        speaker: null,
+      {
+        kind: 'highlight',
+        heading: nameOf(hostId) ? `${nameOf(hostId)} hosts` : 'The evening',
+        on_screen_text: nameOf(hostId) || '',
+        narration: openingLine,
+        speaker: nameOf(hostId),
         image_url: '',
         caption: '',
-        duration_seconds: speakingLength(line),
+        duration_seconds: speakingLength(openingLine),
+      },
+      ...performances.map((performance) => ({
+        kind: 'performance',
+        heading: performance.character_name || performance.performer_name,
+        on_screen_text: performance.act,
+        narration: performance.note || performance.act,
+        speaker: performance.character_name || performance.performer_name,
+        image_url: '',
+        caption: performance.song?.title || '',
+        duration_seconds: speakingLength(performance.note || performance.act),
       })),
       // The evening points to the recording that was actually performed — the existing DiGi
       // Radio catalog, never a copy of the file and never a second player.
       ...(() => {
-        // The connection names the recording that was actually performed tonight, by the
-        // artist who performed it — never merely the first song in the catalog.
         const performed = performances.find((p) => p.song);
         if (!performed) return [];
         const song = performed.song;
@@ -660,7 +746,9 @@ Return the evening: a host, a short summary of what happened, one performance en
       })(),
       {
         kind: 'sign_off',
-        heading: winner ? `${winner.character_name || winner.performer_name} takes first place` : 'Good night',
+        heading: winner
+          ? `${winner.character_name || winner.performer_name} takes first place`
+          : 'Good night',
         on_screen_text: summary.slice(0, 160),
         narration: winner
           ? `${winner.character_name || winner.performer_name} takes first place. ${summary}`
@@ -669,13 +757,51 @@ Return the evening: a host, a short summary of what happened, one performance en
       },
     ];
 
+    // ── THE PICTURE FOR EACH SEGMENT ──────────────────────────────────────
+    // Every segment is given its own scene: the venue, the stage, the audience and the act
+    // that is on. An established performer's own portrait travels with the request, so the
+    // person on screen is that person. Album artwork stays where it belongs — the DiGi Radio
+    // segment — and never stands in for a performance.
+    const toIllustrate = segments.filter((segment) => segment.kind !== 'listing');
+    const illustrations = await Promise.all(toIllustrate.map((segment) => {
+      if (segment.kind === 'title_card') {
+        return picture(
+          `Wide establishing photograph of ${venueName} during ${event.name}: the grounds and the main stage, lighting rig and video wall lit up, a large crowd facing the stage at night. ${clean(event.description)} Photorealistic live-event photography, cinematic stage lighting, wide 16:9 composition.`,
+          venueRefs,
+        );
+      }
+      if (segment.kind === 'highlight') {
+        return picture(
+          `Live event photograph at ${venueName} during ${event.name}: the host ${nameOf(hostId) || 'of the evening'} on the main stage with a microphone, speaking to the crowd, stage lights behind them. Photorealistic live-event photography, wide 16:9 composition.`,
+          [avatarOf(hostId), ...venueRefs],
+        );
+      }
+      if (segment.kind === 'performance') {
+        const performerId = performances.find((p) => (p.character_name || p.performer_name) === segment.heading)?.character_id;
+        return picture(
+          `Live performance photograph at ${venueName} during ${event.name}: ${segment.heading} on the main stage, ${segment.on_screen_text || 'performing'}. Stage lighting and atmosphere of a ${formatLabel}, the audience visible in the foreground, wide 16:9 composition. Photorealistic live-event photography.`,
+          [avatarOf(performerId), ...venueRefs],
+        );
+      }
+      return picture(
+        `The closing moment of ${event.name} at ${venueName}: the stage bathed in light, the crowd cheering and lit up, wide 16:9 composition. Photorealistic live-event photography.`,
+        venueRefs,
+      );
+    }));
+
+    toIllustrate.forEach((segment, index) => {
+      segment.image_url = illustrations[index] || '';
+    });
+
     const program = await base44.asServiceRole.entities.TelevisionProgram.create({
       title: event.name,
       kind: 'community',
       channel: 'DiGi Community',
       air_date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
       owner_email: actingEmail,
-      is_network: false,
+      // A community broadcast is shared across accounts: the completed event's show is
+      // watchable by anyone who can see that event. It grants no editing.
+      is_network: true,
       status: 'ready',
       synopsis: summary.slice(0, 300),
       host_name: nameOf(hostId),

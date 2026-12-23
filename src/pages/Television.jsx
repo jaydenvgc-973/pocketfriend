@@ -29,8 +29,15 @@ export default function Television() {
       const user = await base44.auth.me().catch(() => null);
       if (cancelled) return;
       setMe(user);
+      // The schedule holds this account's own programming plus the community broadcasts
+      // shared across accounts, so a completed community event's broadcast is reachable
+      // from any account that can see the event.
       const list = user
-        ? await base44.entities.TelevisionProgram.filter({ owner_email: user.email }, "-created_date", 40).catch(() => [])
+        ? await base44.entities.TelevisionProgram.filter(
+          { $or: [{ owner_email: user.email }, { is_network: true }] },
+          "-created_date",
+          40
+        ).catch(() => [])
         : [];
       if (cancelled) return;
       setPrograms(list);

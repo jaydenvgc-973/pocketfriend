@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
 import CharacterCard from "@/components/home/CharacterCard";
 import UserCard from "@/components/home/UserCard";
+import EntertainmentQuickAccess from "@/components/home/EntertainmentQuickAccess";
 import DeleteCharacterDialog from "@/components/home/DeleteCharacterDialog";
 import CharacterInteractionSimulator from "@/components/home/CharacterInteractionSimulator";
 import BottomNav from "@/components/BottomNav";
@@ -389,6 +390,9 @@ export default function Home() {
             isLocationsError={isLocationsError} />
 
           }
+
+          {/* Entertainment is reachable without a scene, a trip or a chosen character. */}
+          <EntertainmentQuickAccess />
           {defaultChar &&
           <div>
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Your character</p>
