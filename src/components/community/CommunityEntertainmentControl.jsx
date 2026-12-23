@@ -72,7 +72,16 @@ export default function CommunityEntertainmentControl({ event }) {
         : { event_id: event.id });
       if (response.data?.outcome) {
         setOutcome(response.data.outcome);
-        setProgramId(response.data.program_id || null);
+        // The show's own broadcast, so the completion message can open it straight away. When
+        // the run does not hand its id back, it is found by the event it was made from.
+        let showId = response.data.program_id || null;
+        if (!showId) {
+          const found = await base44.entities.TelevisionProgram
+            .filter({ kind: "community", title: event.name }, "-created_date", 1)
+            .catch(() => []);
+          showId = found?.[0]?.id || null;
+        }
+        setProgramId(showId);
       } else {
         setMessage(response.data?.message || response.data?.error || "The evening could not be staged.");
       }

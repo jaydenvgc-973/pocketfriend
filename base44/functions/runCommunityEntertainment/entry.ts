@@ -150,7 +150,8 @@ Deno.serve(async (req) => {
 
     // Already run: an evening happens once. A second request returns what happened — and the
     // broadcast it is already on, so the completed show stays reachable without being staged
-    // again.
+    // again. Watching is never running again.
+    // (The card also resolves this broadcast itself from the event it came from.)
     if (event.outcome?.ran_at) {
       const existingProgram = await base44.asServiceRole.entities.TelevisionProgram
         .filter({ source_event_id: event.id }, '-created_date', 1)

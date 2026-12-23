@@ -140,64 +140,68 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
         </button>
       )}
 
-      {/* ── LOWER THIRD + SUBTITLE ── */}
-      <div className="absolute left-0 right-0 bottom-0 px-3 pb-2 pt-8 bg-gradient-to-t from-black via-black/70 to-transparent">
-        {segment.heading && (
-          <div className="inline-block max-w-full">
-            <p className="text-[9px] tracking-widest text-primary uppercase mb-0.5">{segment.speaker || program.title}</p>
-            <h4 className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-1">{segment.heading}</h4>
-            {segment.on_screen_text && (
-              <p className="text-[10px] text-white/60 line-clamp-1">{segment.on_screen_text}</p>
-            )}
-          </div>
-        )}
-        <p className={`mt-1 text-[11px] text-white/85 leading-relaxed ${compact ? "line-clamp-2" : "line-clamp-3"}`}>
-          {segment.narration}
-        </p>
-
-        {/* Progress through the program */}
-        <div className="mt-1.5 flex items-center gap-1">
-          {segments.map((s, i) => (
-            <button
-              key={i}
-              onClick={() => jump(i)}
-              title={s.heading || `Segment ${i + 1}`}
-              className="flex-1 h-0.5 rounded-full bg-white/25 overflow-hidden"
-            >
-              <span
-                className="block h-full bg-primary"
-                style={{ width: i < index ? "100%" : i === index ? `${Math.round(progress * 100)}%` : "0%" }}
-              />
-            </button>
-          ))}
+      {/* ── CONTROLS + LOWER THIRD ──────────────────────────────────────────────
+          One stacked block anchored to the bottom of the picture. The controls sit in their
+          own row above the captions, so a longer performance description can never grow up
+          underneath them and cover them — the two always keep their own space on a phone. */}
+      <div className="absolute left-0 right-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent pt-6">
+        <div className="flex items-center justify-end gap-1 px-2 pb-1">
+          <button onClick={() => jump(index - 1)} title="Previous" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+            <SkipBack className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => {
+              if (atEnd && !playing) jump(0);
+              else setPlaying((value) => !value);
+            }}
+            title={playing ? "Pause" : "Play"}
+            className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          </button>
+          <button onClick={() => jump(index + 1)} title="Next" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => setMuted((value) => !value)}
+            title={muted ? "Sound on" : "Mute"}
+            className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white"
+          >
+            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+          </button>
         </div>
-      </div>
 
-      {/* ── CONTROLS ── */}
-      <div className="absolute right-2 bottom-12 flex items-center gap-1">
-        <button onClick={() => jump(index - 1)} title="Previous" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
-          <SkipBack className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => {
-            if (atEnd && !playing) jump(0);
-            else setPlaying((value) => !value);
-          }}
-          title={playing ? "Pause" : "Play"}
-          className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-        </button>
-        <button onClick={() => jump(index + 1)} title="Next" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
-          <SkipForward className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => setMuted((value) => !value)}
-          title={muted ? "Sound on" : "Mute"}
-          className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white"
-        >
-          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-        </button>
+        <div className="px-3 pb-2">
+          {segment.heading && (
+            <div className="inline-block max-w-full">
+              <p className="text-[9px] tracking-widest text-primary uppercase mb-0.5">{segment.speaker || program.title}</p>
+              <h4 className="text-xs sm:text-sm font-semibold text-white leading-snug line-clamp-1">{segment.heading}</h4>
+              {segment.on_screen_text && (
+                <p className="text-[10px] text-white/60 line-clamp-1">{segment.on_screen_text}</p>
+              )}
+            </div>
+          )}
+          <p className={`mt-1 text-xs text-white/85 leading-relaxed ${compact ? "line-clamp-2" : "line-clamp-3"}`}>
+            {segment.narration}
+          </p>
+
+          {/* Progress through the program */}
+          <div className="mt-1.5 flex items-center gap-1">
+            {segments.map((s, i) => (
+              <button
+                key={i}
+                onClick={() => jump(i)}
+                title={s.heading || `Segment ${i + 1}`}
+                className="flex-1 h-0.5 rounded-full bg-white/25 overflow-hidden"
+              >
+                <span
+                  className="block h-full bg-primary"
+                  style={{ width: i < index ? "100%" : i === index ? `${Math.round(progress * 100)}%` : "0%" }}
+                />
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
