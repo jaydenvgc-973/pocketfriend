@@ -26,17 +26,6 @@ const ENTERTAINMENT_FORMATS = ['talent_show', 'concert', 'comedy_night', 'compet
 
 // How widely known a person already is, read from their existing Public Relations record.
 // This weights casting and billing; it calculates nothing and stores nothing.
-const RECOGNITION_WEIGHT = {
-  unknown: 0,
-  familiar_face: 1,
-  locally_known: 1,
-  rising: 2,
-  established: 3,
-  major_celebrity: 4,
-  a_list: 5,
-  iconic: 5,
-};
-
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 
 const speakingLength = (text) => Math.max(10, Math.min(70, Math.round(clean(text).split(' ').length / 2.4)));
@@ -276,71 +265,131 @@ Deno.serve(async (req) => {
       return false;
     });
 
-    // ── ESTABLISHED DIGI RADIO ARTISTS ARE CAST, NOT WAITED FOR ─────────────
-    // A recording artist does not have to be standing in the venue to be considered for the
-    // evening: the collective catalog says who records, their existing Public Relations record
-    // says how widely known they are, and their own professional information says what they do.
-    // A scheduled evening books the best match — and the appearance is still an arrival, so it
-    // is committed by the presence authority like any other move. A refused or deferred move
-    // means they are not there; nobody is placed by a button press.
+    // ── ESTABLISHED DIGI RADIO ARTISTS ARE CONSIDERED, NEVER ASSUMED ────────
+    // The collective catalog says who records; the connected character id is that association.
+    // Their own professional information decides the role, and their existing Public Relations
+    // record says how prominent the billing is. None of that is a booking, and none of it is
+    // attendance — an artist is on the stage only once their own presence says they are here.
     const MUSICAL_FORMATS = ['concert', 'talent_show', 'open_mic', 'showcase'];
     const isMusicalEvening = MUSICAL_FORMATS.includes(format)
       || /music|concert|sing|band|song|album|tour|festival/i.test(`${event.name} ${event.description || ''} ${event.event_type || ''}`);
 
+    // Professional information only — what an audience would know about the act.
     let radioArtists = [];
+    let radioCandidates = [];
+    let standingOf = new Map();
+
     if (isMusicalEvening) {
       const catalog = await base44.asServiceRole.entities.MusicCatalogEntry
-        .filter({ is_official: true }, null, 300).catch(() => []);
-      const byArtist = new Map();
+        .filter({ is_official: true }, 'created_date', 300).catch(() => []);
+      const songsByArtist = new Map();
       for (const entry of (catalog || [])) {
         if (!entry?.artist_character_id || !clean(entry.title)) continue;
-        if (!byArtist.has(entry.artist_character_id)) byArtist.set(entry.artist_character_id, []);
-        byArtist.get(entry.artist_character_id).push(entry);
+        if (!songsByArtist.has(entry.artist_character_id)) songsByArtist.set(entry.artist_character_id, []);
+        songsByArtist.get(entry.artist_character_id).push(entry);
       }
-      const artistIds = [...byArtist.keys()];
+      const artistIds = [...songsByArtist.keys()];
       const artistChars = artistIds.length
-        ? await base44.asServiceRole.entities.Character.filter({ id: { $in: artistIds } }, null, 60).catch(() => [])
+        ? await base44.asServiceRole.entities.Character
+          .filter({ id: { $in: artistIds } }, null, artistIds.length).catch(() => [])
         : [];
-      // Public Relations already establishes how widely known a person is. It is read, never
-      // recalculated: no second fame measure is introduced.
+      // Their existing Public Relations record, read exactly as recorded. No equivalency table,
+      // no attention threshold and no second fame measure is introduced.
       const profiles = artistIds.length
-        ? await base44.asServiceRole.entities.PublicProfile.filter({ character_id: { $in: artistIds } }, null, 60).catch(() => [])
+        ? await base44.asServiceRole.entities.PublicProfile
+          .filter({ character_id: { $in: artistIds } }, null, artistIds.length).catch(() => [])
         : [];
-      const recognitionOf = new Map((profiles || []).map((p) => [p.character_id, p]));
+      standingOf = new Map((profiles || []).map((p) => [p.character_id, p]));
       const eventWords = `${event.name} ${event.event_type || ''} ${format} ${event.description || ''} ${event.vibe || ''}`.toLowerCase();
-      const songsFor = (id) => (byArtist.get(id) || []).filter((e) => clean(e.title));
 
-      const scoreOf = (person) => {
-        const recognition = recognitionOf.get(person.id) || {};
-        let score = (RECOGNITION_WEIGHT[recognition.recognition_level] ?? 0) * 2;
-        if (Number(recognition.current_attention) >= 60) score += 1;
-        // Their established professional specialty decides the role — a singer is not a drummer.
-        const specialty = `${person.occupation || ''} ${Array.isArray(person.personality_traits) ? person.personality_traits.join(' ') : ''}`.toLowerCase();
-        if (/sing|vocal|music|artist|songwriter|rapper|band|dj|perform/.test(specialty)) score += 3;
-        for (const song of songsFor(person.id)) {
-          const words = `${song.genre || ''} ${song.subgenre || ''} ${song.mood || ''}`
-            .toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
-          if (words.some((w) => eventWords.includes(w))) score += 2;
-        }
-        return score;
-      };
-
-      radioArtists = (artistChars || [])
+      radioCandidates = (artistChars || [])
         .filter((c) => c && c.life_status !== 'deceased' && c.status !== 'deleted')
         .filter((c) => c.is_jailed !== true && c.house_arrest_active !== true)
-        .map((c) => ({ person: c, songs: songsFor(c.id), score: scoreOf(c) }))
-        .filter((row) => row.songs.length > 0 && row.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 2)
-        .map((row) => ({
-          id: row.person.id,
-          name: clean(row.person.name || row.person.display_name),
+        .map((c) => {
+          const songs = (songsByArtist.get(c.id) || []).filter((e) => clean(e.title));
+          // Contextual suitability only: an act whose own work answers this evening is offered
+          // first. Recognition is not scored — it travels as the standing already recorded.
+          const words = songs
+            .flatMap((s) => `${s.genre || ''} ${s.subgenre || ''} ${s.mood || ''}`.toLowerCase().split(/[^a-z0-9]+/))
+            .filter((w) => w.length >= 4);
+          return { person: c, songs, fit: words.filter((w) => eventWords.includes(w)).length };
+        })
+        .filter((row) => row.songs.length > 0)
+        .sort((a, b) => b.fit - a.fit)
+        .slice(0, 4);
+    }
+
+    // ── ONLY A CONFIRMED ARRIVAL AT THIS VENUE PUTS ANYONE ON THE STAGE ─────
+    // Their own presence is the authority. A refusal, a deferral, or a redirect somewhere else
+    // means they are not here, and the evening is staged without them by the existing fictional
+    // performer fallback. No commitment, stay arrangement, work or school obligation, sleep or
+    // travel requirement is overridden for a show.
+    if (isMusicalEvening && radioCandidates.length) {
+      for (const candidate of radioCandidates) {
+        if (radioArtists.length >= 2) break;
+
+        const theirPlaceId = candidate.person.resolved_current_location_id;
+        const theirPlaceName = clean(candidate.person.resolved_current_location_name).toLowerCase();
+        const alreadyHere = event.location_id
+          ? theirPlaceId === event.location_id
+          : (!!venueKey && theirPlaceName === venueKey);
+
+        let arrived = alreadyHere;
+
+        if (!arrived && (autonomous || eventHasBegun)) {
+          let committed = null;
+          try {
+            const res = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
+              character_id: candidate.person.id,
+              owner_email: candidate.person.owner_email || actingEmail,
+              requested_presence_status: 'visiting',
+              // The venue as the event names it. Whether that place is an ordinary location, a
+              // destination or a rabbit hole is resolved by the authority from the record —
+              // never asserted by this caller.
+              requested_location_id: event.location_id || 'rabbit_hole',
+              requested_location_name: event.location_name,
+              requested_source_reason: `scheduled_performance: ${event.name}`,
+              requested_relocation: true,
+            });
+            committed = res?.data || res;
+          } catch (_) { committed = null; }
+
+          const result = committed?.committed_result || {};
+          // A redirected or modified outcome counts only when the authoritative result actually
+          // places them at this venue. It is never assumed from the request.
+          arrived = event.location_id
+            ? result.resolved_current_location_id === event.location_id
+            : (!!venueKey && clean(result.resolved_current_location_name).toLowerCase() === venueKey);
+        }
+
+        if (!arrived) continue;   // the existing fictional performer fallback stages the evening
+
+        if (!alreadyHere) {
+          present.push({
+            ...candidate.person,
+            resolved_presence_status: 'visiting',
+            resolved_current_location_id: event.location_id || candidate.person.resolved_current_location_id,
+            resolved_current_location_name: event.location_name || candidate.person.resolved_current_location_name,
+          });
+        }
+
+        // Written only now that the arrival is established.
+        await base44.asServiceRole.entities.Character
+          .update(candidate.person.id, { current_activity: `performing at ${event.name}` })
+          .catch(() => {});
+
+        const standing = standingOf.get(candidate.person.id) || {};
+        radioArtists.push({
+          character_id: candidate.person.id,
+          name: clean(candidate.person.name || candidate.person.display_name),
           // The professional recording name is what the billing uses; the character id stays
           // the authority for likeness, continuity and participation.
-          artistName: clean(row.songs[0]?.artist_name) || clean(row.person.name || row.person.display_name),
-          recognition: recognitionOf.get(row.person.id)?.recognition_level || null,
-          character: row.person,
-          songs: row.songs.map((e) => ({
+          artistName: clean(candidate.songs[0]?.artist_name) || clean(candidate.person.name || candidate.person.display_name),
+          // Their established professional identity and Public Relations standing, exactly as
+          // recorded. No private character information is carried into entertainment generation.
+          occupation: clean(candidate.person.occupation),
+          recognition_level: standing.recognition_level || null,
+          songs: candidate.songs.map((e) => ({
             id: e.id,
             title: clean(e.title),
             artist_name: clean(e.artist_name),
@@ -351,38 +400,7 @@ Deno.serve(async (req) => {
             meaning: clean(e.meaning_themes).slice(0, 240),
             cover_image_url: e.cover_image_url || null,
           })),
-        }));
-    }
-
-    if (radioArtists.length && (autonomous || eventHasBegun)) {
-      for (const artist of radioArtists) {
-        if (present.some((p) => p.id === artist.id)) continue;
-        let committed = null;
-        try {
-          const res = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
-            character_id: artist.id,
-            owner_email: artist.character.owner_email || actingEmail,
-            requested_presence_status: 'visiting',
-            requested_location_id: event.location_id || 'rabbit_hole',
-            requested_location_name: event.location_name,
-            requested_location_type: event.location_id ? 'destination' : 'rabbit_hole',
-            requested_source_reason: `scheduled_performance: ${event.name}`,
-            requested_relocation: true,
-            clear_stay_lock: true,
-          });
-          committed = res?.data || res;
-        } catch (_) { committed = null; }
-        if (!['accepted', 'redirected', 'modified'].includes(committed?.disposition)) continue;
-        const result = committed?.committed_result || {};
-        present.push({
-          ...artist.character,
-          resolved_current_location_id: result.resolved_current_location_id || event.location_id || 'rabbit_hole',
-          resolved_current_location_name: result.resolved_current_location_name || event.location_name,
-          resolved_presence_status: result.resolved_presence_status || 'visiting',
         });
-        await base44.asServiceRole.entities.Character
-          .update(artist.id, { current_activity: `performing at ${event.name}` })
-          .catch(() => {});
       }
     }
 
@@ -396,7 +414,7 @@ Deno.serve(async (req) => {
 
     // An established artist in the room leads the evening; everyone else present follows.
     const cast = Array.from(new Map([
-      ...radioArtists.slice(0, 2).map((a) => ({ id: a.id, name: a.name })),
+      ...radioArtists.slice(0, 2).map((a) => ({ id: a.character_id, name: a.name })),
       ...present.map((c) => ({ id: c.id, name: clean(c.name || c.display_name) })),
     ].map((person) => [person.id, person])).values()).slice(0, 6);
 
@@ -426,6 +444,8 @@ HOW TO USE THE CATALOG
 - The songwriter credit listed belongs to whoever it names. The performer performs the song; they claim to have written it only when the credit says so. When no credit is listed, nobody states who wrote it.
 - An artist's songs are their work, not their autobiography: never claim a lyric happened to them personally.
 - When a listed Digi Radio artist performs, set performed_song_id to the id of the listed song they actually performed. Choose the song that fits this evening — its genre, mood and meaning against the event — not simply the first one listed.
+- A performer's role follows their own established professional abilities: a vocalist sings, a rapper raps, an instrumentalist plays what they play. Never hand someone an instrument or a role their own professional identity does not support.
+- A fictional performer standing in for an artist who is not there is their own act: never that artist's name, likeness, songs or billing.
 - If no Digi Radio artist is listed, stage the evening exactly as it would be staged without one.
 
 Return the evening: a host, a short summary of what happened, one performance entry per listed person who performed, the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
@@ -475,7 +495,7 @@ Return the evening: a host, a short summary of what happened, one performance en
         note: clean(p.note).slice(0, 300),
         // The recording that was actually performed — identity kept, never re-guessed later.
         song: (() => {
-          const artist = radioArtists.find((a) => a.id === p.character_id);
+          const artist = radioArtists.find((a) => a.character_id === p.character_id);
           const song = artist?.songs.find((s) => s.id === p.performed_song_id) || null;
           return song
             ? {
