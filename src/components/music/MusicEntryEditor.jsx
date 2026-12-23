@@ -20,7 +20,7 @@ const inputClass =
  * Every field is optional and nothing has to be filled in for the song to play. What is
  * saved here is what characters go on to know about the song.
  */
-export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
+export default function MusicEntryEditor({ entry, characters = [], onSaved, onCancel }) {
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [error, setError] = useState(null);
@@ -29,6 +29,9 @@ export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
     artist_name: entry.artist_name || "",
     songwriters: entry.songwriters || "",
     cover_image_url: entry.cover_image_url || "",
+    // The connected character is identity, not a name: it is the authoritative character id
+    // the recording belongs to, and it is kept even when the artist name differs from it.
+    artist_character_id: entry.artist_character_id || "",
     genre: entry.genre || "",
     subgenre: entry.subgenre || "",
     lyrics: entry.lyrics || "",
@@ -67,6 +70,9 @@ export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
         action: "update",
         id: entry.id,
         ...form,
+        // Sent under the field the catalog already stores, so an unrelated edit keeps the
+        // association and the professional artist name stays exactly as the administrator set it.
+        celebrity_character_id: form.artist_character_id,
         tempo_bpm: form.tempo_bpm === "" ? null : Number(form.tempo_bpm),
         duration_seconds: form.duration_seconds === "" ? null : Number(form.duration_seconds),
       });
@@ -86,7 +92,45 @@ export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
       </p>
 
       <input value={form.title} onChange={set("title")} placeholder="Song title" className={inputClass} />
-      <input value={form.artist_name} onChange={set("artist_name")} placeholder="Artist" className={inputClass} />
+      <input value={form.artist_name} onChange={set("artist_name")} placeholder="Artist name (professional recording name)" className={inputClass} />
+
+      {/* ── CONNECTED CHARACTER ───────────────────────────────────────────────
+          Separate from the artist name: this is the established character the recording
+          belongs to, by their own id. A performer may release under a stage name that is
+          nothing like their established name, so the two are edited independently. */}
+      <div className="rounded-lg border border-border bg-secondary/40 p-2 space-y-1.5">
+        <p className="text-[10px] font-semibold text-foreground">Connected Character</p>
+        {(() => {
+          const connected = characters.find((c) => c.id === form.artist_character_id) || null;
+          if (!form.artist_character_id) {
+            return <p className="text-[10px] text-muted-foreground">No character connected — this recording is not part of anyone's professional catalog.</p>;
+          }
+          return (
+            <div className="flex items-center gap-2">
+              {connected?.avatar_url && (
+                <img src={connected.avatar_url} alt="" className="w-8 h-8 rounded-full object-cover border border-border" />
+              )}
+              <div className="min-w-0">
+                <p className="text-[11px] text-foreground truncate">{connected?.name || "Connected character"}</p>
+                <p className="text-[10px] text-muted-foreground truncate">
+                  {connected ? "Established character" : "Saved association — this character is not in the current list"}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+        <select value={form.artist_character_id} onChange={set("artist_character_id")}
+          className={inputClass}>
+          <option value="">Not connected to a character</option>
+          {characters.map((character) => (
+            <option key={character.id} value={character.id}>{character.name}</option>
+          ))}
+        </select>
+        <p className="text-[10px] text-muted-foreground">
+          Changing this does not change the artist name, and the artist name never changes this.
+        </p>
+      </div>
+
       <input value={form.songwriters} onChange={set("songwriters")}
         placeholder="Songwriter(s) — as credited, one or several" className={inputClass} />
 

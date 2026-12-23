@@ -133,6 +133,7 @@ export default function Music() {
           {editing && (
             <MusicEntryEditor
               entry={editing}
+              characters={characters}
               onCancel={() => setEditing(null)}
               onSaved={(updated) => {
                 setOfficial((current) => current.map((e) => (e.id === updated.id ? updated : e)));

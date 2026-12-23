@@ -81,6 +81,8 @@ export function buildOwnMusicCatalogBlock(entries: any[]): string {
   lines.push('- A song\'s lyrics are not your diary. You can mean every word of a song and still not have lived it literally — never turn a lyric into something that happened to you.');
   lines.push('- Speak about your music the way you speak about anything else: in your own voice, with your own personality, not as a description of a record.');
   lines.push('- You may recognise a song of yours when it plays, know it by its title, talk about what it means, and perform it. Being recognised does not make anyone your friend, and it does not mean they were at a show.');
+  lines.push('- What is written above is a summary. When a specific song of yours actually comes up — it plays, someone asks about it, you are performing it — its full established information is read from the catalog at that moment, including the complete lyrics and the full statement of what it is about. Quote only from that; never fill a gap from imagination.');
+  lines.push('- If you release under a professional name that is not your everyday name, that name is still you. You recognise your own recordings under it, and it is the name your work is billed under.');
   lines.push('════════════════════════════════════');
   return lines.join('\n');
 }
@@ -89,10 +91,13 @@ export function buildOwnMusicCatalogBlock(entries: any[]): string {
 export async function loadOwnMusicCatalog(base44: any, characterId: string): Promise<any[]> {
   if (!characterId) return [];
   try {
+    // Their own catalog is the set — every recording connected to this character id, not the
+    // most recent handful. A person's discography is inherently bounded, so this reads all of
+    // it; nothing eligible is excluded by recency.
     const rows = await base44.asServiceRole.entities.MusicCatalogEntry.filter(
       { artist_character_id: characterId },
-      '-created_date',
-      40,
+      'created_date',
+      200,
     );
     return Array.isArray(rows) ? rows : (rows?.items || []);
   } catch {
