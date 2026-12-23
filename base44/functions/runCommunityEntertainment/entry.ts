@@ -432,7 +432,7 @@ RULES
 - Write what each performer actually did on stage — specific and concrete, not generic praise.
 - Judge honestly: one winner or first place, with the reasoning a real judge would give. The result must be plausible from what the performances were.
 - Do not create a relationship, a history, a crime, a job or a school change, and do not state anything about these people outside this evening.
-- No invented celebrities, no real-world names, no real-world songs.
+- No real-world celebrities, no real-world names, no real-world songs. A celebrity created for this world or for this evening is not an invented real person — they belong here.
 
 LISTED PEOPLE
 ${JSON.stringify(cast, null, 2)}
