@@ -271,7 +271,50 @@ Deno.serve(async (req) => {
       });
     }
 
-    const cast = present.slice(0, 6).map((c) => ({ id: c.id, name: clean(c.name || c.display_name) }));
+    // ── ESTABLISHED DIGI RADIO ARTISTS IN THE ROOM ──────────────────────────
+    // The collective catalog already knows which established characters have music on DiGi
+    // Radio. A musical evening casts them as themselves, performing their own recording — an
+    // established entertainer is never replaced by an invented name. Only people genuinely at
+    // the venue are considered: this recognises an artist's presence, it never manufactures an
+    // appearance, and it changes nobody's ownership, home, employment or type.
+    const MUSICAL_FORMATS = ['concert', 'talent_show', 'open_mic', 'showcase'];
+    const isMusicalEvening = MUSICAL_FORMATS.includes(format)
+      || /music|concert|sing|band|song|album|tour|festival/i.test(`${event.name} ${event.description || ''} ${event.event_type || ''}`);
+    let radioArtists = [];
+    if (isMusicalEvening) {
+      const catalog = await base44.asServiceRole.entities.MusicCatalogEntry
+        .filter({ is_official: true }, '-created_date', 120).catch(() => []);
+      const byArtist = new Map();
+      for (const entry of (catalog || [])) {
+        if (!entry?.artist_character_id) continue;
+        if (!byArtist.has(entry.artist_character_id)) byArtist.set(entry.artist_character_id, []);
+        byArtist.get(entry.artist_character_id).push(entry);
+      }
+      const artistIds = [...byArtist.keys()];
+      const artistChars = artistIds.length
+        ? await base44.asServiceRole.entities.Character.filter({ id: { $in: artistIds } }, null, 40).catch(() => [])
+        : [];
+      radioArtists = (artistChars || [])
+        .filter((c) => c && c.life_status !== 'deceased' && c.status !== 'deleted')
+        .filter((c) => present.some((p) => p.id === c.id))
+        .map((c) => ({
+          id: c.id,
+          name: clean(c.name || c.display_name),
+          songs: byArtist.get(c.id).slice(0, 3).map((e) => ({
+            title: clean(e.title),
+            genre: clean(e.genre),
+            mood: clean(e.mood),
+            songwriters: clean(e.songwriters),
+            meaning: clean(e.meaning_themes).slice(0, 200),
+          })),
+        }));
+    }
+
+    // An established artist in the room leads the evening; everyone else present follows.
+    const cast = Array.from(new Map([
+      ...radioArtists.slice(0, 2).map((a) => ({ id: a.id, name: a.name })),
+      ...present.map((c) => ({ id: c.id, name: clean(c.name || c.display_name) })),
+    ].map((person) => [person.id, person])).values()).slice(0, 6);
 
     // ── WRITE THE EVENING ─────────────────────────────────────────────────
     const written = await base44.asServiceRole.integrations.Core.InvokeLLM({
@@ -288,6 +331,16 @@ RULES
 
 LISTED PEOPLE
 ${JSON.stringify(cast, null, 2)}
+
+ESTABLISHED DIGI RADIO ARTISTS IN THE ROOM
+${radioArtists.length ? JSON.stringify(radioArtists, null, 2) : 'None tonight.'}
+
+HOW TO USE THE CATALOG
+- A listed Digi Radio artist performs one of their OWN listed songs, named exactly as it is listed. Never invent a song for them, never substitute a different song, and never give their song to somebody else.
+- Their genre, mood and what the song is about shape how the performance is described and how the room receives it.
+- The songwriter credit listed belongs to whoever it names. The performer performs the song; they claim to have written it only when the credit says so. When no credit is listed, nobody states who wrote it.
+- An artist's songs are their work, not their autobiography: never claim a lyric happened to them personally.
+- If no Digi Radio artist is listed, stage the evening exactly as it would be staged without one.
 
 Return the evening: a host, a short summary of what happened, one performance entry per listed person who performed, the placements, and 5 to 7 short narration lines that could be read over the evening's broadcast.`,
       response_json_schema: {
@@ -447,6 +500,15 @@ Return the evening: a host, a short summary of what happened, one performance en
         caption: '',
         duration_seconds: speakingLength(line),
       })),
+      // The evening points to the recording that was actually performed — the existing DiGi
+      // Radio catalog, never a copy of the file and never a second player.
+      ...(radioArtists.length ? [{
+        kind: 'listing',
+        heading: 'Listen on DiGi Radio',
+        on_screen_text: `${radioArtists[0].name}${radioArtists[0].songs[0]?.title ? ` — ${radioArtists[0].songs[0].title}` : ''}`,
+        narration: `You can hear ${radioArtists[0].name} on DiGi Radio, including ${radioArtists[0].songs[0]?.title ? `"${radioArtists[0].songs[0].title}"` : 'their catalog'}.`,
+        duration_seconds: 8,
+      }] : []),
       {
         kind: 'sign_off',
         heading: winner ? `${winner.character_name} takes first place` : 'Good night',

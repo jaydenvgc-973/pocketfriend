@@ -96,6 +96,10 @@ Deno.serve(async (req) => {
         artist_name: artistName,
         artist_character_id: artistCharacterId,
         album: clean(body.album) || null,
+        // The credits exactly as the administrator entered them, and the release artwork.
+        // Both are optional: a song without them plays exactly as before.
+        songwriters: clean(body.songwriters) || null,
+        cover_image_url: String(body.cover_image_url || '').trim() || null,
         genre: clean(body.genre) || null,
         release_year: Number(body.release_year) || null,
         duration_seconds: Number(body.duration_seconds) || null,
@@ -150,6 +154,8 @@ Deno.serve(async (req) => {
       if (body.title !== undefined) patch.title = clean(body.title);
       if (body.artist_name !== undefined) patch.artist_name = clean(body.artist_name);
       if (body.album !== undefined) patch.album = clean(body.album) || null;
+      if (body.songwriters !== undefined) patch.songwriters = clean(body.songwriters) || null;
+      if (body.cover_image_url !== undefined) patch.cover_image_url = String(body.cover_image_url || '').trim() || null;
       if (body.genre !== undefined) patch.genre = clean(body.genre) || null;
       if (body.notes !== undefined) patch.notes = clean(body.notes) || null;
       if (body.subgenre !== undefined) patch.subgenre = clean(body.subgenre) || null;

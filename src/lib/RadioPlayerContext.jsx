@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { base44 } from "@/api/base44Client";
 import RadioPlayer from "@/components/music/RadioPlayer";
 import RadioMiniPlayer from "@/components/music/RadioMiniPlayer";
+import ProtectedAudio from "@/components/music/ProtectedAudio";
 
 /**
  * RadioPlayerProvider — one radio, playing above every page.
@@ -148,17 +149,17 @@ export function RadioPlayerProvider({ children }) {
 
       <div className={minimized ? "h-0 overflow-hidden opacity-0" : "mt-1"}>
         {isUpload ? (
-          <audio
-            ref={attachAudio}
-            src={src || undefined}
-            controls
-            className="w-full"
+          // The radio's own listening surface: play, pause and seeking, and no route to a
+          // copy of the recording. It stays mounted while minimized, so nothing restarts.
+          <ProtectedAudio
+            audioRef={attachAudio}
+            src={src}
             onEnded={next}
             onPlay={() => setPlaying(true)}
             // A pause that belongs to the player moving between its two homes is not the
             // user stopping the music.
             onPause={() => { if (Date.now() - mountedAtRef.current > 500) setPlaying(false); }}
-            onTimeUpdate={(e) => { positionRef.current = e.currentTarget.currentTime; }}
+            onTimeUpdate={(time) => { positionRef.current = time; }}
           />
         ) : current.embed_url ? (
           <div className="bg-black rounded-xl overflow-hidden">

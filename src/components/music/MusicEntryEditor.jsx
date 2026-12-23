@@ -22,10 +22,13 @@ const inputClass =
  */
 export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
   const [saving, setSaving] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [error, setError] = useState(null);
   const [form, setForm] = useState({
     title: entry.title || "",
     artist_name: entry.artist_name || "",
+    songwriters: entry.songwriters || "",
+    cover_image_url: entry.cover_image_url || "",
     genre: entry.genre || "",
     subgenre: entry.subgenre || "",
     lyrics: entry.lyrics || "",
@@ -39,6 +42,22 @@ export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
   });
 
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+
+  // Cover artwork is a release image every listener sees, so it is stored as a public file and
+  // its link is kept on the entry. Replacing it never touches the recording.
+  const uploadCover = async (file) => {
+    if (!file) return;
+    setUploadingCover(true);
+    setError(null);
+    try {
+      const uploaded = await base44.integrations.Core.UploadPublicFile({ file });
+      if (uploaded?.file_url) setForm((current) => ({ ...current, cover_image_url: uploaded.file_url }));
+      else setError("That cover image could not be uploaded.");
+    } catch (_) {
+      setError("That cover image could not be uploaded.");
+    }
+    setUploadingCover(false);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -68,6 +87,21 @@ export default function MusicEntryEditor({ entry, onSaved, onCancel }) {
 
       <input value={form.title} onChange={set("title")} placeholder="Song title" className={inputClass} />
       <input value={form.artist_name} onChange={set("artist_name")} placeholder="Artist" className={inputClass} />
+      <input value={form.songwriters} onChange={set("songwriters")}
+        placeholder="Songwriter(s) — as credited, one or several" className={inputClass} />
+
+      <div className="space-y-1">
+        <p className="text-[10px] font-semibold text-foreground">Album / Single Cover</p>
+        <div className="flex items-center gap-2">
+          {form.cover_image_url && (
+            <img src={form.cover_image_url} alt="" className="w-12 h-12 rounded-lg object-cover border border-border" />
+          )}
+          <input type="file" accept="image/*" disabled={uploadingCover}
+            onChange={(event) => uploadCover(event.target.files?.[0] || null)}
+            className="flex-1 text-[11px] text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-[11px] file:text-foreground" />
+        </div>
+        {uploadingCover && <p className="text-[10px] text-muted-foreground">Uploading the cover…</p>}
+      </div>
       <div className="grid grid-cols-2 gap-1.5">
         <input value={form.genre} onChange={set("genre")} placeholder="Genre" className={inputClass} />
         <input value={form.subgenre} onChange={set("subgenre")} placeholder="Subgenre" className={inputClass} />

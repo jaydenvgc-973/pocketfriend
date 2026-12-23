@@ -103,7 +103,11 @@ export default function Music() {
               <div className="space-y-1">
                 {official.map((entry) => (
                   <div key={entry.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border">
-                    <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    {entry.cover_image_url ? (
+                      <img src={entry.cover_image_url} alt="" className="w-8 h-8 rounded-md object-cover border border-border flex-shrink-0" />
+                    ) : (
+                      <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground truncate">{entry.title}</p>
                       <p className="text-[10px] text-muted-foreground truncate">
@@ -153,7 +157,11 @@ export default function Music() {
               <div className="space-y-1">
                 {personal.map((entry) => (
                   <div key={entry.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border">
-                    <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    {entry.cover_image_url ? (
+                      <img src={entry.cover_image_url} alt="" className="w-8 h-8 rounded-md object-cover border border-border flex-shrink-0" />
+                    ) : (
+                      <Music2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground truncate">{entry.title}</p>
                       <p className="text-[10px] text-muted-foreground truncate">{entry.artist_name}</p>

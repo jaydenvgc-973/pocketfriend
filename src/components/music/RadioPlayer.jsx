@@ -30,7 +30,11 @@ export default function RadioPlayer({ current, playing, position, total, onToggl
       </div>
 
       <div className="px-3 py-2 flex items-center gap-2">
-        <Radio className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+        {current.cover_image_url ? (
+          <img src={current.cover_image_url} alt="" className="w-9 h-9 rounded-lg object-cover border border-border flex-shrink-0" />
+        ) : (
+          <Radio className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+        )}
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold text-foreground truncate">{current.title}</p>
           <p className="text-[11px] text-muted-foreground truncate">

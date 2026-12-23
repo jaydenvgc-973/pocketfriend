@@ -10,7 +10,11 @@ import { Play, Pause, SkipForward, Maximize2, X, Radio } from "lucide-react";
 export default function RadioMiniPlayer({ current, playing, onTogglePlay, onNext, onExpand, onClose }) {
   return (
     <div className="flex items-center gap-2 rounded-xl border border-primary/40 bg-card/95 backdrop-blur-xl px-2.5 py-1.5 shadow-lg">
-      <Radio className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+      {current.cover_image_url ? (
+        <img src={current.cover_image_url} alt="" className="w-7 h-7 rounded-md object-cover border border-border flex-shrink-0" />
+      ) : (
+        <Radio className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+      )}
       <div className="flex-1 min-w-0">
         <p className="text-[11px] font-semibold text-foreground truncate">{current.title}</p>
         <p className="text-[10px] text-muted-foreground truncate">{current.artist_name}</p>

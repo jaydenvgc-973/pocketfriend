@@ -38,14 +38,32 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [form, setForm] = useState({
     title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "",
+    songwriters: "", cover_image_url: "",
     subgenre: "", mood: "", vocal_style: "", instrumentation: "", musical_key: "",
     tempo_bpm: "", meaning_themes: "", lyrics: "",
   });
 
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   const uploading = isOfficial && mode === "upload";
+
+  // Release artwork is seen by every listener, so it is stored as a public file and its link
+  // is kept on the entry. Adding or replacing it never touches the recording.
+  const uploadCover = async (file) => {
+    if (!file) return;
+    setUploadingCover(true);
+    setError(null);
+    try {
+      const uploaded = await base44.integrations.Core.UploadPublicFile({ file });
+      if (uploaded?.file_url) setForm((current) => ({ ...current, cover_image_url: uploaded.file_url }));
+      else setError("That cover image could not be uploaded.");
+    } catch (_) {
+      setError("That cover image could not be uploaded.");
+    }
+    setUploadingCover(false);
+  };
 
   const submit = async () => {
     setSaving(true);
@@ -67,6 +85,8 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
         title: form.title,
         artist_name: form.artist_name,
         genre: form.genre,
+        songwriters: form.songwriters,
+        cover_image_url: form.cover_image_url,
         celebrity_character_id: form.celebrity_character_id || null,
         ...(uploading
           ? {
@@ -88,6 +108,7 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
         onAdded?.(response.data.entry);
         setForm({
           title: "", artist_name: "", url: "", genre: "", celebrity_character_id: "",
+          songwriters: "", cover_image_url: "",
           subgenre: "", mood: "", vocal_style: "", instrumentation: "", musical_key: "",
           tempo_bpm: "", meaning_themes: "", lyrics: "",
         });
@@ -156,6 +177,27 @@ export default function MusicAddForm({ isOfficial = false, characters = [], onAd
 
       <input value={form.genre} onChange={set("genre")} placeholder="Genre (optional)"
         className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+
+      {isOfficial && (
+        <div className="space-y-1.5 border-t border-border pt-2">
+          <input value={form.songwriters} onChange={set("songwriters")}
+            placeholder="Songwriter(s) — as credited, one or several"
+            className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
+          <p className="text-[10px] text-muted-foreground">
+            Written exactly as credited. A performer is never assumed to be the writer.
+          </p>
+          <p className="text-[10px] font-semibold text-foreground">Album / Single Cover</p>
+          <div className="flex items-center gap-2">
+            {form.cover_image_url && (
+              <img src={form.cover_image_url} alt="" className="w-12 h-12 rounded-lg object-cover border border-border" />
+            )}
+            <input type="file" accept="image/*" disabled={uploadingCover}
+              onChange={(event) => uploadCover(event.target.files?.[0] || null)}
+              className="flex-1 text-[11px] text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-[11px] file:text-foreground" />
+          </div>
+          {uploadingCover && <p className="text-[10px] text-muted-foreground">Uploading the cover…</p>}
+        </div>
+      )}
 
       {uploading && (
         <div className="space-y-1.5 border-t border-border pt-2">

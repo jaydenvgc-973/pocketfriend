@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Loader2, Music2 } from "lucide-react";
+import ProtectedAudio from "@/components/music/ProtectedAudio";
 
 /**
  * UploadedTrackPlayer — an uploaded song, played by DiGiSideLife Radio itself.
@@ -36,9 +37,13 @@ export default function UploadedTrackPlayer({ entry }) {
   }
 
   return (
-    <div className="p-3 bg-secondary/40">
+    <div className="p-3 bg-secondary/40 space-y-2">
+      {entry.cover_image_url && (
+        <img src={entry.cover_image_url} alt="" className="w-20 h-20 rounded-lg object-cover mx-auto" />
+      )}
       {src ? (
-        <audio key={entry.id} src={src} controls autoPlay className="w-full" />
+        // Listening only: the recording is played by DiGiSideLife, never offered for download.
+        <ProtectedAudio key={entry.id} src={src} autoPlay />
       ) : (
         <div className="flex items-center justify-center py-4">
           <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />

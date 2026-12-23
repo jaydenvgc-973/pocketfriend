@@ -1,7 +1,7 @@
 {
   "name": "MusicCatalogEntry",
   "type": "object",
-  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. A song may carry an external link or an uploaded audio file; both are played by the same radio player, inside the app. An entry also carries the song's own information \u2014 lyrics, meaning, mood, instrumentation, tempo and key \u2014 which is the authority characters use when they listen to, reference or discuss it. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
+  "description": "One song in the world's music ecosystem. An official entry is part of the collective DigiSideLife catalog, shared across accounts and playable on the collective radio, and only the two authorized administrative accounts may add or change it. A personal entry belongs to the account that added it and never reaches the collective catalog or the collective radio. Both are the same kind of record: the difference is availability, not a second music system. A song may carry an external link or an uploaded audio file; both are played by the same radio player, inside the app. An entry also carries the song's own information \u2014 lyrics, meaning, mood, instrumentation, tempo, key, songwriter credits and release artwork \u2014 which is the authority characters use when they listen to, reference or discuss it. Externally shared music links in Chat, Text and Watch Party are untouched by this entity.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -59,6 +59,14 @@
       "type": "string",
       "description": "The established in-world character this music belongs to, when it does. The song becomes part of that character's catalog \u2014 no duplicate character or artist identity is ever created."
     },
+    "songwriters": {
+      "type": "string",
+      "description": "The songwriter credits exactly as the authorized administrator entered them, as free text so one writer, several writers, or a writer who is also the performer can all be recorded, and a credited person never needs a character record. Empty means the credits are not recorded \u2014 never inferred from the performing artist."
+    },
+    "cover_image_url": {
+      "type": "string",
+      "description": "The album or single cover artwork, uploaded by an authorized administrator. It represents the release, never the character's own appearance references, and several songs of one album may share the same artwork. Empty for a song that has no artwork yet, which plays exactly as before."
+    },
     "album": {
       "type": "string"
     },
@@ -91,7 +99,7 @@
     },
     "audio_file_uri": {
       "type": "string",
-      "description": "The uploaded audio file, stored privately in this app's file storage. A private file uri, never a URL: a signed link is minted when the song is played. Only the two authorized administrative accounts may add one."
+      "description": "The uploaded audio file, stored privately in this app's file storage. A private file uri, never a URL: a signed link is minted for playback only, and the recording is never offered for download. Only the two authorized administrative accounts may add one."
     },
     "audio_file_name": {
       "type": "string",
