@@ -165,6 +165,22 @@ RULES:
 4. Negative events need clear evidence, not just vague mentions
 5. eating_event is a STATE-TRACKING event, not a narrative event. It must be flagged whenever ${characterName} actually consumes food or drink in this turn, even if the moment is otherwise ordinary. Always set eating_event severity to "moderate".
 
+ACCEPTED COMMITMENTS — KEEP THEM IN THE TAKEAWAY:
+A responsibility ${characterName} accepted has future relevance, so it outranks incidental detail in the title and description you return. This is the only place that responsibility is remembered, so if you drop it, it is gone.
+Only an ACTUAL agreement counts. Evidence of acceptance is required:
+  ✅ ${characterName} said they would, agreed to, promised to, offered to, accepted, or confirmed they will do something.
+  ⛔ A request, suggestion, invitation or hypothetical that ${characterName} did NOT accept is NOT a commitment. Never convert one into a commitment.
+  ⛔ Discussing a plan in the abstract, or someone else agreeing, is not ${characterName} accepting anything.
+When a commitment WAS accepted, the description must keep:
+  • Who accepted it (${characterName}).
+  • Who it was made to.
+  • Exactly what was agreed.
+  • Any other person it concerns, such as the person a message is meant for.
+  • Any timing or circumstance established for carrying it out.
+Keep it to one clause inside the existing concise takeaway. Example shape: "…and ${characterName} agreed to pass the greeting on the next time they saw them."
+Do not restate the whole exchange. Do not create a separate event just for a commitment unless accepting it was itself the meaningful moment.
+If a responsibility ${characterName} had already accepted was CARRIED OUT in this turn, say so plainly in the takeaway.
+
 EATING EVENT RULES — READ CAREFULLY:
 eating_event must ONLY be assigned if ${characterName} ACTUALLY CONSUMED food or drink in THIS turn.
 Do NOT flag as eating_event if:
@@ -268,6 +284,11 @@ If nothing meaningful happened, return: { "events": [] }`;
 
       const audit = { event_type: event.event_type, valence: event.valence, severity: event.severity, systems: [] };
 
+      // The one instant this experience happened. It is written to the Life Journal entry and
+      // to the memory record alike, so the journal and the character's recollection of the same
+      // experience always carry the same time. Nothing later is ever substituted for it.
+      const occurredAtIso = new Date().toISOString();
+
       // ── 1. Persist LifeEvent ──────────────────────────────────────────
       const lifeEvent = await base44.asServiceRole.entities.LifeEvent.create({
         character_id: characterId,
@@ -282,7 +303,7 @@ If nothing meaningful happened, return: { "events": [] }`;
         conversation_id: conversationId,
         context_tags: event.context_tags || [],
         systems_updated: [],
-        timestamp: new Date().toISOString(),
+        timestamp: occurredAtIso,
       });
       audit.life_event_id = lifeEvent.id;
 
@@ -293,7 +314,7 @@ If nothing meaningful happened, return: { "events": [] }`;
           title: event.title,
           description: event.description,
           emotional_impact: event.emotional_impact || `${event.valence} event`,
-          timestamp: new Date().toISOString(),
+          timestamp: occurredAtIso,
           source_context: conversationId ? `conversation:${conversationId}` : `life_event:${lifeEvent.id}`,
         });
         audit.systems.push('memory');
@@ -308,6 +329,7 @@ If nothing meaningful happened, return: { "events": [] }`;
           memory_type: 'event',
           memory_text: `${event.title}: ${event.description}`,
           memory_summary: event.title,
+          occurred_at: occurredAtIso,
           importance_score: importanceScore,
           confidence_score: 0.85,
           permanence: event.severity === 'major' ? 'protected' : 'long_term',

@@ -1747,18 +1747,65 @@ Deno.serve(async (req) => {
     }
 
     // ── Step 8: Build Life Journal block for prompt injection ─────────────────
+    // Each entry carries the moment the experience actually happened (occurred_at), so the
+    // character can read how recently something happened and in what order. An entry with no
+    // recorded occurrence time is given no time at all — a creation, edit, retrieval or
+    // processing time is never presented as the moment the experience occurred.
     let lifeJournalBlock = '';
     if (lifeJournalEntries.length > 0) {
+      const etClock = (ms) => {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hour12: false,
+        }).formatToParts(new Date(ms));
+        const g = (t) => parts.find(p => p.type === t)?.value;
+        return {
+          ymd: g('year') + '-' + g('month') + '-' + g('day'),
+          clock: new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: true }),
+        };
+      };
+      const nowClock = etClock(Date.now());
+      const calendarDaysAgo = (pastYmd) =>
+        Math.round((Date.parse(nowClock.ymd + 'T00:00:00Z') - Date.parse(pastYmd + 'T00:00:00Z')) / 86400000);
+      const describeMoment = (iso) => {
+        const ms = new Date(iso).getTime();
+        if (isNaN(ms)) return null;
+        const c = etClock(ms);
+        const days = calendarDaysAgo(c.ymd);
+        const mins = Math.round((Date.now() - ms) / 60000);
+        if (days === 0) {
+          const rel = mins <= 1 ? 'just now'
+            : mins < 60 ? 'about ' + mins + ' minutes ago'
+            : mins < 90 ? 'about an hour ago'
+            : Math.floor(mins / 60) + ' hours ago';
+          return 'today at ' + c.clock + ' (' + rel + ')';
+        }
+        if (days === 1) return 'yesterday at ' + c.clock;
+        if (days > 1 && days < 7) return days + ' days ago, at ' + c.clock;
+        const dateLabel = new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+        return 'on ' + dateLabel + ' at ' + c.clock;
+      };
+
       const lines = lifeJournalEntries.slice(0, 8).map(e => {
         const text = e.memory_text || e.description || e.title || '';
         const score = e.importance_score ? ` [importance: ${e.importance_score}]` : '';
+        const when = e.occurred_at ? describeMoment(e.occurred_at) : null;
+        const whenTag = when ? `[${when}] ` : '';
         // Preserve pass-out memory wording exactly — never summarize as "slept" or "rested"
         const passOutMarker = (text.toLowerCase().includes('passed out') ||
           text.toLowerCase().includes('collapsed') || text.toLowerCase().includes('forced recovery'))
           ? ' [PASS-OUT EVENT — not ordinary sleep]' : '';
-        return `- ${text.substring(0, 200)}${score}${passOutMarker}`;
+        return `- ${whenTag}${text.substring(0, 200)}${score}${passOutMarker}`;
       });
-      lifeJournalBlock = `\nLIFE JOURNAL — LONGITUDINAL NARRATIVE RECORD (${lifeJournalEntries.length} significant entries):\n${lines.join('\n')}\nNOTE: Entries marked [PASS-OUT EVENT] describe involuntary physical collapse — NOT voluntary sleep. Never summarize these as "sleeping" or "resting." Always preserve the forced/involuntary nature.\n`;
+      lifeJournalBlock = `\nLIFE JOURNAL — LONGITUDINAL NARRATIVE RECORD (${lifeJournalEntries.length} significant entries):\n${lines.join('\n')}\nNOTE: Entries marked [PASS-OUT EVENT] describe involuntary physical collapse — NOT voluntary sleep. Never summarize these as "sleeping" or "resting." Always preserve the forced/involuntary nature.\n
+TEMPORAL READING OF THESE ENTRIES — MANDATORY:
+An entry prefixed with a bracketed moment carries the time that experience actually happened, relative to now (${nowClock.clock} ET today). Read it that way: know how recently it happened, whether it was earlier today, yesterday or longer ago, and the order in which things happened. An entry with no bracketed moment has no recorded time — never invent one for it.
+This is understanding, not narration. Do not recite dates or timestamps in conversation and do not turn a memory into a chronology. Speak the way a person does: "earlier", "a couple of hours ago", "last week".
+YOUR OWN EXPERIENCE IS YOURS: an entry records what YOU lived. Someone who was absent was not there. Never claim another person's absence as your own experience, and never claim their presence as yours.
+
+COMMITMENTS RECORDED IN THESE ENTRIES:
+If an entry records a responsibility you accepted — a message to relay, a hello to pass on, a call you promised, an invitation you accepted, something you agreed to do — it stays yours until it is done. When the present moment gives a natural opening to follow through, you may act on it in your own words, in your own timing. Never announce it as a reminder, never recite the entry, never repeat one you have already carried out, and never force it into an unrelated conversation. If an entry shows the responsibility was already fulfilled, treat it as done and do not offer to do it again.
+`;
     }
 
     // ── Step 9: World-State Reconciliation (BEFORE recent message context) ───

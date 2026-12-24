@@ -46,7 +46,15 @@ function JournalEntry({ event, onDelete, onUpdate }) {
   const [editValence, setEditValence] = useState(event.valence || "neutral");
 
   const cfg = EVENT_CONFIG[event.event_type] || DEFAULT_CONFIG;
-  const date = event.timestamp ? format(new Date(event.timestamp), "MMM d, yyyy") : null;
+  // An occurrence time is shown for experiences that fall on or after the day the Life Journal
+  // began carrying times. Older entries keep the date-only presentation they have always had,
+  // and an entry whose record carries no occurrence time is never given an invented one.
+  const TIMESTAMP_ERA_START = "2026-12-24";
+  const occurredAt = event.timestamp ? new Date(event.timestamp) : null;
+  const date = occurredAt ? format(occurredAt, "MMM d, yyyy") : null;
+  const time = occurredAt && format(occurredAt, "yyyy-MM-dd") >= TIMESTAMP_ERA_START
+    ? format(occurredAt, "h:mm a")
+    : null;
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -138,7 +146,11 @@ function JournalEntry({ event, onDelete, onUpdate }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
             <p className={`text-xs font-semibold ${cfg.color} leading-snug`}>{event.title}</p>
-            {date && <span className="text-[10px] text-muted-foreground flex-shrink-0">{date}</span>}
+            {date && (
+              <span className="text-[10px] text-muted-foreground flex-shrink-0 whitespace-nowrap">
+                {date}{time ? ` · ${time}` : ""}
+              </span>
+            )}
           </div>
           {event.severity && (
             <span className={`text-[9px] uppercase tracking-wider font-bold ${cfg.color} opacity-70`}>{event.severity}</span>

@@ -189,6 +189,8 @@ export async function writeSceneExitMemories({
         memory_type: "event",
         memory_text: memoryText,
         memory_summary: `Scene at ${location.name}${userPresent ? ` with ${userDisplayName || "the user"}` : ""}${othersLabel ? ` and ${othersLabel}` : ""}`,
+        // The moment this scene actually happened, so the character can read how long ago it was.
+        occurred_at: occurredAt,
         related_location_id: location.id || null,
         importance_score: 7,
         confidence_score: 1.0,

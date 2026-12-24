@@ -44,6 +44,11 @@
       "type": "string",
       "description": "ID of the StoryEvent this memory was created from. Used for temporal filtering \u2014 completion memories are withheld until the event's end time has passed."
     },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The moment the experience actually happened \u2014 the same instant recorded on the Life Journal entry for it. This is the only time used to say when something occurred: record creation, editing, retrieval and processing times are never substituted for it. Empty on records that predate this field, and never filled in retroactively."
+    },
     "importance_score": {
       "type": "number",
       "minimum": 0,
