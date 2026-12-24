@@ -85,20 +85,40 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
         );
         const ownIds = (chars || []).map((c) => c.id).filter(Boolean);
         if (cancelled) return;
-        // People these characters actually met and spoke with — conversation and Scene
-        // participants — are established contacts even when no relationship entry was ever
-        // written, so they join the same graph before it is resolved.
-        const metLinks = await loadMetContactLinks(ownedSeeds, me.email);
-        if (cancelled) return;
         const cross = await loadCrossAccountContacts({
           characterRecords: ownedSeeds,
           ownerEmail: me.email,
           excludeIds: ownIds,
           eligibility: isUserWorldPhoneEligible,
-          additionalLinks: metLinks,
         });
         if (cancelled) return;
         setCrossAccountCharacters(cross || []);
+        setIsLoadingContacts(false);
+
+        // People these characters actually met and spoke with — conversation and Scene
+        // participants — are established contacts even when no relationship entry was ever
+        // written. They are added to the list that is already on screen, so this pass can
+        // never hold it back, shorten it, or replace it.
+        try {
+          const metLinks = await loadMetContactLinks(ownedSeeds, me.email);
+          if (cancelled || !metLinks.length) return;
+          const met = await loadCrossAccountContacts({
+            characterRecords: [],
+            ownerEmail: me.email,
+            excludeIds: ownIds,
+            eligibility: isUserWorldPhoneEligible,
+            additionalLinks: metLinks,
+          });
+          if (cancelled) return;
+          setCrossAccountCharacters((prev) => {
+            const byId = new Map((prev || []).map((c) => [c.id, c]));
+            (met || []).forEach((c) => { if (c?.id && !byId.has(c.id)) byId.set(c.id, c); });
+            return [...byId.values()].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+          });
+        } catch {
+          // The list already shown is the established contact graph; a failed addition
+          // changes nothing and is never presented as a missing contact.
+        }
       } catch (err) {
         // Never render a failed lookup as "no contacts".
         if (cancelled) return;
