@@ -35,8 +35,12 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
   const [voices, setVoices] = useState([]);
   const [voiceProfiles, setVoiceProfiles] = useState({});
 
-  const segment = segments[index] || null;
-  const atEnd = index >= segments.length - 1;
+  // The index is clamped to the program actually on screen. Opening a shorter program while a
+  // longer one was still playing used to leave the set pointing past its own last segment,
+  // which is what crashed the page.
+  const safeIndex = Math.min(index, Math.max(0, segments.length - 1));
+  const segment = segments[safeIndex] || null;
+  const atEnd = safeIndex >= segments.length - 1;
 
   // Every distinct person who speaks in this program.
   const speakers = useMemo(() => {
@@ -113,7 +117,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
       if (finished) return;
       finished = true;
       setProgress(1);
-      if (index < segments.length - 1) setIndex((current) => current + 1);
+      if (safeIndex < segments.length - 1) setIndex((current) => current + 1);
       else setPlaying(false);
     };
 
@@ -160,7 +164,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
       clearTimeout(guardTimer);
       if (synthesis) synthesis.cancel();
     };
-  }, [index, playing, muted, segment, program?.host_name, program?.title, segments.length]);
+  }, [safeIndex, playing, muted, segment, program?.host_name, program?.title, segments.length]);
 
   if (!program || segments.length === 0) {
     return (
@@ -169,6 +173,8 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
       </div>
     );
   }
+
+  if (!segment) return null;
 
   const jump = (next) => {
     if (next < 0 || next >= segments.length) return;
@@ -179,7 +185,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
   return (
     <div className="relative w-full h-full bg-black overflow-hidden">
       {/* ── THE PICTURE ── */}
-      <div key={index} className="absolute inset-0 animate-in fade-in duration-700">
+      <div key={safeIndex} className="absolute inset-0 animate-in fade-in duration-700">
         {segment.image_url ? (
           <img src={segment.image_url} alt={segment.caption || segment.heading || ""} className="w-full h-full object-cover" />
         ) : (
@@ -225,7 +231,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
           captions, so longer narration can never grow up underneath them. */}
       <div className="absolute left-0 right-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent pt-6">
         <div className="flex items-center justify-end gap-1 px-2 pb-1">
-          <button onClick={() => jump(index - 1)} title="Previous" aria-label="Previous segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+          <button onClick={() => jump(safeIndex - 1)} title="Previous" aria-label="Previous segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
             <SkipBack className="w-3.5 h-3.5" />
           </button>
           <button
@@ -239,7 +245,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
           >
             {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           </button>
-          <button onClick={() => jump(index + 1)} title="Next" aria-label="Next segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+          <button onClick={() => jump(safeIndex + 1)} title="Next" aria-label="Next segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
             <SkipForward className="w-3.5 h-3.5" />
           </button>
           <button
@@ -277,7 +283,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
               >
                 <span
                   className="block h-full bg-primary"
-                  style={{ width: i < index ? "100%" : i === index ? `${Math.round(progress * 100)}%` : "0%" }}
+                  style={{ width: i < safeIndex ? "100%" : i === safeIndex ? `${Math.round(progress * 100)}%` : "0%" }}
                 />
               </button>
             ))}
