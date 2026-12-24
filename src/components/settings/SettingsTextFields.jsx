@@ -31,7 +31,7 @@ export default function SettingsTextFields({ settings, onSave, firstCharacterId 
   }, [settings.id, settings.fictional_world_name, settings.user_birthday, settings.user_schedule_notes, settings.user_gender, settings.user_culture, settings.user_race]);
 
   return (
-    <div className="space-y-6 pt-2 border-t border-border">
+    <div className="space-y-6">
       {/* Your World Name */}
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Your Name (In-World)</p>

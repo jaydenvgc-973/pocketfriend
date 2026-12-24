@@ -4,7 +4,9 @@ import { AlertCircle, Zap, CheckCircle, Loader, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 
-export default function GenericLocationFixer() {
+// `canRunFullDiagnostic` is administrative: the comprehensive system scan is only offered to
+// an administrator account. The generic location cleanup itself stays available to everyone.
+export default function GenericLocationFixer({ canRunFullDiagnostic = false }) {
   const [isRunning, setIsRunning] = useState(false);
   const [diagnostic, setDiagnostic] = useState(null);
   const [fixed, setFixed] = useState(null);
@@ -209,7 +211,8 @@ export default function GenericLocationFixer() {
         )}
       </div>
 
-      {/* Comprehensive System Diagnostic */}
+      {/* Comprehensive System Diagnostic — administrative only */}
+      {canRunFullDiagnostic && (
       <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-4">
         <div className="flex items-start gap-3">
           <Search className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
@@ -345,6 +348,7 @@ export default function GenericLocationFixer() {
           </motion.div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -120,13 +120,10 @@ function FAQItem({ q, a }) {
 
 export default function CommonQuestions() {
   return (
-    <div className="pt-4 border-t border-border">
-      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">Common Questions</p>
-      <div className="bg-card border border-border rounded-2xl px-4">
-        {FAQS.map((faq, i) => (
-          <FAQItem key={i} q={faq.q} a={faq.a} />
-        ))}
-      </div>
+    <div className="rounded-xl border border-border bg-secondary/20 px-3">
+      {FAQS.map((faq, i) => (
+        <FAQItem key={i} q={faq.q} a={faq.a} />
+      ))}
     </div>
   );
 }

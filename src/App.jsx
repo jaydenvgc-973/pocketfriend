@@ -49,6 +49,15 @@ import Music from './pages/Music';
 import NovelReader from './pages/NovelReader';
 import DesignStudio from './pages/DesignStudio';
 import SettingsErrorBoundary from '@/components/SettingsErrorBoundary';
+import SettingsProfile from './pages/settings/SettingsProfile';
+import SettingsCharacters from './pages/settings/SettingsCharacters';
+import SettingsVoice from './pages/settings/SettingsVoice';
+import SettingsChat from './pages/settings/SettingsChat';
+import SettingsWorld from './pages/settings/SettingsWorld';
+import SettingsFinance from './pages/settings/SettingsFinance';
+import SettingsStorage from './pages/settings/SettingsStorage';
+import SettingsHelp from './pages/settings/SettingsHelp';
+import SettingsSystem from './pages/settings/SettingsSystem';
 
 
 import Finance from './pages/Finance';
@@ -173,6 +182,15 @@ const AuthenticatedApp = ({ holidaysEnabled }) => {
       <Route path="/group-chat" element={<GroupChat />} />
       <Route path="/create" element={<CreateCharacter />} />
       <Route path="/settings" element={<SettingsErrorBoundary pageTitle="Settings"><Settings /></SettingsErrorBoundary>} />
+      <Route path="/settings/profile" element={<SettingsErrorBoundary pageTitle="Profile & Avatar"><SettingsProfile /></SettingsErrorBoundary>} />
+      <Route path="/settings/characters" element={<SettingsErrorBoundary pageTitle="Characters"><SettingsCharacters /></SettingsErrorBoundary>} />
+      <Route path="/settings/voice" element={<SettingsErrorBoundary pageTitle="Voice & Audio"><SettingsVoice /></SettingsErrorBoundary>} />
+      <Route path="/settings/chat" element={<SettingsErrorBoundary pageTitle="Chat & Responses"><SettingsChat /></SettingsErrorBoundary>} />
+      <Route path="/settings/world" element={<SettingsErrorBoundary pageTitle="World & Time"><SettingsWorld /></SettingsErrorBoundary>} />
+      <Route path="/settings/finance" element={<SettingsErrorBoundary pageTitle="Finance & Accounts"><SettingsFinance /></SettingsErrorBoundary>} />
+      <Route path="/settings/storage" element={<SettingsErrorBoundary pageTitle="Storage & Backup"><SettingsStorage /></SettingsErrorBoundary>} />
+      <Route path="/settings/help" element={<SettingsErrorBoundary pageTitle="Help & Repair"><SettingsHelp /></SettingsErrorBoundary>} />
+      <Route path="/settings/system" element={<SettingsErrorBoundary pageTitle="System Tools"><SettingsSystem /></SettingsErrorBoundary>} />
       <Route path="/profile/:characterId" element={<CharacterProfile />} />
       <Route path="/edit-default" element={<EditDefaultCharacter />} />
       <Route path="/edit-character-story" element={<SettingsErrorBoundary pageTitle="Edit Character Stories"><EditCharacterStory /></SettingsErrorBoundary>} />

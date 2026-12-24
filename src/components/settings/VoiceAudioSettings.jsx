@@ -32,7 +32,7 @@ export default function VoiceAudioSettings({ settings, onUpdate, isSaving }) {
   const isVoiceReady = settings?.voice_enabled && settings?.openai_api_key;
 
   return (
-    <div className="space-y-6 pt-4 border-t border-border">
+    <div className="space-y-6">
       <div>
         <h3 className="text-sm font-semibold text-foreground mb-4">Voice & Audio Settings</h3>
         

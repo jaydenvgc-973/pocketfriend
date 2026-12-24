@@ -142,6 +142,22 @@ Deno.serve(async (req) => {
     }
 
     lines.push('');
+    // ── WHAT AN AVATAR IS ────────────────────────────────────────────────────
+    // The default purpose of this image is a clear, identifiable portrait of one individual.
+    // Background crowds and unrequested handheld objects were being added automatically, which
+    // made the portrait unreadable, so the default is now explicit. It is a default only: an
+    // explicit instruction in the typed description still wins.
+    lines.push('COMPOSITION — this is a portrait of one person, not a scene:');
+    lines.push('- The subject is the ONLY person in the image. No pedestrians, strangers, crowds, bystanders, companions or background figures.');
+    lines.push('- The subject\'s hands are empty. Do not place a coffee cup, drink, phone or any other object in their hands.');
+    lines.push('- Do not default to a crowded café, a busy sidewalk, a street or a public interior. Use a simple, natural, well-lit background appropriate to this person, varied naturally from one generation to the next.');
+    lines.push('- The face and physical build stay clearly visible, with a natural expression and natural posture. The subject is the primary visual focus.');
+    lines.push('- People, drinks or objects that merely happen to appear in a reference photograph are NOT part of the identity. Never reproduce them.');
+    if (hasText) {
+      lines.push(`- The one exception is the typed appearance description: where it explicitly asks for a prop, a drink, a particular setting or another person, that request is honored exactly.`);
+    }
+
+    lines.push('');
     lines.push('STYLE: Photorealistic, natural lighting, authentic skin texture and real human proportions. This must read as a real photograph of one person — not an illustration, painting, digital render, anime or 3D render.');
     lines.push('FRAMING: A single person, head and shoulders, centred, facing the camera.');
 

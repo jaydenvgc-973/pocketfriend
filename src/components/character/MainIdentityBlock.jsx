@@ -48,17 +48,17 @@ export default function MainIdentityBlock({ character, currentUser, avatarLookup
         </Field>
       </div>
 
-      {/* City · State */}
-      <div className="grid grid-cols-2 gap-3 text-xs mt-3">
-        <Field label="City">{character?.city || "—"}</Field>
-        <Field label="State">{character?.state || "—"}</Field>
-      </div>
-
       {/* Gender · Ethnicity · Orientation */}
       <div className="grid grid-cols-3 gap-3 text-xs mt-3">
         <Field label="Gender">{character?.gender || "—"}</Field>
         <Field label="Ethnicity">{(character?.ethnicities || []).join(", ") || "—"}</Field>
         <Field label="Orientation">{character?.sexual_orientation || "—"}</Field>
+      </div>
+
+      {/* City · State */}
+      <div className="grid grid-cols-2 gap-3 text-xs mt-3">
+        <Field label="City">{character?.city || "—"}</Field>
+        <Field label="State">{character?.state || "—"}</Field>
       </div>
 
       {/* Relationship Status, and the people it is about */}
