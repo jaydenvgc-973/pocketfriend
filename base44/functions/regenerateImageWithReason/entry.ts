@@ -92,6 +92,22 @@ function selectCameraPosition(prompt = '') {
      return 'extreme close-up selfie — character holds phone at arm\'s length directly toward camera. Face fills most of the frame. Personal and intimate framing. Character is NOT standing in a wide shot.';
    }
 
+   // SYNC: identical to the screen-facing branch in generateImageAsync/cameraLighting.ts.
+   // The camera never stands on the person's line of sight, so a screen they are watching
+   // is never rendered behind their head while they face the camera.
+   const isWatchingScreen = /\b(watching|watches|watch)\b[^.]*\b(tv|television|screen|show|movie|film|program|programme|stream|monitor|game|match)\b/.test(promptLower)
+     || /\b(tv|television|screen|monitor)\b[^.]*\b(glowing|playing|is on|on in|lit)\b/.test(promptLower);
+
+   if (isWatchingScreen) {
+     const screenPositions = [
+       'over-the-shoulder from BEHIND the character, camera above and just behind their shoulder — the back of their head and shoulder in the foreground, their face turned in three-quarter profile toward the screen, and the screen they are watching clearly visible in front of them beyond the shoulder',
+       'side view from BESIDE the character at their own eye height — the character in profile with their eyes fixed on the screen, and the screen visible in front of their face inside the same frame',
+       'slightly elevated three-quarter rear view, camera behind and above the character\'s shoulder, the screen glowing in front of them and its light falling across their face',
+     ];
+     const screenIdx = Math.abs(promptLower.split('').reduce((a, b) => a + b.charCodeAt(0), 0)) % screenPositions.length;
+     return `${screenPositions[screenIdx]}. ⛔ The camera is on the audience side of the character and NEVER between their face and the screen: the screen is never behind their head or at their back, and they never face the camera with the screen behind them.`;
+   }
+
    if (isSittingAtTable) {
      return 'tight medium shot, seated eye-level at the EXISTING table, character is the primary subject, existing table surface and place settings in frame — do NOT invent a new table, use the one in the zone';
    }
