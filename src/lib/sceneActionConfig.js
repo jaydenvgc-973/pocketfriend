@@ -95,7 +95,11 @@ export const ACTION_IMAGE_PROMPTS = {
   // The activity never chooses the surroundings: cooking is cooking wherever it happens —
   // a full kitchen, a hot plate, a fire, a camp stove. The room comes from the zone.
   cook:            (loc, who) => `${who} cooking — preparing a meal with the cookware and cooking equipment that are actually present in this space, warm domestic lighting, photorealistic. No other people.`,
-  watch_tv:        (loc, who) => `${who} watching something on a screen that is actually in this space, relaxed, photorealistic. No other people.`,
+  // Watching a screen is a relationship between a person and that screen. The picture must
+  // show it: the screen in front of them and their gaze on it. Without this the frame placed
+  // the screen behind the person, so he sat facing a blank wall while the television played
+  // at his back — which is not the moment that was chosen.
+  watch_tv:        (loc, who) => `${who} watching a screen that is actually in this space — settled and turned toward the screen, eyes on it, the screen in front of them and clearly visible within the frame, the camera behind or beside them so both their line of sight and what they are watching are in view. ⛔ The screen is never behind them, at their back or out of their sight, and they never face away from it. Relaxed, photorealistic. No other people.`,
   order_drink_bar: (loc, who) => `Close-up of two cocktails being raised in a toast at a bar, photorealistic`,
   // ── HOUSEHOLD ACTIVITIES ──
   // Each one depicts the activity actually in progress — never a passive standing pose.
