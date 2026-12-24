@@ -3,9 +3,14 @@
  * 
  * Builds structured prompts for scene image generation with:
  * - Zone lock: only selected zone images used, no cross-zone bleed
- * - Camera freedom: the reference fixes what the space CONTAINS, never where the camera stands
  * - Time-of-day lighting that changes atmosphere but not room identity
  * - Character integration: lighting match, no pasted-on look
+ *
+ * PERMANENT RULE — THE CAMERA IS NEVER LOCKED TO A REFERENCE IMAGE.
+ * A reference image records what a space CONTAINS, never where a camera must stand. Every
+ * prompt path that supplies reference images includes CAMERA_FREEDOM_RULE (defined below),
+ * so the rule exists once, applies everywhere, and cannot drift or be dropped from one path.
+ * A camera that copies the reference photograph's own viewpoint is a defect, not a default.
  */
 
 /**
@@ -46,6 +51,24 @@ export function buildTimeOfDayLock(lightingDesc) {
 }
 
 /**
+ * PERMANENT RULE — THE REFERENCE IMAGE NEVER DICTATES THE CAMERA.
+ *
+ * A reference image records WHAT a space contains: its layout, structures, materials,
+ * fixtures and condition. It does not record where a camera must stand. Its viewpoint,
+ * angle, height, distance, crop and direction of view are properties of that photograph,
+ * not of the place, and must never be copied into a generated picture.
+ *
+ * Defined once here and used by every reference-image prompt path (zone, action, facility),
+ * so the rule cannot drift between paths or be lost by a later edit.
+ */
+export const CAMERA_FREEDOM_RULE =
+  `⛔ THE REFERENCE IMAGE NEVER DICTATES THE CAMERA: it records WHAT the space contains, never WHERE a camera must stand. ` +
+  `Its viewpoint, angle, height, distance, crop and direction of view belong to that photograph, not to the place — never copy them, and never reproduce the photograph. ` +
+  `Treat each reference as a plan of the space, then place a NEW camera anywhere inside it: from another side, from a corner, from the opposite direction, closer, wider, higher or lower, at any plausible height and angle. ` +
+  `Show what that new viewpoint reveals — walls, corners, ceiling, and features the reference only partly showed — provided they belong to that same space. ` +
+  `The space must be recognisably the same place seen from a different angle, never the reference photo re-used. `;
+
+/**
  * Builds the zone-lock + camera-flexibility environment block.
  * This replaces the old generic "CRITICAL ENVIRONMENT RULE" string.
  */
@@ -72,7 +95,7 @@ export function buildZoneLockEnvNote(activeZoneName, hasRefImages, lightingDesc,
   const furnitureAuthority = ` EXISTING OBJECTS — CRITICAL: if this moment needs an object (somewhere to sit, lie, eat, set something down, lean), use the one ALREADY VISIBLE in the reference images and move the camera to it. ⛔ Do NOT invent an object the references do not contain — if the space has no chair, bed, table or counter, the moment happens without one. ⛔ Do NOT duplicate an existing object because more than one person is present: the second person sits beside, leans on, or shares the same one. ⛔ Do NOT move existing objects between pictures — a bench on the kerb stays on the kerb.`;
 
   return spaceIdentity +
-    `⛔ THE REFERENCE PHOTOGRAPH'S CAMERA IS NOT THE SPACE'S CAMERA: the images record WHAT the space contains, never WHERE a camera must stand. Never copy the reference's own viewpoint, angle, height, distance, crop or direction of view, and never reproduce the photograph. Treat each reference as a plan of the space, then place a NEW camera anywhere inside it — from another side, from a corner, from the opposite direction, closer, wider, higher or lower — and show what that new viewpoint reveals, including walls, corners and features the reference only partly showed. The space must be recognisably the same place seen from a different angle, never the reference photo re-used. ` +
+    CAMERA_FREEDOM_RULE +
     `⛔ REFERENCE LIGHTING IS NOT AUTHORITATIVE: the reference images are LAYOUT authority only. Keep the space's geometry, structures and materials EXACTLY and relight it for the authoritative hour below — the time of day is never taken from the photograph. ` +
     existingObjectBlock +
     furnitureAuthority +
@@ -145,7 +168,8 @@ export function buildPhysicalSettingNote(physicalSetting) {
 
 export function buildFacilityEnvNote(locationName, hasRefImages, lightingDesc) {
   const layout = hasRefImages
-    ? `The reference images show this property as a whole — preserve its architecture, materials and shared surroundings. `
+    ? `The reference images show this property as a whole — preserve its architecture, materials and shared surroundings. ` +
+      CAMERA_FREEDOM_RULE
     : '';
   return `THIS IS ${locationName} AS A WHOLE — the property and its shared surroundings, not any one private room or residence. ${layout}` +
     `Apply ${lightingDesc}. ⛔ The view outside every window and beyond every doorway MUST agree with this hour: at night it is dark outside — never daylight, never bright sunshine, never a bright blue sky.`;
@@ -163,7 +187,7 @@ export function buildActionEnvNote(activeZoneName, hasRefImages, lightingDesc) {
   const zoneAuthority = `THIS MOMENT HAPPENS IN THE SELECTED ZONE "${activeZoneName}" — the activity is performed HERE, in these actual surroundings, and nowhere else. Whatever this zone is, that is the space: if it is a street, the picture is that street; if it is a bathroom, a bedroom, a kitchen or a living room, the picture is that room. ⛔ NEVER substitute a different space — no house, apartment, bedroom, living room, kitchen or invented interior in place of the one named here, and nothing borrowed from another zone or location. An activity that is commonly associated with an interior — kissing, hugging, eating, sleeping, resting, talking — is performed in whatever space these people are actually in; the activity never chooses the surroundings. `;
   if (!hasRefImages) return zoneAuthority + `Only what this zone actually is may appear — the space as it really is, with nothing added: no furniture, seating, bed, couch, table, ceiling or indoor walls that this place does not have. Apply ${lightingDesc}. What is visible beyond any opening must match this hour — at night it is dark outside, never daylight.`;
   return zoneAuthority + `ZONE: "${activeZoneName}" — the reference images are the exact physical space, whatever kind of space it is (an outdoor street, an alley, a sidewalk, under a bridge, a vacant lot, a tent, a vehicle cabin, or a room). Preserve the same layout, ground, structures, materials, colours and condition, and add nothing they do not contain — no furniture, seating, bed, couch, table, rug, ceiling, indoor wall or decoration that is not visible in them. Never furnish, modernise or improve the place to suit the activity. ` +
-    `⛔ THE REFERENCE PHOTOGRAPH'S CAMERA IS NOT THE SPACE'S CAMERA: the reference records what the space contains, not where a camera must stand. Never copy its viewpoint, angle, height, distance or direction of view, and never reproduce the photograph — treat it as a plan of the space and place a NEW camera anywhere inside it, from any side, showing what that new viewpoint reveals. The space stays recognisably the same place from a different angle. ` +
+    CAMERA_FREEDOM_RULE +
     `CAMERA DYNAMICS: Use varied camera angles, distances, and framing — kerb or doorway view, close-ups, wide shots, different heights, different positions. ` +
     `Do not repeat the same static angle. Framing must change. Distance must vary. ` +
     `Apply ${lightingDesc}. ⛔ The view beyond every opening MUST agree with this hour: at night it is dark outside — never daylight, never bright sunshine, never a bright blue sky. ` +
