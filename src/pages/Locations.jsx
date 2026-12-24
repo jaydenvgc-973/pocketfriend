@@ -22,6 +22,7 @@ import useSharedResidencyOccupancies from "@/hooks/useSharedResidencyOccupancies
 import ParentLocationTypeSelector from "@/components/location/ParentLocationTypeSelector";
 import AdditionalCategoriesSelector from "@/components/location/AdditionalCategoriesSelector";
 import { allowsAdditionalCategory, venueTypeGroupsForCategories } from "@/lib/genericParentLocation";
+import { resolveUserAvatar } from "@/lib/userAvatar";
 import LocationMatchSuggestion from "@/components/approvals/LocationMatchSuggestion";
 import LocationDetailPanel from "@/components/location/LocationDetailPanel";
 import SavedPlaces from "@/components/location/SavedPlaces";
@@ -568,7 +569,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
     physical_setting: editingLocation?.physical_setting || "",
   });
   const worldName = userSettings?.fictional_world_name || currentUser?.full_name || "You";
-  const userAvatarUrl = currentUser?.selected_avatar_url || currentUser?.user_avatar_url || currentUser?.generated_avatar_urls?.[0] || currentUser?.avatar_url || null;
+  const userAvatarUrl = resolveUserAvatar(currentUser);
 
   // A World is edited with this same editor — its designation comes from the record, or
   // from the Worlds section the admin opened it from.

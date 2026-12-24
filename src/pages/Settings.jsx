@@ -9,6 +9,7 @@ import {
 import { useUserSettings } from "@/hooks/useUserSettings";
 import { usePageContext } from "@/hooks/usePageContext";
 import { loadAccountTimeZone, TIME_ZONE_OPTIONS } from "@/lib/timeZoneSettings";
+import { resolveUserAvatar } from "@/lib/userAvatar";
 import SettingsHeader from "@/components/settings/ui/SettingsHeader";
 import SettingsScreen from "@/components/settings/ui/SettingsScreen";
 import SettingsGroup from "@/components/settings/ui/SettingsGroup";
@@ -70,9 +71,7 @@ export default function Settings() {
   };
 
   const displayName = settings.fictional_world_name || user?.full_name || "You";
-  // The account's avatar is its first generated avatar, exactly as the profile, Home card and
-  // Scenes resolve it. selected_avatar_url is a stale legacy field and is never the authority.
-  const avatarUrl = user?.generated_avatar_urls?.[0] || user?.avatar_url || null;
+  const avatarUrl = resolveUserAvatar(user);
 
   return (
     <>

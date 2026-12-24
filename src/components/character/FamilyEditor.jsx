@@ -8,6 +8,7 @@ import { syncReciprocalFamilyEntries } from "@/lib/familyReciprocity";
 import { familyConnectionDescription, familyDesignationLabel } from "@/lib/familyDesignations";
 import ImageLightbox from "@/components/ui/ImageLightbox";
 import { characterAvatarUrl } from "@/lib/linkedCharacterRecords";
+import { resolveUserAvatar } from "@/lib/userAvatar";
 
 /**
  * Calculate the current age of a family member.
@@ -729,11 +730,7 @@ export default function FamilyEditor({ character, readOnly = false, allCharacter
       age = today.getFullYear() - bd.getFullYear();
       if (today < new Date(today.getFullYear(), bd.getMonth(), bd.getDate())) age--;
     }
-    const userAvatar = currentUser?.selected_avatar_url
-      || currentUser?.user_avatar_url
-      || currentUser?.generated_avatar_urls?.[0]
-      || currentUser?.avatar_url
-      || null;
+    const userAvatar = resolveUserAvatar(currentUser);
     const worldName = userSettings?.fictional_world_name || currentUser?.full_name || "Me";
     // CANONICAL USER_ID SOURCE:
     // currentUser is the result of base44.auth.me() — the User entity from the platform.
