@@ -22,6 +22,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
  * the participation records it already reads, and only when the development qualifies.
  */
 
+// Build marker: format-governed results and per-act imagery (2026-12-24).
 const ENTERTAINMENT_FORMATS = ['talent_show', 'concert', 'comedy_night', 'competition', 'showcase', 'open_mic'];
 
 // Only a competition or a talent show is judged. A festival, a concert, a showcase, an open

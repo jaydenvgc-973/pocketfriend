@@ -1,13 +1,15 @@
 import React from "react";
 import { Loader2, Play, Tv, Radio, Mic, Music2, Trophy, MessageSquare, Clapperboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { categoryArtwork, programThumbnail } from "@/lib/televisionArtwork";
 
 /**
  * ProgramGuide — the channel guide.
  *
- * Lists the programs this account can watch and the buttons that put a new one on air.
- * Every program listed here is the same record the Watch Party plays: one schedule, one
- * content source, whichever place it is opened from.
+ * DiGi TV is browsed the way a television service is browsed: each category of programming is
+ * its own media tile with its own artwork, and every program carries a still from that program
+ * itself. A program is the same record the Watch Party plays — one schedule, one content
+ * source, whichever place it is opened from.
  */
 
 export const PROGRAM_KINDS = [
@@ -19,26 +21,98 @@ export const PROGRAM_KINDS = [
   { kind: "talent_show", label: "Talent Show", Icon: Music2, hint: "Performers, judges, a result" },
 ];
 
-export const KIND_LABELS = PROGRAM_KINDS.reduce((map, entry) => ({ ...map, [entry.kind]: entry.label }), { community: "Community Broadcast" });
+export const KIND_LABELS = PROGRAM_KINDS.reduce(
+  (map, entry) => ({ ...map, [entry.kind]: entry.label }),
+  { community: "Community Broadcast" },
+);
+
+/** One category, as a media tile: the artwork is the tile. */
+function CategoryTile({ kind, label, Icon, hint, generating, onGenerate }) {
+  return (
+    <button
+      onClick={() => onGenerate(kind)}
+      disabled={!!generating}
+      className="group relative overflow-hidden rounded-xl border border-border aspect-[16/10] text-left disabled:opacity-70"
+    >
+      <img
+        src={categoryArtwork(kind)}
+        alt=""
+        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/10" />
+
+      <div className="absolute inset-x-0 bottom-0 p-2.5">
+        <div className="flex items-center gap-1.5 mb-0.5">
+          <Icon className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+          <p className="text-sm font-semibold text-white leading-tight line-clamp-1">{label}</p>
+        </div>
+        <p className="text-xs text-white/65 leading-snug line-clamp-1">{hint}</p>
+      </div>
+
+      {generating === kind && (
+        <div className="absolute inset-0 bg-black/65 flex items-center justify-center">
+          <Loader2 className="w-5 h-5 animate-spin text-primary" />
+        </div>
+      )}
+    </button>
+  );
+}
+
+/** One program, with the still that represents it. */
+function ProgramCard({ program, compact, onPlay }) {
+  const thumbnail = programThumbnail(program);
+
+  return (
+    <button
+      onClick={() => onPlay?.(program)}
+      className="w-full text-left rounded-xl border border-border bg-card overflow-hidden hover:border-primary/50 transition-colors flex gap-2.5 p-2"
+    >
+      <div className="relative w-32 sm:w-44 aspect-video rounded-lg overflow-hidden bg-black flex-shrink-0">
+        {thumbnail ? (
+          <img src={thumbnail} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#2b1b4d] to-black">
+            <Tv className="w-5 h-5 text-white/40" />
+          </div>
+        )}
+        <div className="absolute inset-0 bg-black/25" />
+        <span className="absolute inset-0 flex items-center justify-center">
+          <span className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
+            <Play className="w-3.5 h-3.5 text-white" fill="currentColor" />
+          </span>
+        </span>
+      </div>
+
+      <div className="flex-1 min-w-0 py-0.5">
+        <p className="text-[10px] tracking-widest text-muted-foreground uppercase">
+          {program.channel || "DiGi"} · {KIND_LABELS[program.kind] || program.kind}
+        </p>
+        <p className="text-sm font-semibold text-foreground leading-snug line-clamp-2">{program.title}</p>
+        {program.synopsis && (
+          <p className={`text-xs text-muted-foreground leading-snug mt-0.5 ${compact ? "line-clamp-1" : "line-clamp-2"}`}>
+            {program.synopsis}
+          </p>
+        )}
+      </div>
+    </button>
+  );
+}
 
 export default function ProgramGuide({ programs = [], loading = false, generating = null, onGenerate, onPlay, compact = false }) {
   return (
     <div className="space-y-3">
       {onGenerate && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {PROGRAM_KINDS.map(({ kind, label, Icon, hint }) => (
-            <button
+            <CategoryTile
               key={kind}
-              onClick={() => onGenerate(kind)}
-              disabled={!!generating}
-              className="text-left p-2.5 rounded-xl border border-border bg-card hover:border-primary/50 transition-colors disabled:opacity-60"
-            >
-              <div className="flex items-center gap-1.5 mb-1">
-                {generating === kind ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <Icon className="w-3.5 h-3.5 text-primary" />}
-                <span className="text-[11px] font-semibold text-foreground leading-tight">{label}</span>
-              </div>
-              <p className="text-[10px] text-muted-foreground leading-snug">{hint}</p>
-            </button>
+              kind={kind}
+              label={label}
+              Icon={Icon}
+              hint={hint}
+              generating={generating}
+              onGenerate={onGenerate}
+            />
           ))}
         </div>
       )}
@@ -55,26 +129,7 @@ export default function ProgramGuide({ programs = [], loading = false, generatin
       ) : (
         <div className="space-y-2">
           {programs.map((program) => (
-            <button
-              key={program.id}
-              onClick={() => onPlay?.(program)}
-              className="w-full text-left p-2.5 rounded-xl border border-border bg-card hover:border-primary/50 transition-colors flex items-start gap-2.5"
-            >
-              <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center flex-shrink-0">
-                <Play className="w-4 h-4 text-primary" fill="currentColor" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[10px] tracking-widest text-muted-foreground uppercase">
-                  {program.channel || "DiGi"} · {KIND_LABELS[program.kind] || program.kind}
-                </p>
-                <p className="text-xs font-semibold text-foreground leading-snug line-clamp-2">{program.title}</p>
-                {program.synopsis && (
-                  <p className={`text-[10px] text-muted-foreground leading-snug ${compact ? "line-clamp-1" : "line-clamp-2"}`}>
-                    {program.synopsis}
-                  </p>
-                )}
-              </div>
-            </button>
+            <ProgramCard key={program.id} program={program} compact={compact} onPlay={onPlay} />
           ))}
         </div>
       )}

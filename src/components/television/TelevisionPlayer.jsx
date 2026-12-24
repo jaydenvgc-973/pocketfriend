@@ -1,14 +1,28 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, X, Tv } from "lucide-react";
+import { base44 } from "@/api/base44Client";
+import {
+  loadVoices,
+  buildVoiceAssignments,
+  splitForSpeech,
+  estimateSpeechMs,
+} from "@/lib/televisionSpeech";
 
 /**
  * TelevisionPlayer — the television set.
  *
- * A program is presented as coordinated picture, caption and voice: each segment holds a
- * frame (a publication photograph, a location image, or a branded title card), a lower-third
- * caption and spoken narration. The voice is the browser's own speech synthesis, so nothing
- * is rendered, generated or paid for at playback time, and a muted set still plays through
- * its segments on their own timing.
+ * A program is presented as coordinated picture, caption and voice. Two things are the point
+ * of this component:
+ *
+ *   1. A segment stays on screen until its narration has actually finished. The program
+ *      advances on the voice's own completion, never on a fixed slide length, so nothing is
+ *      cut off — including the final segment, which finishes before the program ends. A timer
+ *      is used only when there is no voice to wait for (muted, or no speech engine), and the
+ *      frame then holds for its own stated duration.
+ *
+ *   2. Each speaker is heard in their own voice. Voices are assigned per speaker (see
+ *      televisionSpeech), and an established character keeps the voice their record already
+ *      assigns them.
  *
  * It never fetches a program, never changes one, and never writes anything.
  */
@@ -18,10 +32,53 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [progress, setProgress] = useState(0);
-  const spokenRef = useRef(null);
+  const [voices, setVoices] = useState([]);
+  const [voiceProfiles, setVoiceProfiles] = useState({});
 
   const segment = segments[index] || null;
   const atEnd = index >= segments.length - 1;
+
+  // Every distinct person who speaks in this program.
+  const speakers = useMemo(() => {
+    const names = segments.map((s) => s.speaker || program?.host_name).filter(Boolean);
+    return [...new Set(names)];
+  }, [segments, program?.host_name]);
+
+  const assignments = useMemo(
+    () => buildVoiceAssignments(speakers, voices, voiceProfiles),
+    [speakers, voices, voiceProfiles],
+  );
+
+  // Read through a ref inside playback, so a late-arriving voice list never restarts a segment
+  // that is already being spoken.
+  const assignmentsRef = useRef(assignments);
+  useEffect(() => { assignmentsRef.current = assignments; }, [assignments]);
+
+  // The device's voices.
+  useEffect(() => {
+    let alive = true;
+    loadVoices().then((list) => { if (alive) setVoices(list); });
+    return () => { alive = false; };
+  }, []);
+
+  // The voice each established character already has, for the people this program concerns.
+  useEffect(() => {
+    const ids = (program?.related_character_ids || []).filter(Boolean);
+    setVoiceProfiles({});
+    if (ids.length === 0) return;
+    let alive = true;
+    base44.entities.Character.filter({ id: { $in: ids } }, null, 20)
+      .then((list) => {
+        if (!alive) return;
+        const map = {};
+        (list || []).forEach((character) => {
+          if (character?.name && character?.voice_name) map[character.name] = character.voice_name;
+        });
+        setVoiceProfiles(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [program?.id]);
 
   // A different program starts from the beginning.
   useEffect(() => {
@@ -31,57 +88,79 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
   }, [program?.id]);
 
   // The voice is never left running behind a closed set.
-  useEffect(() => {
-    return () => {
-      if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
-    };
+  useEffect(() => () => {
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
   }, []);
 
-  // ── Playing one segment: its voice, its timing, its progress ──
+  // ── ONE SEGMENT: ITS VOICE, ITS COMPLETION, ITS PROGRESS ─────────────────
   useEffect(() => {
     if (!segment || !playing) return;
-    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
-    setProgress(0);
 
-    const ms = Math.max(4000, (segment.duration_seconds || 10) * 1000);
+    const synthesis = typeof window !== "undefined" ? window.speechSynthesis : null;
+    const speakerKey = segment.speaker || program?.host_name || program?.title || "presenter";
+    const assignment = assignmentsRef.current.get(speakerKey);
+    const text = String(segment.narration || segment.heading || "").trim();
+    const chunks = splitForSpeech(text);
+    const rate = assignment?.rate ?? 1;
+    const estimate = estimateSpeechMs(text, rate);
+
     let finished = false;
+    let started = false;
+    let startTimer = null;
+    let guardTimer = null;
 
     const finish = () => {
       if (finished) return;
       finished = true;
-      if (index < segments.length - 1) {
-        setIndex((current) => current + 1);
-      } else {
-        setPlaying(false);
-        setProgress(1);
-      }
+      setProgress(1);
+      if (index < segments.length - 1) setIndex((current) => current + 1);
+      else setPlaying(false);
     };
 
-    // The timer is the fallback: a muted set, or a device with no voice, still plays through.
-    const timer = setTimeout(finish, ms + 2500);
+    setProgress(0);
+    const startedAt = Date.now();
     const tick = setInterval(() => {
-      setProgress((value) => Math.min(1, value + 250 / ms));
-    }, 250);
+      if (finished) return;
+      setProgress((current) => Math.max(current, Math.min(0.98, (Date.now() - startedAt) / estimate)));
+    }, 200);
 
-    if (!muted && typeof window !== "undefined" && window.speechSynthesis) {
-      const text = segment.narration || segment.heading || "";
-      if (text) {
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 1;
-        utterance.pitch = 1;
-        utterance.onend = finish;
-        utterance.onerror = () => {};
-        spokenRef.current = utterance;
-        window.speechSynthesis.speak(utterance);
-      }
+    if (!muted && synthesis && chunks.length > 0) {
+      synthesis.cancel();
+      const queue = chunks.map((chunk, position) => {
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        if (assignment?.voice) utterance.voice = assignment.voice;
+        utterance.lang = assignment?.voice?.lang || "en-US";
+        utterance.rate = rate;
+        utterance.pitch = assignment?.pitch ?? 1;
+        utterance.onstart = () => { started = true; };
+        if (position === chunks.length - 1) {
+          utterance.onend = finish;
+          utterance.onerror = finish;
+        }
+        return utterance;
+      });
+
+      // Speaking on the next tick: cancelling and speaking in the same tick is dropped by some
+      // engines, which is one of the ways narration went missing.
+      startTimer = setTimeout(() => {
+        if (finished) return;
+        queue.forEach((utterance) => synthesis.speak(utterance));
+      }, 80);
+
+      // Only if the engine never begins at all does the program move on without it.
+      guardTimer = setTimeout(() => { if (!started) finish(); }, 6000);
+    } else {
+      // No voice to wait for: the frame holds for its own stated duration.
+      guardTimer = setTimeout(finish, Math.max(3000, (segment.duration_seconds || 10) * 1000));
     }
 
     return () => {
-      clearTimeout(timer);
       clearInterval(tick);
-      if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+      clearTimeout(startTimer);
+      clearTimeout(guardTimer);
+      if (synthesis) synthesis.cancel();
     };
-  }, [index, playing, muted, segment, segments.length]);
+  }, [index, playing, muted, segment, program?.host_name, program?.title, segments.length]);
 
   if (!program || segments.length === 0) {
     return (
@@ -134,19 +213,19 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
         <button
           onClick={onClose}
           title="Turn off"
+          aria-label="Turn off"
           className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white hover:bg-black/75 transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       )}
 
-      {/* ── CONTROLS + LOWER THIRD ──────────────────────────────────────────────
-          One stacked block anchored to the bottom of the picture. The controls sit in their
-          own row above the captions, so a longer performance description can never grow up
-          underneath them and cover them — the two always keep their own space on a phone. */}
+      {/* ── CONTROLS + LOWER THIRD ──
+          One stacked block anchored to the bottom: the controls sit in their own row above the
+          captions, so longer narration can never grow up underneath them. */}
       <div className="absolute left-0 right-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent pt-6">
         <div className="flex items-center justify-end gap-1 px-2 pb-1">
-          <button onClick={() => jump(index - 1)} title="Previous" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+          <button onClick={() => jump(index - 1)} title="Previous" aria-label="Previous segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
             <SkipBack className="w-3.5 h-3.5" />
           </button>
           <button
@@ -155,16 +234,18 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
               else setPlaying((value) => !value);
             }}
             title={playing ? "Pause" : "Play"}
+            aria-label={playing ? "Pause" : "Play"}
             className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
           >
             {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           </button>
-          <button onClick={() => jump(index + 1)} title="Next" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
+          <button onClick={() => jump(index + 1)} title="Next" aria-label="Next segment" className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white">
             <SkipForward className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => setMuted((value) => !value)}
             title={muted ? "Sound on" : "Mute"}
+            aria-label={muted ? "Sound on" : "Mute"}
             className="p-1.5 rounded-lg bg-black/55 text-white/75 hover:text-white"
           >
             {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
@@ -191,7 +272,7 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
               <button
                 key={i}
                 onClick={() => jump(i)}
-                title={s.heading || `Segment ${i + 1}`}
+                aria-label={s.heading || `Segment ${i + 1}`}
                 className="flex-1 h-0.5 rounded-full bg-white/25 overflow-hidden"
               >
                 <span
