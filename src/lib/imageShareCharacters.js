@@ -88,7 +88,7 @@ export function buildOtherAccountCharacters(characters, ownerEmail) {
  * other caller passes nothing and receives the full established contact graph. Deciding
  * eligibility here instead would make one surface's rule a restriction on all of them.
  */
-export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [], eligibility = null } = {}) {
+export async function loadCrossAccountContacts({ characterRecords = [], ownerEmail, excludeIds = [], eligibility = null, additionalLinks = [] } = {}) {
   // Which of the user's own characters reference each known contact. Eligibility is decided
   // once the contact's own record is known, because the classification lives on that record.
   const sourcesByTarget = new Map();
@@ -104,6 +104,11 @@ export async function loadCrossAccountContacts({ characterRecords = [], ownerEma
     // established contact graph the Media Grid generator uses.
     (character?.family_members || []).forEach((member) => noteSource(member?.character_id, character));
   });
+
+  // Links a caller supplies for contacts established outside the relationship arrays — a
+  // conversation or a Scene the account's own character actually took part in. The linking
+  // source is that own character, so a caller's eligibility rule still receives a real source.
+  (additionalLinks || []).forEach((link) => noteSource(link?.targetId, link?.source));
 
   const requested = [...sourcesByTarget.keys()].filter((id) => !excludeIds.includes(id));
   if (requested.length === 0) return [];

@@ -49,15 +49,21 @@ Deno.serve(async (req) => {
     // user has an active Conversation with them, that conversation IS owned by the
     // user and proves the contact relationship. Source (b) is the authorization gate
     // that allows world-service contacts to be recovered for the contact list.
-    const [ownedChars, ownedConvos] = await Promise.all([
+    const [ownedChars, ownedConvos, ownedScenes] = await Promise.all([
       base44.asServiceRole.entities.Character.filter(
         { owner_email: user.email },
         null, 500
       ),
       base44.asServiceRole.entities.Conversation.filter(
         { owner_email: user.email },
-        null, 300
+        null, 500
       ),
+      // Scenes this account's characters actually took part in. Meeting someone in a Scene is
+      // the same established contact as speaking with them, so its participants are proof too.
+      base44.asServiceRole.entities.SceneInteraction.filter(
+        { owner_email: user.email },
+        null, 500
+      ).catch(() => []),
     ]);
 
     const verifiedContactIds = new Set();
@@ -83,6 +89,13 @@ Deno.serve(async (req) => {
         if (id) verifiedContactIds.add(id);
       }
       for (const id of (convo.participant_character_ids || [])) {
+        if (id) verifiedContactIds.add(id);
+      }
+    }
+
+    // Source (c): people who were in a Scene this account's characters were part of
+    for (const scene of ownedScenes) {
+      for (const id of (scene.participant_character_ids || [])) {
         if (id) verifiedContactIds.add(id);
       }
     }

@@ -3,6 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { Phone, Send, ChevronLeft, Image as ImageIcon, Loader2, Globe2 } from "lucide-react";
 import { loadCrossAccountContacts } from "@/lib/imageShareCharacters";
 import { isUserWorldPhoneEligible } from "@/lib/userWorldPhoneEligibility";
+import { loadMetContactLinks } from "@/lib/userWorldPhoneMetContacts";
 import { resolveAvatar } from "@/lib/avatarRegistry";
 
 /**
@@ -84,11 +85,17 @@ export default function UserWorldPhonePanel({ worldName = "You", avatarUrl = nul
         );
         const ownIds = (chars || []).map((c) => c.id).filter(Boolean);
         if (cancelled) return;
+        // People these characters actually met and spoke with — conversation and Scene
+        // participants — are established contacts even when no relationship entry was ever
+        // written, so they join the same graph before it is resolved.
+        const metLinks = await loadMetContactLinks(ownedSeeds, me.email);
+        if (cancelled) return;
         const cross = await loadCrossAccountContacts({
           characterRecords: ownedSeeds,
           ownerEmail: me.email,
           excludeIds: ownIds,
           eligibility: isUserWorldPhoneEligible,
+          additionalLinks: metLinks,
         });
         if (cancelled) return;
         setCrossAccountCharacters(cross || []);
