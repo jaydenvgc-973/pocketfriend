@@ -69,41 +69,25 @@ export default function UserPhotoUploader({ referenceImages = [], generatedAvata
 
       if (imagesToUse.length === 0) return;
 
-      const count = imagesToUse.length;
-      // Use exact decimal weights, not rounded, for accuracy
-      const weightEach = parseFloat((100 / count).toFixed(2));
-      const weightList = imagesToUse.map((url, i) => `Image ${i + 1} [${url.slice(-24)}]: ${weightEach}%`).join('\n');
-
-      const weightingNote = count === 1
-        ? `1 reference image provided. Use it as the sole source of truth (100% influence).`
-        : `${count} reference images provided. Each image MUST contribute equally:\n${weightList}\n\nYou MUST blend facial features, hair texture, face shape, body type, skin tone, and all identity cues from ALL ${count} images at ${weightEach}% each. Do NOT use only one image. Do NOT ignore any of the provided images.`;
-
-      const proof = {
-        imageCount: count,
-        weightPerImage: `${weightEach}%`,
-        imageUrls: imagesToUse.map((u, i) => `Image ${i + 1}: ${u}`),
-      };
-      setLastProof(proof);
-
-      const prompt = [
-        `📸 STYLE: Ultra-photorealistic, cinematic, professional RAW photo. Natural light, authentic skin texture, real hair, natural imperfections. Must look like an unmanipulated photograph of a real person.`,
-        ``,
-        `🎯 MULTI-IMAGE IDENTITY BLENDING (MANDATORY):`,
-        weightingNote,
-        ``,
-        `Synthesize this person's exact facial structure, bone structure, eye shape, nose shape, lip shape, skin tone, hair type and texture from ALL ${count} provided reference image(s). The result must be the same person visible across all references.`,
-        ``,
-        `❌ FORBIDDEN: illustration, painting, digital art, anime, cartoon, CGI, 3D render, airbrushed, stylized, or any non-photographic look.`,
-        ``,
-        `[GENERATION PROOF — ${count} image(s) at ${weightEach}% each]`,
-      ].join('\n');
-
-      const genRes = await base44.integrations.Core.GenerateImage({
-        prompt,
-        existing_image_urls: imagesToUse,
+      // The same weighting rule the character path uses: every selected photograph is one
+      // contributing source of one new physical identity, blended rather than copied from
+      // whichever photograph the model would otherwise anchor on.
+      const response = await base44.functions.invoke("generateBlendedAvatar", {
+        descriptor: "this person",
+        reference_image_urls: imagesToUse,
+        description_text: "",
       });
+      const data = response?.data || response;
+      if (!data?.url) throw new Error(data?.error || "Avatar generation failed.");
+
+      setLastProof({
+        imageCount: data.references_sent ?? imagesToUse.length,
+        weightPerImage: data.weights?.[0]?.weight || "100%",
+        imageUrls: imagesToUse.map((u, i) => `Image ${i + 1}: ${u}`),
+      });
+
       const current = liveUser.generated_avatar_urls || [];
-      await base44.auth.updateMe({ generated_avatar_urls: [...current, genRes.url] });
+      await base44.auth.updateMe({ generated_avatar_urls: [...current, data.url] });
       queryClient.invalidateQueries({ queryKey: ["user"] });
     } finally {
       setGenerating(false);
