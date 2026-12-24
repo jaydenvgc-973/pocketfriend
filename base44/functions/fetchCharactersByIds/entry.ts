@@ -108,23 +108,27 @@ Deno.serve(async (req) => {
       return Response.json({ characters: [] });
     }
 
-    const safeIds = allowedIds.slice(0, 100); // cap to prevent abuse
+    const safeIds = allowedIds.slice(0, 500); // cap to prevent abuse
 
     // ── STEP 3: Fetch verified IDs via service role ────────────────────────────
-    const results = await Promise.all(
-      safeIds.map(id =>
-        base44.asServiceRole.entities.Character.filter({ id }).catch(() => [])
-      )
+    // ONE paged read of the collection, matched against the verified IDs. Asking for each
+    // person with their own query burst through the app's entity_list rate limit (350 per
+    // minute per caller), and because every individual failure was swallowed, the people past
+    // that limit silently vanished from the caller's list — a World Phone that knew dozens of
+    // contacts rendered a handful. A single read cannot do that.
+    const allowed = new Set(safeIds);
+    const allCharacters = await base44.asServiceRole.entities.Character.filter(
+      { id: { $exists: true } },
+      null, 500
     );
+    const records = (allCharacters || []).filter((c: any) => c && allowed.has(c.id));
 
-    const characters = results
-      .flat()
-      .filter(c =>
-        c &&
-        c.status !== 'deleted' &&
-        c.status !== 'soft_deleted' &&
-        c.status !== 'merged'
-      );
+    const characters = records.filter(c =>
+      c &&
+      c.status !== 'deleted' &&
+      c.status !== 'soft_deleted' &&
+      c.status !== 'merged'
+    );
 
     console.log(`[fetchCharactersByIds] user=${user.email} | requested=${requestedIds.length} | allowed=${allowedIds.length} | found=${characters.length}`);
 
