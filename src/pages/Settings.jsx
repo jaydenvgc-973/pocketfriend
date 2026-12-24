@@ -70,7 +70,9 @@ export default function Settings() {
   };
 
   const displayName = settings.fictional_world_name || user?.full_name || "You";
-  const avatarUrl = user?.selected_avatar_url || user?.generated_avatar_urls?.[0] || user?.avatar_url || null;
+  // The account's avatar is its first generated avatar, exactly as the profile, Home card and
+  // Scenes resolve it. selected_avatar_url is a stale legacy field and is never the authority.
+  const avatarUrl = user?.generated_avatar_urls?.[0] || user?.avatar_url || null;
 
   return (
     <>
