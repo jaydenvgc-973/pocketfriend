@@ -56,6 +56,12 @@ const CHARACTERISTICS = [
 // during generation. Display rounding stays in the interfaces, untouched.
 const weightLabel = (share) => `${Number(share.toFixed(6))}%`;
 
+// The image API accepts at most 10 reference photographs in one request (verified: 11 or more
+// is refused outright, so a larger set produced no image at all). Ten is therefore the supported
+// quantity, and a larger selection is blended from ten spread evenly across it — never the first
+// ten — so no part of the selection is favoured by position.
+const MAX_REFERENCES = 10;
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -66,8 +72,14 @@ Deno.serve(async (req) => {
 
     // Only the photographs currently selected for this request. A previously generated avatar is
     // never a source unless it was explicitly uploaded as a reference photograph.
-    const references = (Array.isArray(body.reference_image_urls) ? body.reference_image_urls : [])
+    const selected = (Array.isArray(body.reference_image_urls) ? body.reference_image_urls : [])
       .filter((url) => typeof url === 'string' && url.trim().length > 0);
+
+    // Ten photographs are spread evenly across the whole selection, so the blend still draws on
+    // the entire set instead of collapsing onto its first or last entries.
+    const references = selected.length > MAX_REFERENCES
+      ? Array.from({ length: MAX_REFERENCES }, (_, i) => selected[Math.round((i * (selected.length - 1)) / (MAX_REFERENCES - 1))])
+      : selected;
 
     const description = String(body.description_text || '').trim();
     const descriptor = String(body.descriptor || '').trim() || 'this person';
@@ -155,19 +167,29 @@ Deno.serve(async (req) => {
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
-      return Response.json({
-        error: payload?.error?.message || payload?.detail || 'The avatar could not be generated.',
-      }, { status: 502 });
+      const message = payload?.error?.message || payload?.detail || 'The avatar could not be generated.';
+      // A refused request keeps its own reason and its own status, so the interface can show what
+      // actually went wrong instead of a bare "failed".
+      return Response.json({ error: message }, { status: response.status >= 400 && response.status < 500 ? 400 : 502 });
     }
+
+    // What actually governed this generation: how many photographs were selected, how many were
+    // blended, and the weight each one carried.
+    const selection = {
+      references_selected: selected.length,
+      references_sent: references.length,
+      references_omitted: selected.length - references.length,
+      max_references: MAX_REFERENCES,
+      weights: images.map((image) => ({ index: image.index, weight: image.label })),
+      description_weight: hasText ? weightLabel(share) : null,
+    };
 
     if (body.dry_run === true) {
       return Response.json({
         dry_run: true,
         prompt,
         credits: payload?.usage?.base44_credits ?? null,
-        references_sent: references.length,
-        weights: images.map((image) => ({ index: image.index, weight: image.label })),
-        description_weight: hasText ? weightLabel(share) : null,
+        ...selection,
       });
     }
 
@@ -180,9 +202,7 @@ Deno.serve(async (req) => {
       url,
       prompt,
       // What actually governed this generation, so the interfaces can show it truthfully.
-      references_sent: references.length,
-      weights: images.map((image) => ({ index: image.index, weight: image.label })),
-      description_weight: hasText ? weightLabel(share) : null,
+      ...selection,
     });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

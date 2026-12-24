@@ -3,6 +3,9 @@ import { base44 } from "@/api/base44Client";
 import { Upload, X, Sparkles, RefreshCw, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+// The image API accepts at most 10 reference photographs in one generation.
+const MAX_REFERENCE_PHOTOS = 10;
+
 /**
  * ReferencePhotoUploader
  * Props:
@@ -39,8 +42,21 @@ export default function ReferencePhotoUploader({
   }, [existingReferenceUrls, existingAvatarUrl, existingDescriptionText, existingGenerationPrompt]);
 
   const handleUpload = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
+    const chosen = Array.from(e.target.files || []);
+    if (!chosen.length) return;
+
+    // The image API accepts at most 10 reference photographs in one generation.
+    const room = MAX_REFERENCE_PHOTOS - referenceUrls.length;
+    if (room <= 0) {
+      e.target.value = "";
+      alert(`Up to ${MAX_REFERENCE_PHOTOS} reference photographs can be blended in one generation.`);
+      return;
+    }
+    const files = chosen.slice(0, room);
+    if (files.length < chosen.length) {
+      alert(`Only ${MAX_REFERENCE_PHOTOS} reference photographs can be blended in one generation — ${files.length} of ${chosen.length} were added.`);
+    }
+
     setIsUploading(true);
     try {
       const uploaded = await Promise.all(files.map(f => base44.integrations.Core.UploadFile({ file: f })));
@@ -83,7 +99,7 @@ export default function ReferencePhotoUploader({
       onAvatarGenerated(data.url, referenceUrls, data.prompt, descriptionText);
     } catch (error) {
       console.error('Avatar generation failed:', error);
-      alert('Failed to generate avatar. Please try again.');
+      alert(error?.response?.data?.error || error?.message || 'Failed to generate avatar. Please try again.');
     } finally {
       setIsGenerating(false);
     }
@@ -137,6 +153,11 @@ export default function ReferencePhotoUploader({
           </label>
         </div>
         <p className="text-xs text-muted-foreground mt-1.5">Upload real photos — each has equal influence on the result</p>
+        {referenceUrls.length > MAX_REFERENCE_PHOTOS && (
+          <p className="text-xs text-muted-foreground mt-1">
+            {referenceUrls.length} photographs selected. One generation blends at most {MAX_REFERENCE_PHOTOS}, taken evenly across all of them.
+          </p>
+        )}
       </div>
 
       {/* Description text box */}

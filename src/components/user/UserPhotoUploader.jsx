@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 
 const MAX_AVATARS = 4;
+// The image API accepts at most 10 reference photographs in one generation.
+const MAX_REFERENCE_PHOTOS = 10;
 
 export default function UserPhotoUploader({ referenceImages = [], generatedAvatars = [] }) {
   const [uploading, setUploading] = useState(false);
@@ -46,8 +48,21 @@ export default function UserPhotoUploader({ referenceImages = [], generatedAvata
   });
 
   const handleFileSelect = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+    const chosen = Array.from(e.target.files || []);
+    if (chosen.length === 0) return;
+
+    const room = MAX_REFERENCE_PHOTOS - referenceImages.length;
+    if (room <= 0) {
+      e.target.value = "";
+      alert(`Up to ${MAX_REFERENCE_PHOTOS} reference photographs can be blended in one generation.`);
+      return;
+    }
+
+    const files = chosen.slice(0, room);
+    if (files.length < chosen.length) {
+      alert(`Only ${MAX_REFERENCE_PHOTOS} reference photographs can be blended in one generation — ${files.length} of ${chosen.length} were added.`);
+    }
+
     setUploading(true);
     for (const file of files) {
       await uploadMutation.mutateAsync(file);
@@ -84,11 +99,15 @@ export default function UserPhotoUploader({ referenceImages = [], generatedAvata
         imageCount: data.references_sent ?? imagesToUse.length,
         weightPerImage: data.weights?.[0]?.weight || "100%",
         imageUrls: imagesToUse.map((u, i) => `Image ${i + 1}: ${u}`),
+        selectedCount: data.references_selected ?? imagesToUse.length,
+        omittedCount: data.references_omitted || 0,
       });
 
       const current = liveUser.generated_avatar_urls || [];
       await base44.auth.updateMe({ generated_avatar_urls: [...current, data.url] });
       queryClient.invalidateQueries({ queryKey: ["user"] });
+    } catch (error) {
+      alert(error?.response?.data?.error || error?.message || "Avatar generation failed. Please try again.");
     } finally {
       setGenerating(false);
     }
@@ -143,6 +162,11 @@ export default function UserPhotoUploader({ referenceImages = [], generatedAvata
             </div>
           </label>
         </div>
+        {referenceImages.length >= MAX_REFERENCE_PHOTOS && (
+          <p className="text-xs text-muted-foreground">
+            {MAX_REFERENCE_PHOTOS} photographs is the most that can be blended in one generation.
+          </p>
+        )}
       </div>
 
       {/* --- Generated Avatars --- */}
@@ -199,6 +223,11 @@ export default function UserPhotoUploader({ referenceImages = [], generatedAvata
                 <p key={i} className="text-[10px] text-muted-foreground/70 truncate">{u}</p>
               ))}
             </div>
+            {lastProof.omittedCount > 0 && (
+              <p className="text-[10px] text-muted-foreground pt-1">
+                {lastProof.selectedCount} photographs selected — blended from {lastProof.imageCount}, spread evenly across all of them, because one generation accepts at most {MAX_REFERENCE_PHOTOS}.
+              </p>
+            )}
           </div>
         )}
 
