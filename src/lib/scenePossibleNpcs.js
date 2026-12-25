@@ -42,7 +42,27 @@ export function buildPossibleNpcs({
     homeResidents.forEach((c) => { if (!npcs.find((x) => x.id === c.id) && !characterIds.includes(c.id)) npcs.push({ id: c.id, name: c.name, role: isAssignedCaregiverHere(c) ? 'Caregiver' : 'Resident', isNpc: false, npcType: 'resident', avatar_url: c.avatar_url || null, personality_summary: c.personality_summary, emotional_state: c.emotional_state, unit_name: locationUnits.length > 0 ? getUnitLabel(getUnitForCharacter(location, c.id)?.unit_name, location) || null : null }); });
     (location.resident_family_members || []).forEach((fm) => { if (!fm.name) return; const alreadyAdded = npcs.find((x) => x.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); if (alreadyAdded) return; const sourceChar = fm.source_character_id ? characters.find((c) => c.id === fm.source_character_id) : homeResidents.find((c) => c.family_members?.some((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase())); const familyMemberRecord = sourceChar?.family_members?.find((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); npcs.push({ id: `npc_${fm.name.replace(/\s+/g, "_")}`, name: fm.name, role: fm.relationship_type || "Family", isNpc: true, npcType: "resident", avatar_url: familyMemberRecord?.photo_url || null }); });
   }
-  if (!isResidentialSpace && location?.owner_is_npc && location?.owner_npc_name) npcs.push({ id: `npc_owner_${location?.id}`, name: location.owner_npc_name, role: location.owner_role || "Owner", isNpc: true, npcType: "staff", avatar_url: null });
+  // A property's owner is a person — and that person is very often already an established
+  // character: the ownership record itself names them (owner_character_id) and the account's
+  // own staff list holds them as the worker of that place. Rendering the ownership as an NPC
+  // as well put a second individual on the floor wearing the owner's name: the real person
+  // stood in Working Here while an identical-named stranger with a generic face stood beside
+  // them under Employees, able to be spoken to, spoken as, and written into a narrative next
+  // to themselves. When the owner is an established person, that person represents the
+  // ownership and their own presence decides whether they are here. Only an ownership with
+  // nobody behind it is offered as an NPC.
+  const ownerNameKey = String(location?.owner_npc_name || "").trim().toLowerCase();
+  const ownerIsEstablishedCharacter = !!location?.owner_character_id
+    && characters.some((c) => c.id === location.owner_character_id);
+  const ownerNameHeldByStaff = !!ownerNameKey
+    && (location?.worker_character_ids || []).some((id) => {
+      const worker = characters.find((c) => c.id === id);
+      return !!worker && String(worker.name || "").trim().toLowerCase() === ownerNameKey;
+    });
+  if (!isResidentialSpace && location?.owner_is_npc && location?.owner_npc_name
+    && !ownerIsEstablishedCharacter && !ownerNameHeldByStaff) {
+    npcs.push({ id: `npc_owner_${location?.id}`, name: location.owner_npc_name, role: location.owner_role || "Owner", isNpc: true, npcType: "staff", avatar_url: null });
+  }
   // A property's staff belong to its workspaces and public areas. Their employment is not
   // a reason to be inside someone's room, suite or apartment, so in a living space they are
   // never offered by association — only presence there offers a person. Staff who actually
