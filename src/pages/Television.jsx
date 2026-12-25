@@ -228,7 +228,12 @@ export default function Television() {
                 {activeVideo.performing_artist || "Digi TV"}
                 {activeVideo.duration_seconds ? ` · ${Math.round(activeVideo.duration_seconds / 60)} min` : ""}
               </p>
-              {observedCount > 0 && (
+              {/* An administrator's view of what the channel has taken in. Nothing about the
+                  section is rendered for anyone else — no control, no count, no container —
+                  and this check governs the display alone: the awareness itself, its
+                  observations and everything characters are given while watching are built
+                  and delivered for every account alike. */}
+              {isAdmin && observedCount > 0 && (
                 <details className="mt-1.5">
                   <summary className="text-xs text-primary cursor-pointer">
                     What the channel has noticed so far ({observedCount})
