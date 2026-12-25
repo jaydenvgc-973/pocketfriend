@@ -129,6 +129,13 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
         });
         saved = response.data?.video;
         if (!saved) throw new Error(response.data?.error || "That video could not be saved.");
+        // Publication is verified, not assumed: a video the administrator asked to publish is
+        // never left as a draft because one step of the save did not land.
+        if (publish && !saved.is_published) {
+          setStep("Publishing…");
+          const published = await base44.functions.invoke("manageTelevisionVideo", { action: "publish", id: saved.id });
+          saved = published.data?.video || saved;
+        }
       }
 
       // Saved and published. The administrator is free to go — everything below this line

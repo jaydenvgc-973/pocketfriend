@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { ArrowLeft, Tv, Loader2, Plus } from "lucide-react";
 import ProgramGuide from "@/components/television/ProgramGuide";
+import FeaturedProgrammingSlideshow from "@/components/television/FeaturedProgrammingSlideshow";
+import { selectFeaturedProgramming } from "@/lib/featuredProgramming";
 import TelevisionPlayer from "@/components/television/TelevisionPlayer";
 import TelevisionVideoLibrary from "@/components/television/video/TelevisionVideoLibrary";
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
@@ -96,6 +98,23 @@ export default function Television() {
 
   const isAdmin = !!me && VIDEO_ADMINS.includes(String(me.email || "").toLowerCase());
 
+  // What the channel features. A published upload is eligible however its examination is
+  // going, and its place in the strip is decided by when it was published.
+  const featured = useMemo(() => selectFeaturedProgramming({ videos, programs }), [videos, programs]);
+
+  // Selecting a slide opens that program in the featured space itself.
+  const playFeatured = (item) => {
+    if (!item?.ref) return;
+    if (item.kind === "video") {
+      setActive(null);
+      setActiveVideo(item.ref);
+      setVideoPosition(0);
+    } else {
+      setActiveVideo(null);
+      setActive(item.ref);
+    }
+  };
+
   const generate = async (kind) => {
     setGenerating(kind);
     setError(null);
@@ -188,6 +207,12 @@ export default function Television() {
       </div>
 
       <div className="p-3 space-y-3 max-w-2xl mx-auto">
+        {/* The featured space. A slide opens its program right here, and closing the player
+            puts the strip back in the same place. */}
+        {!activeVideo && !active && featured.length > 0 && (
+          <FeaturedProgrammingSlideshow items={featured} onPlay={playFeatured} />
+        )}
+
         {activeVideo && (
           <div className="rounded-2xl overflow-hidden border border-border bg-black">
             <div className="relative aspect-video">
@@ -261,6 +286,12 @@ export default function Television() {
           </div>
         ) : (
           <>
+            <ProgramGuide
+              programs={programs}
+              generating={generating}
+              onGenerate={generate}
+              onPlay={(program) => { setActiveVideo(null); setActive(program); }}
+            />
             <TelevisionVideoLibrary
               videos={videos}
               isAdmin={isAdmin}
@@ -269,12 +300,6 @@ export default function Television() {
               onDelete={(video) => setConfirmDeleteId(video.id)}
               onTogglePublish={togglePublish}
               onRetryAnalysis={isAdmin ? retryAnalysis : undefined}
-            />
-            <ProgramGuide
-              programs={programs}
-              generating={generating}
-              onGenerate={generate}
-              onPlay={(program) => { setActiveVideo(null); setActive(program); }}
             />
           </>
         )}
