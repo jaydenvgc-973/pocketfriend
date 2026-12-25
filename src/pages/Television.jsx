@@ -8,6 +8,7 @@ import TelevisionVideoLibrary from "@/components/television/video/TelevisionVide
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
 import VideoUploadForm from "@/components/television/video/VideoUploadForm";
 import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
+import { runBackgroundVideoAnalysis } from "@/lib/televisionVideoBackgroundJob";
 import { Button } from "@/components/ui/button";
 
 const VIDEO_ADMINS = ["murqart@gmail.com", "adobevgc@gmail.com"];
@@ -141,6 +142,27 @@ export default function Television() {
     setEditingVideo(null);
   };
 
+  // Examining a video is not part of saving it. This picks the work back up on the video that
+  // is already stored, without re-uploading it and without creating a second record.
+  const retryAnalysis = async (video) => {
+    setVideos((current) => current.map((v) => (
+      v.id === video.id ? { ...v, analysis: { ...(v.analysis || {}), status: "analyzing" } } : v
+    )));
+    await runBackgroundVideoAnalysis(video);
+    setVideos(await loadVideos(me));
+  };
+
+  // While something is being examined, the list keeps itself current. It stops as soon as
+  // nothing is running, so nothing polls in the background.
+  const anyAnalysing = videos.some((video) => video.analysis?.status === "analyzing");
+  useEffect(() => {
+    if (!anyAnalysing || !me) return undefined;
+    const timer = setInterval(async () => {
+      setVideos(await loadVideos(me));
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [anyAnalysing, me]);
+
   // What the channel has actually observed of the video up to the moment it has reached.
   const awareness = activeVideo ? buildVideoAwarenessContext(activeVideo, videoPosition) : "";
   const observedCount = activeVideo
@@ -246,6 +268,7 @@ export default function Television() {
               onEdit={(video) => { setShowUpload(false); setEditingVideo(video); }}
               onDelete={(video) => setConfirmDeleteId(video.id)}
               onTogglePublish={togglePublish}
+              onRetryAnalysis={isAdmin ? retryAnalysis : undefined}
             />
             <ProgramGuide
               programs={programs}

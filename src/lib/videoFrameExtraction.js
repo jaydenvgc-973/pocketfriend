@@ -44,6 +44,31 @@ function canvasToFile(canvas, index) {
 }
 
 /**
+ * The video's own length, read from its metadata only — no decoding, so it is quick enough to
+ * run while a video is being saved.
+ */
+export function readVideoDuration(file) {
+  return new Promise((resolve) => {
+    let objectUrl;
+    try {
+      objectUrl = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      video.onloadedmetadata = () => {
+        const seconds = Math.round(video.duration) || null;
+        URL.revokeObjectURL(objectUrl);
+        resolve(seconds);
+      };
+      video.onerror = () => { URL.revokeObjectURL(objectUrl); resolve(null); };
+      video.src = objectUrl;
+    } catch (_) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    }
+  });
+}
+
+/**
  * Reads the video's own length and takes evenly spaced stills across all of it.
  * Returns { duration, frames: [{ t, file }] }.
  */

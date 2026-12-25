@@ -134,6 +134,35 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, deleted: true });
     }
 
+    // The stills taken from the stored file. Written separately from saving the video itself,
+    // so an examination that finishes later never touches what was saved or published.
+    if (action === 'attachFrames') {
+      const frames = (Array.isArray(body.analysis_frames) ? body.analysis_frames : [])
+        .filter((f) => f && typeof f.file_uri === 'string' && f.file_uri)
+        .map((f) => ({ t: Number(f.t) || 0, file_uri: f.file_uri }));
+      const updated = await base44.asServiceRole.entities.TelevisionVideo.update(id, {
+        analysis_frames: frames,
+        // A fresh examination starts clean: an earlier failure's message describes work that
+        // is no longer the state of things.
+        analysis: { ...(record.analysis || {}), status: 'analyzing', segments: [], error: null },
+      });
+      return Response.json({ success: true, video: updated });
+    }
+
+    // An examination that could not be completed is recorded as such. Nothing else about the
+    // video changes: it stays saved, stays published, stays playable and keeps everything the
+    // administrator entered.
+    if (action === 'analysisFailed') {
+      const updated = await base44.asServiceRole.entities.TelevisionVideo.update(id, {
+        analysis: {
+          ...(record.analysis || {}),
+          status: 'failed',
+          error: clean(body.error) || 'The video could not be examined.',
+        },
+      });
+      return Response.json({ success: true, video: updated });
+    }
+
     if (action === 'publish' || action === 'unpublish') {
       const published = action === 'publish';
       const updated = await base44.asServiceRole.entities.TelevisionVideo.update(id, {

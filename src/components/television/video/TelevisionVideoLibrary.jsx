@@ -20,8 +20,10 @@ function durationLabel(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function VideoTile({ video, isAdmin, onPlay, onEdit, onDelete, onTogglePublish }) {
-  const analysed = video.analysis?.status === "complete";
+function VideoTile({ video, isAdmin, onPlay, onEdit, onDelete, onTogglePublish, onRetryAnalysis }) {
+  const status = video.analysis?.status || "none";
+  const analysing = status === "analyzing";
+  const needsExamining = status === "failed" || status === "none";
   return (
     <div className="relative overflow-hidden rounded-xl border border-border bg-card">
       <button onClick={() => onPlay(video)} className="block w-full text-left">
@@ -56,14 +58,14 @@ function VideoTile({ video, isAdmin, onPlay, onEdit, onDelete, onTogglePublish }
             {videoTypeLabel(video.video_type)}
             {video.performing_artist ? ` · ${video.performing_artist}` : ""}
           </p>
-          {!analysed && video.analysis?.status !== "analyzing" && (
-            <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-400">
-              <AlertTriangle className="w-3 h-3" /> Not examined
+          {analysing && (
+            <p className="mt-1 flex items-center gap-1 text-[11px] text-primary">
+              <Loader2 className="w-3 h-3 animate-spin" /> Examining…
             </p>
           )}
-          {video.analysis?.status === "analyzing" && (
-            <p className="mt-1 flex items-center gap-1 text-[11px] text-primary">
-              <Loader2 className="w-3 h-3 animate-spin" /> Being examined
+          {status === "failed" && (
+            <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-400">
+              <AlertTriangle className="w-3 h-3" /> Examination failed
             </p>
           )}
         </div>
@@ -71,6 +73,12 @@ function VideoTile({ video, isAdmin, onPlay, onEdit, onDelete, onTogglePublish }
 
       {isAdmin && (
         <div className="flex items-center justify-end gap-1 px-2 pb-2">
+          {needsExamining && onRetryAnalysis && (
+            <button onClick={() => onRetryAnalysis(video)} aria-label="Examine this video"
+              className="px-2 min-h-11 rounded-lg bg-secondary text-xs text-primary hover:text-foreground">
+              Examine
+            </button>
+          )}
           <button onClick={() => onTogglePublish(video)} aria-label={video.is_published ? "Unpublish" : "Publish"}
             className="p-2 min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-secondary text-muted-foreground hover:text-foreground">
             {video.is_published ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -89,7 +97,7 @@ function VideoTile({ video, isAdmin, onPlay, onEdit, onDelete, onTogglePublish }
   );
 }
 
-export default function TelevisionVideoLibrary({ videos = [], isAdmin, onPlay, onEdit, onDelete, onTogglePublish }) {
+export default function TelevisionVideoLibrary({ videos = [], isAdmin, onPlay, onEdit, onDelete, onTogglePublish, onRetryAnalysis }) {
   const [category, setCategory] = useState("all");
 
   const present = useMemo(() => {
@@ -126,7 +134,8 @@ export default function TelevisionVideoLibrary({ videos = [], isAdmin, onPlay, o
       <div className="grid grid-cols-2 gap-2">
         {shown.map((video) => (
           <VideoTile key={video.id} video={video} isAdmin={isAdmin}
-            onPlay={onPlay} onEdit={onEdit} onDelete={onDelete} onTogglePublish={onTogglePublish} />
+            onPlay={onPlay} onEdit={onEdit} onDelete={onDelete} onTogglePublish={onTogglePublish}
+            onRetryAnalysis={onRetryAnalysis} />
         ))}
       </div>
     </div>

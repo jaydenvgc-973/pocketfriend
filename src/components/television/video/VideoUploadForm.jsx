@@ -1,24 +1,30 @@
 import React, { useState } from "react";
-import { Loader2, Upload, Film, Check, AlertTriangle } from "lucide-react";
+import { Loader2, Upload, Film, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
-import { extractVideoFrames } from "@/lib/videoFrameExtraction";
-import { runVideoAnalysis } from "@/lib/televisionVideoAnalysis";
+import { readVideoDuration } from "@/lib/videoFrameExtraction";
+import { runBackgroundVideoAnalysis } from "@/lib/televisionVideoBackgroundJob";
 import { VIDEO_TYPES, isMusicVideo } from "@/lib/televisionVideoCategories";
 import VideoCharacterPicker from "@/components/television/video/VideoCharacterPicker";
 
 /**
  * VideoUploadForm — an administrator putting a real video on Digi TV.
  *
- * The video file itself is required: what plays on the channel is the file that was uploaded,
- * never a stand-in. Alongside it the administrator enters what only they know — the title, the
- * type, the song's credits and full lyrics for a music video, and their own description of what
- * the video shows. Everything typed here is stored exactly as typed and is never rewritten by
- * the analysis that runs afterwards.
+ * ── SAVING IS NOT THE SAME AS EXAMINING ─────────────────────────────────────
+ * What blocks the administrator is only what must actually happen before the video exists:
+ * the file transfer, and saving the record with everything they entered. As soon as those are
+ * done the interface is released — Save leaves an unpublished draft, Save & Publish makes it
+ * immediately available in its category, and either way the administrator can close the page
+ * and walk away.
  *
- * Before the video can be published, stills are taken from the file at points across its whole
- * length and its audio is transcribed, so the channel knows what is actually in it. A video
- * whose contents could not be examined is reported as such rather than published as understood.
+ * Examining the video (decoding stills from it and transcribing its audio so the channel knows
+ * what is in it) runs afterwards, on the record that was already saved. It cannot delay the
+ * save, cannot fail it, and cannot undo it. A video whose examination never finishes is still
+ * saved, still published and still plays.
+ *
+ * Each status line says what is actually happening: "Uploading video" only while the file is
+ * genuinely being transferred, "Saving video" while the record is being written. Neither ever
+ * stands in for analysis.
  *
  * The same form edits an existing video. Replacing the file replaces everything learned from
  * the old one, because that analysis described a video that no longer plays; changing credits,
@@ -44,7 +50,6 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(null);
   const [error, setError] = useState(null);
-  const [analysisResult, setAnalysisResult] = useState(null);
 
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   const music = isMusicVideo(form.video_type);
@@ -52,7 +57,6 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
   const chooseFile = (chosen) => {
     if (!chosen) return;
     setFile(chosen);
-    setAnalysisResult(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(chosen));
   };
@@ -63,38 +67,23 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
 
     setBusy(true);
     setError(null);
-    setAnalysisResult(null);
 
     try {
       let video_file_uri;
       let duration_seconds;
-      let analysis_frames;
-      let uploadedFrames = [];
 
       if (file) {
-        setStep("Reading the video…");
-        const extracted = await extractVideoFrames(file, (done, total) => {
-          setStep(`Taking stills from the video… (${done} of ${total})`);
-        });
-        duration_seconds = extracted.duration;
-
-        setStep("Uploading the video…");
+        // The only genuinely slow part, and the only one that is called uploading.
+        setStep("Uploading video…");
+        duration_seconds = await readVideoDuration(file);
         const uploadedVideo = await base44.integrations.Core.UploadPrivateFile({ file });
         video_file_uri = uploadedVideo?.file_uri || null;
         if (!video_file_uri) throw new Error("The video could not be uploaded.");
-
-        setStep("Uploading the stills…");
-        for (let index = 0; index < extracted.frames.length; index += 1) {
-          const frame = extracted.frames[index];
-          const uploaded = await base44.integrations.Core.UploadPrivateFile({ file: frame.file });
-          if (uploaded?.file_uri) uploadedFrames.push({ t: frame.t, file_uri: uploaded.file_uri });
-        }
-        analysis_frames = uploadedFrames;
       }
 
       let thumbnail_url = form.thumbnail_url;
       if (thumbnailFile) {
-        setStep("Uploading the cover image…");
+        setStep("Uploading cover image…");
         const uploadedThumb = await base44.integrations.Core.UploadPublicFile({ file: thumbnailFile });
         thumbnail_url = uploadedThumb?.file_url || thumbnail_url;
       }
@@ -112,17 +101,19 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
         thumbnail_url,
       };
 
+      setStep("Saving video…");
       let saved;
       if (editing) {
         const response = await base44.functions.invoke("manageTelevisionVideo", {
           action: "update",
           id: video.id,
           ...payload,
-          ...(file ? { video_file_uri, video_file_name: file.name, mime_type: file.type, duration_seconds, analysis_frames } : {}),
+          ...(file ? { video_file_uri, video_file_name: file.name, mime_type: file.type, duration_seconds } : {}),
         });
         saved = response.data?.video;
         if (!saved) throw new Error(response.data?.error || "That video could not be saved.");
-        if (publish) {
+        if (publish && !saved.is_published) {
+          setStep("Publishing…");
           const published = await base44.functions.invoke("manageTelevisionVideo", { action: "publish", id: video.id });
           saved = published.data?.video || saved;
         }
@@ -134,33 +125,19 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
           video_file_name: file?.name || null,
           mime_type: file?.type || null,
           duration_seconds,
-          analysis_frames,
-          is_published: false,
+          is_published: publish,
         });
         saved = response.data?.video;
         if (!saved) throw new Error(response.data?.error || "That video could not be saved.");
       }
 
-      // A new or replaced file has to be examined before the video can be claimed as
-      // understood. Credits and lyrics are already stored and are not the source of this.
-      const needsAnalysis = !!file;
-      if (needsAnalysis) {
-        const result = await runVideoAnalysis(saved.id, uploadedFrames, setStep);
-        setAnalysisResult(result);
-        if (!result.ok) {
-          throw new Error("The video was saved, but its contents could not be examined, so it has not been published.");
-        }
-        if (publish && !saved.is_published) {
-          setStep("Publishing…");
-          await base44.functions.invoke("manageTelevisionVideo", { action: "publish", id: saved.id });
-        }
-      } else if (publish && !saved.is_published) {
-        await base44.functions.invoke("manageTelevisionVideo", { action: "publish", id: saved.id });
-      }
-
+      // Saved and published. The administrator is free to go — everything below this line
+      // happens afterwards and cannot change any of it.
       setStep(null);
       setBusy(false);
-      onSaved?.();
+      onSaved?.(saved);
+
+      if (file) runBackgroundVideoAnalysis(saved, { file });
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || "That video could not be saved.");
       setStep(null);
@@ -236,8 +213,8 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
           placeholder="What happens in the video — the setting, the actions, the visual storytelling, anything worth understanding"
           className="w-full px-2.5 py-2 rounded-lg bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary" />
         <p className="text-xs text-muted-foreground">
-          This is your own description of the video. It is kept exactly as written, and the
-          analysis of the video never replaces it.
+          This is your own description of the video. Characters watching it are given it straight
+          away, it is kept exactly as written, and the analysis of the video never replaces it.
         </p>
       </div>
 
@@ -257,12 +234,6 @@ export default function VideoUploadForm({ video = null, characters = [], onSaved
       {step && (
         <p className="flex items-center gap-1.5 text-xs text-primary">
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> {step}
-        </p>
-      )}
-
-      {analysisResult?.ok && (
-        <p className="flex items-center gap-1.5 text-xs text-emerald-400">
-          <Check className="w-3.5 h-3.5" /> {analysisResult.segments} moments of the video were examined.
         </p>
       )}
 
