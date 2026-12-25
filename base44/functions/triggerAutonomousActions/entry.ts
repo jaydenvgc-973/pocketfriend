@@ -502,12 +502,24 @@ function resolveCurrentActivity(character, pendingScheduledEvents, allLocations)
 
   // ── HEALTH — activity pressure only ──────────────────────────────────────
   // Health Conscious quirk nudges care-seeking earlier and adds preventive maintenance.
+  // A hospital stay the character actually lived through is felt for a while afterwards:
+  // the same care-seeking choices they would already consider weigh a little more heavily
+  // for about a month, strongest in the first week. It amplifies an existing choice — it
+  // never creates one, never forces a decision and never decides how they feel about it.
+  // A character with nothing wrong with their health has no such choice to weigh.
+  const _hospitalCareBoost = (() => {
+    const at = character._recentHospitalizationAt;
+    if (!at) return 1;
+    const days = (Date.now() - new Date(at).getTime()) / 86400000;
+    if (!Number.isFinite(days) || days < 0 || days > 30) return 1;
+    return days < 7 ? 1.3 : 1.15;
+  })();
   if (healthNeed < 35) {
-    candidates.push({ weight: isHealthConscious ? 75 : 65, label: 'seeking medical care', type: 'health_activity', needsEffect: { health: 20 } });
+    candidates.push({ weight: (isHealthConscious ? 75 : 65) * _hospitalCareBoost, label: 'seeking medical care', type: 'health_activity', needsEffect: { health: 20 } });
   } else if (healthNeed < 50) {
-    candidates.push({ weight: isHealthConscious ? 45 : 35, label: 'health maintenance', type: 'health_activity', needsEffect: { health: 10 } });
+    candidates.push({ weight: (isHealthConscious ? 45 : 35) * _hospitalCareBoost, label: 'health maintenance', type: 'health_activity', needsEffect: { health: 10 } });
   } else if (isHealthConscious && healthNeed < 70) {
-    candidates.push({ weight: 22, label: 'health maintenance', type: 'health_activity', needsEffect: { health: 8 } });
+    candidates.push({ weight: 22 * _hospitalCareBoost, label: 'health maintenance', type: 'health_activity', needsEffect: { health: 8 } });
   }
 
   // ── GYM / FITNESS — activity pressure, not a destination ─────────────────
@@ -1182,6 +1194,16 @@ Deno.serve(async (req) => {
       // Inject world conditions into character as temporary context
       if (worldConditions) {
         character._worldConditions = worldConditions;
+      }
+
+      // When this character last left the hospital — read only for someone whose health is
+      // low enough for a care-seeking choice to exist at all. The stay is something they
+      // lived through; it is never a second health penalty and never a script.
+      if ((character.health_value ?? 80) < 70) {
+        const _discharges = await base44.asServiceRole.entities.SleepTransition
+          .filter({ character_id: character.id, transition_type: 'hospitalized_end' }, '-timestamp', 1)
+          .catch(() => []);
+        character._recentHospitalizationAt = _discharges?.[0]?.timestamp || null;
       }
 
       const resolved = resolveCurrentActivity(character, pendingScheduledEvents, allLocations);

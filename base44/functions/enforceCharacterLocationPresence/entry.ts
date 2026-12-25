@@ -913,6 +913,10 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     }
     const homeLoc = locationMap[homeLocId];
     const wasSleeping = currentStatus === 'sleeping' || currentStatus === 'napping';
+    // A completed discharge ends the hospital stay as a state, so the descriptive activity
+    // that described it ends with it. Leaving "hospitalized" on a discharged character told
+    // every reader — including the character themselves — that they were still a patient.
+    const wasHospitalized = currentStatus === 'hospitalized';
     const canonicalFields = {
       resolved_current_location_id: homeLocId,
       resolved_current_location_name: homeLoc?.name || 'Home',
@@ -931,6 +935,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       traveling_to_location_id: null,
       traveling_to_location_name: null,
     };
+    if (wasHospitalized) canonicalFields.current_activity = '';
     if (wasSleeping) {
       canonicalFields.last_wake_time = etTime.toISOString();
     }

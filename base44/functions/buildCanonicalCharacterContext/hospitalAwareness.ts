@@ -63,10 +63,6 @@ export function hasResolvedHome(character) {
   return { resolved: true, name };
 }
 
-function easternNow() {
-  return new Date(new Date().toLocaleString('en-US', { timeZone: ET }));
-}
-
 function formatEasternMoment(iso) {
   if (!iso) return null;
   const date = new Date(iso);
@@ -86,7 +82,9 @@ function formatStayLength(iso) {
   if (!iso) return null;
   const started = new Date(iso);
   if (Number.isNaN(started.getTime())) return null;
-  const hours = (easternNow().getTime() - started.getTime()) / 3_600_000;
+  // Elapsed time is measured between two instants, so it is the same fact whatever zone
+  // anyone reads it in. Only the printed moments below are put into Eastern Time.
+  const hours = (Date.now() - started.getTime()) / 3_600_000;
   if (!Number.isFinite(hours) || hours < 0) return null;
   const days = Math.floor(hours / 24);
   const remainder = Math.round(hours % 24);

@@ -56,6 +56,9 @@ import { isLocationOpen, toMinutes } from './locationHours.ts';
 import { chooseInternalSpace, worldSpaceScore } from './internalSpaces.ts';
 import { hasExplicitActivityVisit } from './explicitVisit.ts';
 
+// The benefit of a trip actually made for a Health need — applied at the arrival itself.
+import { applyHealthArrivalBenefit } from './healthArrivalBenefit.ts';
+
 // ── PROTECTED ARRIVAL COMMITMENT PREDICATE (read-only) ──────────────────────
 // Whether an authoritative promised-arrival commitment protects this character from
 // non-emergency autonomous relocation. No movement, no commitment writes, no status
@@ -2380,6 +2383,12 @@ Deno.serve(async (req) => {
           spaceId: finalSpace?.spaceId || null,
           spaceName: finalSpace?.spaceName || null,
         });
+        // ── THE TRIP'S OWN BENEFIT ───────────────────────────────────────────
+        // A journey made for Health is the activity: arriving where that care happens pays
+        // the established amount now, on the persisted value, instead of waiting for the
+        // user to open Scenes, for another activity to be chosen, or for the next hourly
+        // pass. Every other need, place and presence is untouched — see the module.
+        const healthArrival = await applyHealthArrivalBenefit(base44, char, finalLocation, top);
         // ── FINANCIAL CONSEQUENCE: fire-and-forget spending trigger ──
         triggerSpendingForDestination(base44, char, finalLocation.id, finalLocation.name, finalLocation.category, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key);
         totalMoved++;
@@ -2388,7 +2397,8 @@ Deno.serve(async (req) => {
           .map(([k, v]) => `${k}(${Math.round(v)})`)
           .join(', ') || `${top.key}(${Math.round(top.value)})`;
         const mandatory = isMandatory ? '[MANDATORY]' : '[optional]';
-        const msg = `${char.name} → ${finalLocation.name} ${mandatory} needs: ${urgentList}`;
+        const healthNote = healthArrival ? ` | ${healthArrival.activity}: health ${healthArrival.health_before} → ${healthArrival.health_after}` : '';
+        const msg = `${char.name} → ${finalLocation.name} ${mandatory} needs: ${urgentList}${healthNote}`;
         moveLog.push(msg);
         console.log(`[autonomousMovement] ✓ ${msg}`);
         if (totalMoved >= MAX_MOVES_PER_RUN) {

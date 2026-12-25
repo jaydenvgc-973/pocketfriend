@@ -1806,8 +1806,11 @@ Deno.serve(async (req) => {
         for (const c of pendingConsequences) {
           try {
             if (c.type === 'er_escalation') {
-              await base44.entities.ScheduledEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_emergency', title: 'Emergency hospitalization', description: `${charName} was hospitalized due to critical health collapse (health: ${c.healthValue}).`, scheduled_time: nowIso, status: 'active', owner_email: ownerEmail });
-              await base44.entities.LifeEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_event', valence: 'negative', severity: 'major', title: 'Emergency hospitalization', description: `${charName} was rushed to the hospital — health collapsed to ${c.healthValue}.`, emotional_impact: 'critical medical event', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['er_escalation', 'hospitalized'] });
+              // The record states what actually happened — the trigger that was met and the
+              // needs as they stood — instead of an assumed threshold.
+              const _why = c.reason || `health ${c.healthValue}`;
+              await base44.entities.ScheduledEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_emergency', title: 'Emergency hospitalization', description: `${charName} was hospitalized — ${_why}`, scheduled_time: nowIso, status: 'active', owner_email: ownerEmail });
+              await base44.entities.LifeEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_event', valence: 'negative', severity: 'major', title: 'Emergency hospitalization', description: `${charName} was rushed to the hospital — ${_why}`, emotional_impact: 'critical medical event', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['er_escalation', 'hospitalized'] });
             } else if (c.type === 'hospital_discharge') {
               await base44.entities.LifeEvent.create({ character_id: char.id, character_name: charName, event_type: 'recovery_event', valence: 'positive', severity: 'moderate', title: 'Discharged from hospital', description: `${charName} recovered enough to leave the hospital and was sent home.`, emotional_impact: 'relieved', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['hospitalized_end', 'discharge', 'sent_home'] });
               // TEMPORARY PATIENT ROOM — the discharge ends the room assignment with the stay.
