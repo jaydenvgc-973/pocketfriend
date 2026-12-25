@@ -88,6 +88,7 @@ export default function SceneMediaArea({
   watchContext,
   onWatchStarted,
   onWatchAnalysisComplete,
+  onWatchPosition,
   onWatchStopped,
   // Display name for watch party narratives
   displayName,
@@ -111,6 +112,7 @@ export default function SceneMediaArea({
           onClose={() => { onToggleWatchVideo?.(); }}
           onStarted={(ctx) => { onWatchStarted?.(ctx); }}
           onAnalysisComplete={({ linkAnalysisContext, linkData, title }) => { onWatchAnalysisComplete?.({ linkAnalysisContext, linkData, title }); }}
+          onWatchPosition={(position) => onWatchPosition?.(position)}
           onStopped={() => onWatchStopped?.()}
         />
       </div>

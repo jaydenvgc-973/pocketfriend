@@ -1,8 +1,11 @@
-import React, { useState } from "react";
-import { X, Play, AlertTriangle, Tv, Loader2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { X, Play, AlertTriangle, Tv, Loader2, Film } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { base44 } from "@/api/base44Client";
 import { sanitizeVideoInput } from "@/lib/videoEmbedSanitizer";
 import { analyzeSharedLinkForCharacter } from "@/lib/analyzeLinkForCharacterContext";
+import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
+import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
 
 /**
  * WatchVideoPanel
@@ -19,13 +22,36 @@ import { analyzeSharedLinkForCharacter } from "@/lib/analyzeLinkForCharacterCont
  *                 (used to add a lightweight scene activity entry)
  *   onStopped — optional callback when the user closes the panel
  */
-export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnalysisComplete }) {
+export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnalysisComplete, onWatchPosition }) {
   const [rawInput, setRawInput] = useState("");
   const [sanitized, setSanitized] = useState(null); // { valid, provider, embedUrl, type }
   const [error, setError] = useState(null);
   const [title, setTitle] = useState("");
   const [videoType, setVideoType] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [televisionVideo, setTelevisionVideo] = useState(null);
+  const [televisionVideos, setTelevisionVideos] = useState([]);
+
+  // The videos actually published to Digi TV, so a room can watch one of those instead of a
+  // pasted link. They play their own uploaded file, and what the characters know of one is
+  // what has actually played so far — never the whole video in advance.
+  useEffect(() => {
+    let alive = true;
+    base44.entities.TelevisionVideo.filter({ is_published: true }, "-published_at", 40)
+      .then((list) => { if (alive) setTelevisionVideos(list || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const startTelevisionVideo = (video) => {
+    setTelevisionVideo(video);
+    onStarted?.({ provider: "digitv", title: video.title, televisionVideo: video });
+    onAnalysisComplete?.({
+      linkAnalysisContext: buildVideoAwarenessContext(video, 0),
+      linkData: { title: video.title },
+      title: video.title,
+    });
+  };
 
   const handleLoad = async () => {
     const result = sanitizeVideoInput(rawInput);
@@ -72,6 +98,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
 
   const handleClose = () => {
     setSanitized(null);
+    setTelevisionVideo(null);
     setRawInput("");
     setTitle("");
     setVideoType("");
@@ -98,7 +125,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
       </div>
 
       {/* Input form — shown until a valid video is loaded */}
-      {!sanitized && (
+      {!sanitized && !televisionVideo && (
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
           <div className="text-center space-y-1">
             <p className="text-sm text-white/90 font-medium">Watch something together</p>
@@ -153,6 +180,39 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
             Characters will understand the video through the same link analysis
             used in Chat — they can discuss what they genuinely learn from it.
           </p>
+
+          {televisionVideos.length > 0 && (
+            <div className="pt-3 border-t border-zinc-800 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <Film className="w-3.5 h-3.5 text-primary" />
+                <p className="text-xs font-medium text-white/90">Or watch something from Digi TV</p>
+              </div>
+              <p className="text-[11px] text-white/45">
+                Uploaded videos play here for everyone. Characters only know what has actually
+                played, so nothing later in the video is spoiled.
+              </p>
+              <div className="space-y-1.5">
+                {televisionVideos.map((video) => (
+                  <button
+                    key={video.id}
+                    onClick={() => startTelevisionVideo(video)}
+                    className="w-full flex items-center gap-2 p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-primary/50 text-left"
+                  >
+                    <span className="w-12 h-8 rounded bg-black overflow-hidden flex-shrink-0">
+                      {video.thumbnail_url
+                        ? <img src={video.thumbnail_url} alt="" className="w-full h-full object-cover" />
+                        : <span className="w-full h-full flex items-center justify-center"><Film className="w-3 h-3 text-white/30" /></span>}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs text-white truncate">{video.title}</span>
+                      <span className="block text-[10px] text-white/45 truncate">{video.performing_artist || "Digi TV"}</span>
+                    </span>
+                    <Play className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -164,8 +224,19 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
         </div>
       )}
 
+      {/* A Digi TV video plays its own uploaded file, and reports how far it has got so what
+          the characters know stays level with what has actually played. */}
+      {televisionVideo && (
+        <div className="flex-1 relative">
+          <TelevisionVideoPlayer
+            video={televisionVideo}
+            onPositionChange={(position) => onWatchPosition?.(position)}
+          />
+        </div>
+      )}
+
       {/* Video player — iframe for providers, video tag for direct media */}
-      {sanitized && (
+      {sanitized && !televisionVideo && (
         <div className="flex-1 relative">
           {sanitized.type === "iframe" ? (
             <iframe

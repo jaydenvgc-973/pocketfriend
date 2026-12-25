@@ -1,15 +1,27 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import { ArrowLeft, Tv, Loader2 } from "lucide-react";
+import { ArrowLeft, Tv, Loader2, Plus } from "lucide-react";
 import ProgramGuide from "@/components/television/ProgramGuide";
 import TelevisionPlayer from "@/components/television/TelevisionPlayer";
+import TelevisionVideoLibrary from "@/components/television/video/TelevisionVideoLibrary";
+import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
+import VideoUploadForm from "@/components/television/video/VideoUploadForm";
+import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
+import { Button } from "@/components/ui/button";
+
+const VIDEO_ADMINS = ["murqart@gmail.com", "adobevgc@gmail.com"];
 
 /**
  * Television — the set, opened on its own.
  *
  * The same programs the Watch Party plays, from the same records. Opening a program here
  * changes nothing in the world: it is watched, not performed.
+ *
+ * Videos uploaded by an administrator sit alongside the generated programming in the same
+ * guide. Playing one plays the uploaded file itself, and what has played is what the channel
+ * knows of it — the observations below the picture are the ones taken from the video's own
+ * frames, so nothing about a later moment is known before it happens.
  */
 export default function Television() {
   const navigate = useNavigate();
@@ -17,11 +29,29 @@ export default function Television() {
   const requestedProgramId = searchParams.get("program");
 
   const [me, setMe] = useState(null);
+  const [characters, setCharacters] = useState([]);
   const [programs, setPrograms] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(null);
   const [active, setActive] = useState(null);
+  const [activeVideo, setActiveVideo] = useState(null);
+  const [videoPosition, setVideoPosition] = useState(0);
+  const [showUpload, setShowUpload] = useState(false);
+  const [editingVideo, setEditingVideo] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState(null);
+
+  const loadVideos = async (user) => {
+    if (!user) return [];
+    const [published, mine] = await Promise.all([
+      base44.entities.TelevisionVideo.filter({ is_published: true }, "-published_at", 100).catch(() => []),
+      base44.entities.TelevisionVideo.filter({ uploaded_by_email: user.email }, "-created_date", 100).catch(() => []),
+    ]);
+    const merged = new Map();
+    [...(published || []), ...(mine || [])].forEach((video) => { if (video?.id) merged.set(video.id, video); });
+    return Array.from(merged.values());
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +59,7 @@ export default function Television() {
       const user = await base44.auth.me().catch(() => null);
       if (cancelled) return;
       setMe(user);
+
       // The schedule holds this account's own programming plus the community broadcasts
       // shared across accounts, so a completed community event's broadcast is reachable
       // from any account that can see the event.
@@ -41,6 +72,17 @@ export default function Television() {
         : [];
       if (cancelled) return;
       setPrograms(list);
+
+      const isVideoAdmin = !!user && VIDEO_ADMINS.includes(String(user.email || "").toLowerCase());
+      if (isVideoAdmin) {
+        const all = await base44.entities.Character.list("name", 400).catch(() => []);
+        if (!cancelled) setCharacters((all || []).filter((c) => c?.life_status !== "deceased"));
+      }
+
+      const videoList = await loadVideos(user);
+      if (cancelled) return;
+      setVideos(videoList);
+
       if (requestedProgramId) {
         const found = list.find((p) => p.id === requestedProgramId)
           || await base44.entities.TelevisionProgram.get(requestedProgramId).catch(() => null);
@@ -51,6 +93,8 @@ export default function Television() {
     return () => { cancelled = true; };
   }, [requestedProgramId]);
 
+  const isAdmin = !!me && VIDEO_ADMINS.includes(String(me.email || "").toLowerCase());
+
   const generate = async (kind) => {
     setGenerating(kind);
     setError(null);
@@ -60,6 +104,7 @@ export default function Television() {
       if (program) {
         setPrograms((current) => [program, ...current.filter((p) => p.id !== program.id)]);
         setActive(program);
+        setActiveVideo(null);
       } else {
         setError(response.data?.error || "That program could not be put on air.");
       }
@@ -69,30 +114,117 @@ export default function Television() {
     setGenerating(null);
   };
 
+  const playVideo = (video) => {
+    setActive(null);
+    setActiveVideo(video);
+    setVideoPosition(0);
+  };
+
+  const togglePublish = async (video) => {
+    const action = video.is_published ? "unpublish" : "publish";
+    const response = await base44.functions.invoke("manageTelevisionVideo", { action, id: video.id }).catch(() => null);
+    const updated = response?.data?.video;
+    if (updated) setVideos((current) => current.map((v) => (v.id === updated.id ? updated : v)));
+  };
+
+  const removeVideo = async (video) => {
+    await base44.functions.invoke("manageTelevisionVideo", { action: "delete", id: video.id }).catch(() => null);
+    setVideos((current) => current.filter((v) => v.id !== video.id));
+    if (activeVideo?.id === video.id) setActiveVideo(null);
+    setConfirmDeleteId(null);
+  };
+
+  const refreshAfterSave = async () => {
+    const list = await loadVideos(me);
+    setVideos(list);
+    setShowUpload(false);
+    setEditingVideo(null);
+  };
+
+  // What the channel has actually observed of the video up to the moment it has reached.
+  const awareness = activeVideo ? buildVideoAwarenessContext(activeVideo, videoPosition) : "";
+  const observedCount = activeVideo
+    ? (activeVideo.analysis?.segments || []).filter((s) => Number(s.start) <= videoPosition + 1.5).length
+    : 0;
+
   return (
     <div className="min-h-screen bg-background">
       <div className="sticky top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border px-3 py-2.5 flex items-center gap-2">
-        <button onClick={() => navigate(-1)} className="text-muted-foreground hover:text-foreground" title="Back">
+        <button onClick={() => navigate(-1)} className="p-2 min-h-11 min-w-11 flex items-center justify-center text-muted-foreground hover:text-foreground" aria-label="Back">
           <ArrowLeft className="w-5 h-5" />
         </button>
         <Tv className="w-4 h-4 text-primary" />
         <div className="flex-1 min-w-0">
           <h1 className="text-sm font-bold text-foreground">Television</h1>
-          <p className="text-[10px] text-muted-foreground">{me?.email ? "Your schedule" : ""}</p>
+          <p className="text-xs text-muted-foreground">{me?.email ? "Your schedule" : ""}</p>
         </div>
+        {isAdmin && (
+          <Button size="sm" variant="outline" className="rounded-lg" onClick={() => { setEditingVideo(null); setShowUpload(true); }}>
+            <Plus className="w-3.5 h-3.5 mr-1" /> Video
+          </Button>
+        )}
       </div>
 
       <div className="p-3 space-y-3 max-w-2xl mx-auto">
+        {activeVideo && (
+          <div className="rounded-2xl overflow-hidden border border-border bg-black">
+            <div className="relative aspect-video">
+              <TelevisionVideoPlayer
+                video={activeVideo}
+                onClose={() => { setActiveVideo(null); setVideoPosition(0); }}
+                onPositionChange={setVideoPosition}
+              />
+            </div>
+            <div className="px-3 py-2 bg-card">
+              <p className="text-sm font-semibold text-foreground">{activeVideo.title}</p>
+              <p className="text-xs text-muted-foreground">
+                {activeVideo.performing_artist || "Digi TV"}
+                {activeVideo.duration_seconds ? ` · ${Math.round(activeVideo.duration_seconds / 60)} min` : ""}
+              </p>
+              {observedCount > 0 && (
+                <details className="mt-1.5">
+                  <summary className="text-xs text-primary cursor-pointer">
+                    What the channel has noticed so far ({observedCount})
+                  </summary>
+                  <p className="mt-1 text-xs text-muted-foreground whitespace-pre-line">{awareness}</p>
+                </details>
+              )}
+            </div>
+          </div>
+        )}
+
         {active && (
           <div className="rounded-2xl overflow-hidden border border-border bg-black">
             <div className="relative aspect-video">
               <TelevisionPlayer program={active} onClose={() => setActive(null)} />
             </div>
             <div className="px-3 py-2 bg-card">
-              <p className="text-xs font-semibold text-foreground">{active.title}</p>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-sm font-semibold text-foreground">{active.title}</p>
+              <p className="text-xs text-muted-foreground">
                 {active.channel}{active.air_date ? ` · ${active.air_date}` : ""}
               </p>
+            </div>
+          </div>
+        )}
+
+        {isAdmin && (showUpload || editingVideo) && (
+          <VideoUploadForm
+            video={editingVideo}
+            characters={characters}
+            onSaved={refreshAfterSave}
+            onCancel={() => { setShowUpload(false); setEditingVideo(null); }}
+          />
+        )}
+
+        {isAdmin && confirmDeleteId && (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
+            <p className="text-sm text-foreground">Remove this video from Digi TV?</p>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" className="flex-1 rounded-lg" onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
+              <Button size="sm" variant="destructive" className="flex-1 rounded-lg"
+                onClick={() => removeVideo(videos.find((v) => v.id === confirmDeleteId))}>
+                Remove
+              </Button>
             </div>
           </div>
         )}
@@ -106,12 +238,22 @@ export default function Television() {
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <ProgramGuide
-            programs={programs}
-            generating={generating}
-            onGenerate={generate}
-            onPlay={setActive}
-          />
+          <>
+            <TelevisionVideoLibrary
+              videos={videos}
+              isAdmin={isAdmin}
+              onPlay={playVideo}
+              onEdit={(video) => { setShowUpload(false); setEditingVideo(video); }}
+              onDelete={(video) => setConfirmDeleteId(video.id)}
+              onTogglePublish={togglePublish}
+            />
+            <ProgramGuide
+              programs={programs}
+              generating={generating}
+              onGenerate={generate}
+              onPlay={(program) => { setActiveVideo(null); setActive(program); }}
+            />
+          </>
         )}
       </div>
     </div>

@@ -395,6 +395,9 @@ export function sanitizeVideoInput(rawInput) {
  * Characters receive ONLY this metadata — never the playable URL.
  */
 export function buildWatchContextLabel({ provider, title, videoType }) {
+  // A Digi TV video carries its own, richer context — what has actually played so far — so
+  // this generic label gives way to it instead of being preferred over it.
+  if (provider === "digitv") return "";
   const parts = [];
   if (title) parts.push(`Title/label: "${title}"`);
   if (provider && provider !== "direct") parts.push(`Source: ${provider}`);

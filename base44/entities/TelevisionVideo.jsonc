@@ -1,0 +1,286 @@
+{
+  "name": "TelevisionVideo",
+  "type": "object",
+  "description": "One video actually uploaded to Digi TV by an authorized administrator: a music video, a performance, an interview, a film, an episode, a documentary or a broadcast. It is the real video file, played inside the app, never a description or a still standing in for one. The record also carries what the video was understood to contain \u2014 observations made from the video's own pictures and its own audio, kept with their timestamps \u2014 which is what characters watching it can actually notice. Administrator-entered information (title, lyrics, credits, description) is preserved exactly as entered and is never overwritten by that analysis.",
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.is_published": true
+        },
+        {
+          "data.uploaded_by_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "The video's title, exactly as the administrator entered it."
+    },
+    "video_type": {
+      "type": "string",
+      "enum": [
+        "music_video",
+        "live_performance",
+        "interview",
+        "entertainment_special",
+        "commercial",
+        "movie",
+        "television_episode",
+        "documentary",
+        "news_broadcast",
+        "other"
+      ],
+      "enumColors": [
+        "pink",
+        "purple",
+        "blue",
+        "yellow",
+        "gray",
+        "green",
+        "purple",
+        "teal",
+        "orange",
+        "gray"
+      ],
+      "description": "What kind of video this is. The type decides the category it is placed in on Digi TV; a music video is placed in Entertainment."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "entertainment",
+        "film",
+        "documentary",
+        "news",
+        "talk",
+        "lifestyle",
+        "sports",
+        "other"
+      ],
+      "enumColors": [
+        "purple",
+        "green",
+        "teal",
+        "orange",
+        "blue",
+        "pink",
+        "yellow",
+        "gray"
+      ],
+      "description": "The Digi TV category the video is placed in, derived from its type by the server. It is stored so the guide groups videos without re-deriving anything."
+    },
+    "description": {
+      "type": "string",
+      "description": "The administrator's own description of the video's visual storytelling, setting, actions, symbolism and anything else they want understood. Kept exactly as entered and never replaced by the automated analysis."
+    },
+    "song_title": {
+      "type": "string",
+      "description": "Music videos only: the song's title, as entered."
+    },
+    "performing_artist": {
+      "type": "string",
+      "description": "Music videos only: the performing artist, as entered. Never inferred from the songwriter credits."
+    },
+    "featured_artists": {
+      "type": "string",
+      "description": "Music videos only: featured artists, exactly as entered."
+    },
+    "songwriters": {
+      "type": "string",
+      "description": "Music videos only: the songwriter credits exactly as entered, as free text so one writer, several writers, or a writer with no character record can all be credited. Empty means the credits are not recorded \u2014 never inferred from the performing artist."
+    },
+    "lyrics": {
+      "type": "string",
+      "description": "Music videos only: the complete lyrics, preserving the administrator's own line breaks, verses, choruses and bridges. Never rewritten by analysis."
+    },
+    "characters": {
+      "type": "array",
+      "default": [],
+      "description": "The established characters this video concerns, each carrying their canonical character id \u2014 no duplicate character is ever created by associating one. A character here is who appears in the video, not a claim about their real personal life.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "primary_performer",
+              "featured",
+              "appearing"
+            ],
+            "enumColors": [
+              "purple",
+              "pink",
+              "blue"
+            ],
+            "description": "primary_performer = the artist the video is built around. featured = a credited featured performer. appearing = anyone else who appears."
+          }
+        },
+        "required": [
+          "character_id"
+        ]
+      }
+    },
+    "thumbnail_url": {
+      "type": "string",
+      "description": "The cover image for the video, uploaded or selected by the administrator."
+    },
+    "video_file_uri": {
+      "type": "string",
+      "description": "The uploaded video file, stored privately in this app's file storage. A private file uri, never a URL: a signed link is minted for playback only."
+    },
+    "video_file_name": {
+      "type": "string",
+      "description": "The uploaded file's own name, kept for display."
+    },
+    "mime_type": {
+      "type": "string"
+    },
+    "duration_seconds": {
+      "type": "number",
+      "description": "The video's own length, read from the file itself."
+    },
+    "is_published": {
+      "type": "boolean",
+      "default": false,
+      "description": "True once an administrator publishes it. A published video is available to every account on Digi TV; an unpublished one is only visible to administrators."
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "uploaded_by_email": {
+      "type": "string"
+    },
+    "analysis_frames": {
+      "type": "array",
+      "default": [],
+      "description": "The stills actually taken from the uploaded video file, each at its own real timestamp, kept so the video never has to be re-decoded to be re-examined. They describe the file they were taken from: replacing the file replaces them.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "t": {
+            "type": "number",
+            "description": "Seconds into the video this frame was taken at."
+          },
+          "file_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "file_uri"
+        ]
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "description": "What was actually observed in the uploaded video. Written only by the analysis pathway, never by hand, and never allowed to overwrite the administrator's own title, credits, lyrics or description.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "none",
+            "analyzing",
+            "complete",
+            "failed"
+          ],
+          "enumColors": [
+            "gray",
+            "yellow",
+            "green",
+            "red"
+          ],
+          "default": "none"
+        },
+        "analyzed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source_file_uri": {
+          "type": "string",
+          "description": "The exact file the analysis was made from. A different file means the analysis no longer describes what plays, so it is redone."
+        },
+        "transcript": {
+          "type": "string",
+          "description": "The words actually audible in the video \u2014 spoken dialogue and sung lyrics \u2014 taken from the video's own audio. Words only: it does not describe instrumentation, vocal tone or tempo."
+        },
+        "segments": {
+          "type": "array",
+          "default": [],
+          "description": "The video in order, each entry one moment of it with the time it happens at. This is what lets a character notice something at the moment it is actually happening rather than knowing the whole video from the start.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number",
+                "description": "Seconds into the video."
+              },
+              "end": {
+                "type": "number"
+              },
+              "visual": {
+                "type": "string",
+                "description": "What is actually on screen at this point, observed from the video's own frames."
+              },
+              "audio": {
+                "type": "string",
+                "description": "What is actually audible at this point, observed from the video's own audio."
+              },
+              "note": {
+                "type": "string",
+                "description": "How the pictures and the sound relate at this moment, when they do."
+              }
+            },
+            "required": [
+              "start"
+            ]
+          }
+        },
+        "visual_summary": {
+          "type": "string",
+          "description": "The video as a whole, visually."
+        },
+        "audio_summary": {
+          "type": "string",
+          "description": "The video as a whole, audibly."
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "required": [
+    "title",
+    "video_type",
+    "uploaded_by_email"
+  ]
+}
