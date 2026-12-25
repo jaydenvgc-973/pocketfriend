@@ -92,6 +92,29 @@ const T = {
   MENTAL_MILD:      70,   // 60-70 = mild concern, gentle check-in
 };
 
+// ── ADMISSION REPORTING ───────────────────────────────────────────────────────
+// What a hospitalization is recorded as. The reason is the condition that actually
+// satisfied the admission criteria — the individual critical threshold, or the existing
+// combined critical-needs pathway — together with the needs as they stood at that moment,
+// BEFORE the one-time stabilization is applied. A combined admission is never reported as
+// "Health reached 15", because that is not the condition that put the character there.
+// Nothing here changes an admission calculation, a threshold or the stabilization amount.
+function describeHospitalizationTrigger(needs) {
+  const round = (v) => Math.round(v);
+  const snapshot = `Needs at admission: health ${round(needs.health)}, hunger ${round(needs.hunger)}, `
+    + `energy ${round(needs.energy)}, social ${round(needs.social)}, mental ${round(needs.mental)}, `
+    + `hygiene ${round(needs.hygiene)}, comfort ${round(needs.comfort)}.`;
+  if (needs.health <= T.HEALTH_ER) {
+    return `Health reached ${round(needs.health)} — at or below the individual critical threshold of ${T.HEALTH_ER}. ${snapshot}`;
+  }
+  const companions = [
+    needs.hunger < T.HEALTH_CRITICAL ? `hunger ${round(needs.hunger)}` : null,
+    needs.energy < T.HEALTH_CRITICAL ? `energy ${round(needs.energy)}` : null,
+  ].filter(Boolean).join(' and ');
+  return `Combined critical needs — health ${round(needs.health)} at or below ${T.HEALTH_CRITICAL} `
+    + `together with ${companions || 'another critical need'} below ${T.HEALTH_CRITICAL}. ${snapshot}`;
+}
+
 function isOnShift(character, locationMap) {
   // CRITICAL: Always use America/New_York — UTC is forbidden for schedule logic
   const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
@@ -1526,11 +1549,14 @@ Deno.serve(async (req) => {
           (char.resolved_location_type || '').toLowerCase() !== 'medical';
         if ((newNeeds.health <= T.HEALTH_ER || compoundCrisisHealth) &&
             (char.resolved_presence_status !== 'hospitalized' || _staleHospitalLocation)) {
+          // The condition that actually triggered this admission, with the needs as they
+          // stand right now — before the authority applies the one-time stabilization.
+          const _admissionReason = describeHospitalizationTrigger(newNeeds);
           transitionCandidates.push({
             priority: 1,
             payload: { resolved_presence_status: 'hospitalized', current_activity: 'hospitalized — health collapsed' },
-            transition: _staleHospitalLocation ? null : { transition_type: 'hospitalized_start', from_status: char.resolved_presence_status || 'unknown', to_status: 'hospitalized', authority: 'energy_medical', reason: `Health reached ${Math.round(newNeeds.health)} (threshold ${T.HEALTH_ER}).`, verified_higher_priority_interrupt: true, interrupt_reason: 'health_critical_15' },
-            consequence: _staleHospitalLocation ? null : { type: 'er_escalation', healthValue: Math.round(newNeeds.health) },
+            transition: _staleHospitalLocation ? null : { transition_type: 'hospitalized_start', from_status: char.resolved_presence_status || 'unknown', to_status: 'hospitalized', authority: 'energy_medical', reason: _admissionReason, verified_higher_priority_interrupt: true, interrupt_reason: 'health_critical_15' },
+            consequence: _staleHospitalLocation ? null : { type: 'er_escalation', healthValue: Math.round(newNeeds.health), reason: _admissionReason },
           });
         }
 

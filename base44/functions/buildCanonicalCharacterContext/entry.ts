@@ -32,6 +32,7 @@ import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { hotelAccommodationBlock } from './hotelAccommodation.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
+import { buildHospitalizationAwarenessLines, loadRecordedAdmission } from './hospitalAwareness.ts';
 import { buildReligionBlock } from './religionBlock.ts';
 import { relationshipAndResidencyBlock, resolveViewerContext } from './relationshipContext.ts';
 import { buildJobApplicationBlock } from './jobApplications.ts';
@@ -612,6 +613,7 @@ function buildHardFacts(character, hasActiveStoryEvent = false, employmentWorkpl
   // The authority (enforceCharacterLocationPresence) is the sole writer that
   // resolves schedule conflicts before committing canonical state.
   const rp = character.resolved_presence_status || '';
+  if (rp === 'hospitalized') lines.push(...buildHospitalizationAwarenessLines(character));
   const dbIsSleeping = rp === 'sleeping' || rp === 'napping';
   const dbIsPassedOut = rp === 'passed_out';
 
@@ -1409,6 +1411,7 @@ Deno.serve(async (req) => {
       const _pet = _petRows?.[0]?.pet || null;
       if (_pet && (_pet.pet_type || _pet.pet_type_custom || _pet.name)) character = { ...character, pet: _pet };
     } catch (_) { /* no pet on record */ }
+    if (character.resolved_presence_status === 'hospitalized') character = { ...character, hospital_admission: await loadRecordedAdmission(base44, character) };
 
     // ── EXISTING REAL-WORLD INTELLIGENCE ────────────────────────────────────
     // world_context_cache and daily_weather_cache are fetched daily by
