@@ -24,7 +24,7 @@ export async function isDuplicateDevelopment({ candidatePremise, candidateArea, 
 
   try {
     const res = await base44.integrations.Core.InvokeLLM({
-      prompt: `Judge whether a new story development reuses a development that already happened in this conversation.
+      prompt: `Judge whether a new story development is THE SAME DEVELOPMENT as one that already happened in this conversation.
 
 DEVELOPMENTS ALREADY USED IN THIS CONVERSATION:
 ${priorBeats.substring(0, 2400)}
@@ -33,33 +33,34 @@ NEW DEVELOPMENT UNDER REVIEW:
 premise: ${candidatePremise}
 area of life: ${candidateArea || '(unspecified)'}
 
-Answer three questions.
+Answer two questions.
 
-1. same_situation — is the same KIND of thing happening again, such that one could be described as the other with substitutions? A different name, relative, object, appliance, room, street, phone number, or wording is NOT a difference.
+1. same_development — could this development and one above be described as the same situation with substitutions? A different name, relative, object, appliance, room, street, phone number, amount, or wording is NOT a difference. "A stranger accuses her of theft" and "another stranger accuses her of theft" are the same development. "A billing notice for a procedure she never had" and "a consent form for a surgery she already had" are the same development.
 
-2. same_concern_family — does it belong to a concern family that a prior development already used? The families are: money trouble; medical trouble or medical news; an unexpected or estranged relative or old acquaintance appearing; theft, burglary or loss; a stranger accusing, confronting or mistaking them; something in the home or building breaking; an official, legal or institutional notice changing their situation; work or job trouble; an animal; being impersonated or a record of them being wrong; an argument or scene between other people around them; a public embarrassment; being contacted by mistake or included by mistake; a building-wide disturbance or emergency response; an institution or procedure producing a wrong, absurd, or unjust result; conflicting motivations between people who are each acting reasonably; a hidden circumstance or confident false assumption surfacing; two unrelated errors or decisions meeting; a decision made elsewhere arriving as a consequence; a system that was supposed to protect them failing, delaying, concealing, or making things worse. Two beats from one family are the same storyline even when the details differ.
+2. advances_open_thread — does it genuinely move an already-open thread forward with new information, the next step, a consequence that had not happened yet, or the same thread getting worse? A retelling of the same problem is not advancing.
 
-3. advances_open_thread — does it genuinely move an already-open thread forward with new information, the next step, or a consequence that had not happened yet? A repeat of the same problem is not advancing, even if the wording is new.
+DO NOT treat any of the following as duplication. They are explicitly allowed:
+• The same or comparable SEVERITY as an earlier development. Two different developments may both be devastating.
+• The same AREA OF LIFE, concern family, or broad category as an earlier development, when the development itself is different. Two unrelated medical events are two developments.
+• Escalation of an open thread, or the next consequence of an earlier event.
 
-A duplicate is: same_situation is true, OR (same_concern_family is true AND advances_open_thread is false).
+A duplicate is ONLY: same_development is true AND advances_open_thread is false.
 
 Return JSON only.`,
       model: 'gemini_3_flash',
       response_json_schema: {
         type: 'object',
         properties: {
-          same_situation: { type: 'boolean' },
-          same_concern_family: { type: 'boolean' },
+          same_development: { type: 'boolean' },
           advances_open_thread: { type: 'boolean' },
           reason: { type: 'string' },
         },
-        required: ['same_situation', 'same_concern_family', 'advances_open_thread'],
+        required: ['same_development', 'advances_open_thread'],
       },
     });
 
     if (!res) return false;
-    return res.same_situation === true
-      || (res.same_concern_family === true && res.advances_open_thread !== true);
+    return res.same_development === true && res.advances_open_thread !== true;
   } catch (err) {
     // The check never blocks generation — it only skips the extra attempt.
     console.warn('[dramaPremiseGate] Check skipped:', err.message);

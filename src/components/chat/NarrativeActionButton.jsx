@@ -7,6 +7,17 @@ import { buildExtendedNarrativeExampleContext } from "@/lib/narrativeScenarioExa
 import { isDuplicateDevelopment } from "@/lib/dramaPremiseGate";
 import { isRepeatedSerenity } from "@/lib/serenityPremiseGate";
 import { DRAMA_IMAGINATION_LENS, SERENITY_IMAGINATION_LENS } from "@/lib/narrativeImaginationLenses";
+import {
+  DEVELOPMENT_SIGNIFICANCE_RULE,
+  ACTUAL_DEVELOPMENT_RULE,
+  DRAMA_SIGNIFICANCE_STANDARD,
+  DRAMA_RESTORED_RANGE,
+  SERENITY_SIGNIFICANCE_STANDARD,
+  SERENITY_RESTORED_RANGE,
+  EQUAL_RANGE_DOCTRINE,
+  STRANGER_THAN_FICTION_LATITUDE,
+  AUTONOMY_WITHOUT_SUPPRESSION,
+} from "@/lib/narrativeActionStandards";
 import { buildTemporalState, buildTemporalContextBlock } from "@/lib/temporalStateEngine";
 import { buildCharacterInScene } from "@/lib/chatSceneCharacter";
 import { getUnitForCharacter, getUnitLabel } from "@/lib/residentialUnits";
@@ -20,8 +31,8 @@ const INTENT_OPTIONS = [
   { id: "confront",   label: "Confront",     emoji: "⚡", description: "Tension or emotional confrontation" },
   { id: "spend_time", label: "Spend Time",   emoji: "🕰️", description: "Hang out, just be present" },
   { id: "check_in",   label: "Check In",     emoji: "💬", description: "See how you're doing" },
-  { id: "drama",      label: "Insert Drama", emoji: "🎭", description: "Something unexpected happens" },
-  { id: "serenity",   label: "Insert Serenity", emoji: "🌤️", description: "Something good or quietly pleasant" },
+  { id: "drama",      label: "Insert Drama", emoji: "🎭", description: "Something genuinely dramatic happens" },
+  { id: "serenity",   label: "Insert Serenity", emoji: "🌤️", description: "Something genuinely good happens" },
 ];
 
 export default function NarrativeActionButton({
@@ -140,7 +151,7 @@ CONTINUATION RULES:
 • Do NOT restate, re-describe, or reset them.
 • Continue from the CURRENT emotional/physical state they established.
 • If the last beat established tension — maintain or escalate it, do not suddenly reset to calm.
-• If the last beat established calm — do not suddenly inject unearned drama.
+• If the last beat established calm — do not suddenly inject unearned drama. (This line does NOT apply to Insert Drama or Insert Serenity: the account holder selecting either Action is itself the authorization, and a development never has to be earned.)
 • If the last beat ended with a physical action — begin from AFTER that action resolves.
 • These beats are from the CURRENT conversation only. Do NOT retrieve or resume
   scenes from older conversations, earlier days, or different locations.
@@ -453,23 +464,34 @@ WHAT THIS SELECTION IS:
 • It does NOT need foreshadowing. The conversation does not have to be about the subject first.
 • It is an EVENT that happened — not a mood, not a reflection, not a dramatic retelling of the current exchange.
 • It must leave the situation OPEN. Introduce it, do not resolve it. No aftermath, no clean ending, no full account of the consequences.
+${DEVELOPMENT_SIGNIFICANCE_RULE}
+${DRAMA_SIGNIFICANCE_STANDARD}
+${ACTUAL_DEVELOPMENT_RULE}
 
 WHAT THIS SELECTION IS NOT:
 ✗ A restatement, summary, or heightened description of what the conversation is already about
-✗ The same category of event as the previous Action narrative in this conversation
+✗ The same development as an earlier beat, retold with different names, objects, people or wording
 ✗ An event that contradicts the authoritative location, presence, health, confinement, work, school, or relationship facts above
 ✗ A resolution. Do not resolve the complication inside this narrative.
-✗ An emergency every time. Most selections are not catastrophes.
-✗ An argument, confrontation, or emergency by default. Those are three kinds of development among many and must not become the usual shape of this Action.
+✗ Ordinary workplace, household or social business presented as drama: straightening a display while hungry, a customer making an ambiguous remark, a wig slipping, a queue forming, a phone buzzing, a task taking longer than expected
+✗ A minor inconvenience, a vague unease, or an unanswered question offered as though it were a dramatic event
+✗ A description of the character's Life Needs (hunger, fatigue, hygiene) as the development itself. Needs may colour the surrounding circumstances; they are never the event.
 
-RANGE — WHAT THE SPREAD LOOKS LIKE (illustration, never a menu):
-These categories exist only to show how wide the range is. They are not options to pick from, and the strongest outcome is usually something not described here.
-• Disruption arriving from outside: a disturbance in the street or building, an argument between people the character does not know, a procession or vehicle breaking down, power failing mid-conversation, something falling during a meal, a delivery opened by mistake with something private inside, a neighbour accusing them of something they did not do.
-• Workplace situations: a coworker breaking down in a meeting, a customer's scene, a message sent to the wrong thread, a shared space failing and turning people against each other, an important visitor arriving while everything is going wrong, two people discovering an awkward overlap.
-• Messages and social conflict: a stranger claiming to know something about someone close to them, an old photograph arriving with an unresolved accusation attached, being added by mistake to a thread about themselves, an apology for something they do not remember, a message meant for someone else, someone from years ago appearing and demanding to be heard.
-• Embarrassment: an alarm sounding as they leave a shop with something they own, a chair giving way, a call left unmuted, a stain noticed too late, a door that will not open, being seen in a state they would not have chosen.
-• Strange or serious: police asking about a previous occupant, a storage space someone else has been emptying, someone collapsing nearby, a building-wide commotion with emergency services, an unfamiliar letter about something from their childhood, being told they appear in something they never attended.
-Each category above is one way in, not a box. An invented development that fits none of them is preferred to a recombined one that fits one too exactly.
+${DRAMA_RESTORED_RANGE}
+${EQUAL_RANGE_DOCTRINE}
+${STRANGER_THAN_FICTION_LATITUDE}
+
+SMALLER DEVELOPMENTS EXIST, BUT THEY DO NOT SATISFY THIS SELECTION ON THEIR OWN:
+The kinds of developments below are legitimate parts of life and may appear inside a larger
+development, but each of them, by itself, is a failure of this Action — and this is exactly
+what this Action has been producing instead of drama: a disturbance in the street, an
+argument between people the character does not know, a vehicle breaking down, power failing,
+something falling during a meal, a delivery opened by mistake, a neighbour's mild accusation,
+a coworker getting emotional in a meeting, a customer's minor scene, a message sent to the
+wrong thread, an awkward overlap discovered, a chair giving way, a call left unmuted, a stain
+noticed too late, a door that will not open, police asking about a previous occupant, an
+unfamiliar letter about their childhood. Treat these as the floor of this Action, never its
+target — and never as a substitute for a development that actually matters.
 ${DRAMA_IMAGINATION_LENS}
 PLAUSIBILITY ANCHOR — authoritative state outranks any example:
 • Location (including a rabbit hole or a specific zone) decides what is possible here. Do not relocate the character, do not place them inside a business they are not in, and do NOT announce their address or narrate the location name just because it is known.
@@ -494,34 +516,37 @@ BODY-AWARE RULES:
 • A pregnancy scare is NEVER a confirmed pregnancy. Do not state or imply a confirmed pregnancy, a certain positive test, or an existing pregnancy record.
 • Match anatomy, age, and established relationship facts. Do not invent a partner who does not exist.
 
-ORIGINALITY AND NON-REPETITION — the most common failure of this Action:
-Every situation mentioned anywhere in this prompt is an ILLUSTRATION of range, never a menu. They exist to show how wide and unpredictable real life is — not to be selected from, rotated through, or completed like a checklist. The strongest outcome is usually one that is not mentioned here at all. Invent.
+ORIGINALITY AND NON-REPETITION — CORRECTLY SCOPED:
+The failure this Action must avoid is THE SAME DEVELOPMENT RETURNING — not intensity.
+Every situation mentioned anywhere in this prompt is reference material: draw inspiration
+from it, develop variations of it, combine compatible ones, or invent something that
+resembles none of it. The possibilities extend far beyond anything listed here.
 
 STEP A — NAME THE PREMISE BEFORE YOU WRITE (silently, every time):
 Reduce the event you are about to write to one plain sentence of underlying premise — "someone shows up unannounced", "a medical result changes something", "a machine fails", "money is wrong", "an official notice arrives", "a stranger accuses them", "a discovery makes them question something".
 Reduce each development already present in the beats and conversation above the same way, then compare PREMISES, not wording.
-• If your premise already appears among those beats → discard it and invent a different premise.
-• THE AREA TEST — apply it as well: name the AREA OF LIFE the event comes from — health and medical care, money and banking, housing and tenancy, work and employment, family, legal and official, institutions and records, romance, friendship and social life, possessions and property, travel and transport, public space and neighbours, other people's conflicts, strangers and the street. If an earlier beat already came from that area, the area is spent: take another one, even when your premise sentence for it looks different.
-• THE FAMILY TEST — the stories that repeat most are these: money trouble; medical trouble or medical news; an unexpected or estranged relative or old acquaintance appearing; theft, burglary or loss; a stranger accusing, confronting or mistaking them; something in the home or building breaking; an official, legal or institutional notice changing their situation; work or job trouble; an animal; a record of them being wrong; an argument or scene erupting between people around them; a public embarrassment; a building-wide disturbance. If a beat above already used one of these, that storyline is spent for now — choose something that is not any of them.
+• If your premise is the SAME DEVELOPMENT as one of those beats → discard it and invent a different development.
 • COSMETIC VARIATION TEST: if one noun could be swapped to turn your event into an earlier beat, it is the same development. "A billing notice for a procedure she never had" and "a consent form for a surgery she already had" are ONE development, not two. "A stranger accuses her" and "another stranger accuses her" are one development, not two. Failing this test means rewrite, not reword.
 • A new name, a new object, a new room, a different stranger, a different relative, or a different appliance is NOT a new development. If the underlying situation is the same, discard it.
-• If the last development used the same broad category, choose a different category unless nothing else is plausible here.
-• The most overused defaults are: a knock at the door, a call or text arriving, someone showing up unannounced, a confrontation, and an appliance, pipe, machine, or part of the building failing. Treat all of them as overused, not as options — and never use the same one twice in a conversation.
+• THE AREA OF LIFE IS NOT SPENT. A second development from the same area — health, money, work, family, property, the street, institutions — is fully allowed when it is a genuinely different development. Two unrelated medical events are two developments. Never refuse a development because an earlier beat shared its area, its broad category, or its severity.
+• ESCALATION AND CONTINUATION ARE ENCOURAGED. If a thread is open, the next development may raise its stakes, deliver its consequence, or follow it somewhere worse. Comparable intensity to an earlier beat is not duplication. Similar severity does not establish narrative duplication: two entirely different circumstances may be equally devastating.
+• A knock at the door, a call arriving, someone showing up unannounced, a confrontation, and a machine or part of a building failing are all legitimate developments. None of them is banned. The prohibition is on using the same development twice in one conversation, never on the kind of thing it is.
 
-STEP B — VARY MORE THAN THE EVENT:
-Change the CATEGORY of the situation, the SEVERITY, and the TONE.
-• Severity is chosen deliberately: an eye-roll, an inconvenience, an awkward moment, a real problem, and a life change are all valid. Do not escalate to an emergency by default.
+STEP B — VARY THE DEVELOPMENT, NOT ITS SUBSTANCE:
+Change the CATEGORY, the TONE and the MAGNITUDE between selections.
+• Magnitude is chosen deliberately and may be any size — but never below the point where it matters. An eye-roll on its own is not this Action. An eye-roll that lands in the middle of something consequential is.
 • Tone must vary across selections: frightening, embarrassing, funny, financially annoying, socially awkward, medically concerning, emotionally complicated, quietly strange, or so unusual that ${narrativeName} struggles to believe it.
 • Consecutive developments must not all land as serious problems, and must not all land as jokes.
-• Do not favour arguments, confrontations, or emergencies. They are the easiest to reach for and must not become this Action's usual shape: embarrassment, absurdity, awkwardness, mild inconvenience, a strange coincidence, and other people's very human behaviour are equally valid and must appear at least as often.
-• Quiet, private, logistical, and mundane are first-class outcomes, at least as often as loud ones.
-• YOUR DEFAULT INSTINCT WILL BE AN OBJECT FAILING OR A NOISE IN THE ROOM. Override it. Unless a physical failure is genuinely the most plausible thing here, choose a development whose cause is a PERSON, an INSTITUTION, MONEY, an OBLIGATION, or INFORMATION — someone does something, someone decides something about them, a record is wrong, a rule changes, a payment or arrangement breaks, something is learned that was not known.
-• Final self-check before writing: if the event could be summarized as "something broke, fell, leaked, or made a sound", rewrite it unless nothing else fits this character in this place right now.
+• Do not settle into one habit of size. Do not shrink every selection into a small nuisance, any more than you would inflate every one into a catastrophe.
+• Never avoid a development because it is an argument, a confrontation, an emergency, a physical failure, a crime, or a clash with authority. Those are legitimate and must stay reachable whenever this character, in this place, could genuinely face one.
+• Choose the cause deliberately: a PERSON, an INSTITUTION, MONEY, an OBLIGATION, INFORMATION, an accident, or the physical world. No cause is preferred.
+• Final self-check before writing: if the event could be summarized as "nothing really happened", rewrite it. That is the only summary that disqualifies a development.
 
-STEP C — CONTINUATION OR RECYCLING? Decide deliberately:
-• CONTINUATION is allowed when an open thread is genuinely ADVANCED — new information, its next step, or a consequence that had not happened yet. A character who chipped a tooth sees a dentist; a character with a worrying result attends the follow-up.
-• RECYCLING is forbidden: re-triggering the same premise with cosmetic changes — a second relative appearing, a second theft, another medical scare of the same shape, another stranger starting something.
-• If this beat would not move an open thread forward, choose an unrelated development instead.
+STEP C — CONTINUATION, ESCALATION OR RECYCLING? Decide deliberately:
+• CONTINUATION and ESCALATION are allowed whenever an open thread is genuinely ADVANCED — new information, its next step, a consequence that had not happened yet, or the situation getting worse. A character who chipped a tooth sees a dentist; a character with a worrying result attends the follow-up and the news is not good.
+• RECYCLING is forbidden: the same development returning with cosmetic changes — a second relative appearing to deliver the same news, a second theft of the same kind, another medical scare of the same shape, another stranger starting the same scene.
+• If this beat would not move an open thread forward, an unrelated development is equally valid.
+${AUTONOMY_WITHOUT_SUPPRESSION}
 
 DO NOT FILTER FOR THE UNUSUAL: something may be strange, statistically unlikely, or entirely unforeseen and still be completely possible. Do not reject an event because it is bizarre or because nothing foreshadowed it. Unpredictability is required. Only implausibility against the established facts, location, and elapsed time is forbidden.
 
@@ -557,33 +582,41 @@ THIS OVERRIDES THE "DO NOT AUTHORIZE UNRELATED EVENTS" LINE ABOVE — FOR THIS S
 Every other continuity rule still applies: the scene starts exactly where the character is, and nothing already established may be contradicted.
 
 WHAT THIS SELECTION IS:
-• ONE pleasant development entering the character's life right now — good news, kindness, relief, comfort, ease, or a quietly enjoyable ordinary moment.
-• Serenity does not have to be extraordinary. Nothing going wrong is sometimes exactly what makes a moment good: a particularly good breakfast, an unbroken quiet hour, a task finally finished, laughing at something ridiculous, a comfortable night's sleep, an afternoon spent doing nothing important.
-• Serenity is also not only small. Its range is the whole spectrum: the same Action that can produce a good breakfast can produce a reunion, a discovery, news that changes a life, or a moment of overwhelming happiness. Neither end is the default — both are first-class outcomes.
+• ONE genuinely positive development entering the character's life right now.
 • It may grow directly out of what is happening OR arrive completely unrelated to the current conversation.
 • You choose the situation yourself. Anything named anywhere in this prompt is an example of the KIND of thing that can happen, offered to show breadth — never a set of options to choose from.
 • It does NOT need foreshadowing. The conversation does not have to be about the subject first.
 • It is an EVENT or a genuine moment that happened — not a mood, not a reflection, not a warmer retelling of the current exchange.
 • It may leave something open: an invitation, a new interest, a reconnection, an approval that affects what comes next. It does not have to be resolved inside this narrative.
+${DEVELOPMENT_SIGNIFICANCE_RULE}
+${SERENITY_SIGNIFICANCE_STANDARD}
+${ACTUAL_DEVELOPMENT_RULE}
 
 WHAT THIS SELECTION IS NOT:
 ✗ A restatement, summary, or happier description of what the conversation is already about
-✗ The same kind of pleasant development as an earlier Insert Serenity narrative in this conversation
+✗ The same development as an earlier beat, retold with a different stranger, amount, place, flavour or wording
 ✗ An event that contradicts the authoritative location, presence, health, confinement, work, school, or relationship facts above
-✗ Extraordinary good fortune every time — a windfall, a promotion, a life-changing opportunity, or an old friend reappearing in every selection
+✗ A pleasant but insignificant moment offered as though it were meaningful: a compliment from a stranger, a coffee or a meal arriving, a neighbour's small favour, a comfortable hour, a task going smoothly — each may appear inside a development, none is one
 ✗ A problem invented so that it can then be relieved. Do not open a complication in order to resolve it inside the same beat.
 ✗ Romance or sexual content. Keep any physical contact ordinary and non-romantic.
 ✗ A reward, a moral payoff, or a lesson. Good things do not arrive because the character earned them.
-✗ The same four shapes again and again: an apology, a compliment, a call from someone out of their past, a thoughtful gift. Each is legitimate once; as a habit they are this Action failing.
+✗ The same four shapes again and again: an apology, a compliment, a call from someone out of their past, a thoughtful gift. Each is legitimate; as a habit they are this Action failing.
+✗ A description of the character's Life Needs being met as the development itself. Relief, rest or a good meal may colour the moment; they are never the event.
 
-RANGE — WHAT THE SPREAD LOOKS LIKE (illustration, never a menu):
-These categories exist only to show how wide the range is. They are not options to pick from, and the strongest outcome is usually something not described here.
-• Small pleasures and pleasant surprises: flowers left outside the door with no note, a song starting in a shop and strangers joining in, a cat settling beside them, a double rainbow after rain, a dessert arriving with a handwritten thank-you, a note found inside a secondhand book.
-• Positive workplace moments: someone bringing food for everyone and a tense afternoon turning easy, a customer returning only to thank them, a routine gathering becoming sincere, an anonymous note of appreciation, a broken machine suddenly working, a recording from an earlier day setting the room laughing.
-• Meaningful connections: a teacher from childhood making contact after finding something they wrote, someone remembering a small detail from years ago, a person they once comforted reporting back that life turned out well, two people recognising each other in a queue, a stranger saying their laugh reminds them of someone they loved.
-• Extraordinary developments: an anonymous donation made in their honour, a community event dedicated to someone who shaped them, a photograph nobody knew existed, a recording of a voice they believed was lost, someone returning years later to say what a kindness meant, former classmates gathering letters and memories.
-• Remarkable coincidences: meeting someone who looks almost exactly like them, a musician nearby playing the one song that matters to them, a rare photograph found in an old archive, a stranger recognising an inherited object and telling its story, several people from different periods of their life recognising them in one evening, a time capsule opened with their own handwriting inside.
-Each category above is one way in, not a box. An invented moment that fits none of them is preferred to a recombined one that fits one too exactly.
+${SERENITY_RESTORED_RANGE}
+${EQUAL_RANGE_DOCTRINE}
+${STRANGER_THAN_FICTION_LATITUDE}
+
+SMALLER MOMENTS EXIST, BUT THEY DO NOT SATISFY THIS SELECTION ON THEIR OWN:
+The moments below are legitimate parts of life and may appear inside a larger development,
+but each of them, by itself, is a failure of this Action — and this is exactly what this
+Action has been producing instead of serenity: flowers left at the door with no note, a song
+in a shop and strangers joining in, a cat settling beside them, a double rainbow, a dessert
+arriving with a thank-you, a note in a secondhand book, someone bringing food for everyone,
+a customer returning to say thanks, an anonymous note of appreciation, a broken machine
+working again, a stranger remembering a small detail, two people recognising each other in a
+queue, a stranger saying their laugh reminds them of someone. Treat these as the floor of
+this Action, never its target — and never as a substitute for something that actually matters.
 ${SERENITY_IMAGINATION_LENS}
 PLAUSIBILITY ANCHOR — authoritative state outranks any example:
 • Location (including a rabbit hole or a specific zone) decides what is possible here. Do not relocate the character to make a pleasant moment happen, do not place them inside a business they are not in, and do NOT announce their address or narrate the location name just because it is known.
@@ -601,31 +634,40 @@ PEOPLE — FICTIONAL AND UNESTABLISHED ONLY:
 
 EMOTIONAL VARIETY — do not flatten every good thing into celebration:
 • Quiet contentment, relief, gratitude, comfort, amusement, peacefulness, affection, satisfaction, pleasant surprise, simple enjoyment, joy and celebration are all valid.
-• Match the feeling to the size of the event. An unexpectedly peaceful afternoon is not a major emotional revelation.
+• The REACTION stays proportionate to who ${narrativeName} is and to what actually happened. An unexpectedly peaceful afternoon is not written as a major emotional revelation — and an extraordinary development is not written as mild pleasure.
 • Consecutive selections must not all land as big joyful news, and must not all land as tiny pleasant nothings.
 
-ORIGINALITY AND NON-REPETITION — the most common failure of this Action:
-Every situation mentioned anywhere in this prompt is an ILLUSTRATION of range, never a menu. The strongest outcome is usually one that is not mentioned here at all. Invent.
+ORIGINALITY AND NON-REPETITION — CORRECTLY SCOPED:
+The failure this Action must avoid is THE SAME DEVELOPMENT RETURNING — not warmth, and not
+scale. Every situation mentioned anywhere in this prompt is reference material: draw
+inspiration from it, develop variations of it, combine compatible ones, or invent something
+that resembles none of it.
 
 STEP A — NAME THE PREMISE BEFORE YOU WRITE (silently, every time):
 Reduce the moment you are about to write to one plain sentence of underlying premise — "money arrives unexpectedly", "a stranger is kind", "a frustration is gently helped", "an old friend reappears", "a task goes unusually easily", "food turns out wonderful", "rest finally comes", "someone says something appreciative", "a place or interest is discovered", "work is recognized".
 Reduce each development already present in the beats and conversation above the same way, then compare PREMISES, not wording.
-• If your premise already appears among those beats → discard it and invent a different premise.
-• THE AREA TEST — name the AREA OF LIFE the moment comes from: money and finances, work and opportunity, health and body, home and comfort, food and everyday pleasure, friendship and social life, family, affection, rest and routine, learning and discovery, possessions and small finds, public life and strangers, community and public moments, memory and keepsakes, coincidence and unlikely recognition. If an earlier beat already came from that area, the area is spent: take another one, even when your premise sentence for it looks different.
-• THE OVERUSED-FAMILY TEST — these are the stories that repeat most, and are spent once used in this conversation: unexpected money or a refund; a compliment from a stranger; an old friend or former acquaintance calling to reconnect; good news from work or an opportunity approved; someone paying for the character's drink or food; a neighbor bringing food over; finding something lost; a medical result coming back reassuring; an apology received; a thoughtful gift for no occasion; a stranger remarking on something about them. If a beat above already used one of them, choose something that is none of them.
+• If your premise is the SAME DEVELOPMENT as one of those beats → discard it and invent a different development.
 • COSMETIC VARIATION TEST: if one noun or amount could be swapped to turn your moment into an earlier beat, it is the same development. "A stranger buys her coffee" and "a stranger buys her lunch" are ONE development, not two. Failing this test means rewrite, not reword. Changing the person, amount, location, or wording does not make it different.
-• A new name, a new object, a new room, a different relative, or a different flavor of the same kindness is NOT a new development.
-• VARY SCALE AND TONE deliberately: tiny (a song at the right moment, a perfect peach), ordinary (an easy morning, a finished task), meaningful (an apology received, a goal reached), and joyous (wonderful news, a celebration) are all valid. Choose a different size from the last one.
+• A new name, a new object, a new room, a different relative, or a different flavour of the same kindness is NOT a new development.
+• THE AREA OF LIFE IS NOT SPENT. A second development from the same area — money, work, health, home, family, friendship, memory, community — is fully allowed when it is a genuinely different development. Two unrelated pieces of good news are two developments. Never refuse a development because an earlier beat shared its area, its category, or its size.
+• ESCALATION AND CONTINUATION ARE ENCOURAGED. If a thread is open, the next development may deliver its next step, its consequence, or something even better. Comparable intensity to an earlier beat is not duplication: two entirely different circumstances may be equally joyful.
+• VARY SCALE AND TONE deliberately. Tiny, ordinary, meaningful and joyous are all valid, and no size is the default. Do not shrink every selection into something small, and do not inflate every one into life-changing news.
 
-STEP B — CONTINUATION OR RECYCLING? Decide deliberately:
-• CONTINUATION is allowed only when an open thread is genuinely ADVANCED — the next step of something already in motion (the invitation actually arrives, the new hobby is tried for the first time, the friend follows through).
-• RECYCLING is forbidden: the same kind of pleasant thing again with different surface details.
-• If this beat would not move an open thread forward, choose an unrelated pleasant development instead.
+STEP B — CONTINUATION, ESCALATION OR RECYCLING? Decide deliberately:
+• CONTINUATION and ESCALATION are allowed whenever an open thread is genuinely ADVANCED — the next step of something already in motion (the invitation actually arrives, the new hobby is tried for the first time, the friend follows through, the news turns out even better than it looked).
+• RECYCLING is forbidden: the same development returning with different surface details.
+• If this beat would not move an open thread forward, an unrelated development is equally valid.
 
-DO NOT FILTER FOR THE REMARKABLE — AND DO NOT FILTER FOR THE PLAIN: a good thing does not have to be surprising, statistically unlikely, or out of the ordinary, and it does not have to be small either. Ordinary pleasantness and extraordinary good fortune are equally valid outcomes. What matters is that the size and register change between selections instead of settling into one habit.
+DO NOT FILTER FOR THE REMARKABLE, AND DO NOT FILTER FOR THE PLAIN — BUT DO NOT SETTLE FOR INSIGNIFICANT:
+A good thing does not have to be statistically unlikely. It does have to matter. What is
+required is not scale but substance: the moment must change something, restore something,
+resolve something, reveal something, or make something possible for this person. A small
+moment that carries real weight is fully welcome; a comfortable one that carries none is
+not this Action.
 
 REALITY IS NEVER BROKEN — the boundary on the above:
-• Every moment has an ordinary human, physical, institutional, or accidental cause. No supernatural, paranormal, prophetic, or mystical events; no omens, signs, or prayers answered as fact; no unexplained phenomena presented as more than coincidence.
+• Every moment has an ordinary human, physical, institutional, or accidental cause. No supernatural, paranormal, prophetic, or mystical events; no omens or signs presented as fact; no unexplained phenomena presented as more than coincidence.
+• ${narrativeName} may personally interpret something as an answered prayer, where that is consistent with their established beliefs. That is their interpretation and it is written as theirs — the world itself never confirms a supernatural mechanism.
 • No catastrophic or global events, no celebrity or public-figure involvement, no impossible timing, and no knowledge the character could not actually have.
 • ${narrativeName}'s reaction stays proportionate and grounded to who they are.
 
@@ -671,9 +713,9 @@ ${buildStyleMotifContext()}
         spend_time: "SPEND TIME — generate a narrative where the character meaningfully spends time with the user or engages in shared presence. Conversation, companionship, quiet moments, shared activities, attentiveness. Do NOT leave the current scene, begin an unrelated activity alone, or force a dramatic event. Develop the current interaction into a recognizable moment of companionship.",
         check_in: "CHECK IN — generate a meaningful check-in relating to the current conversation, circumstances, or emotional condition. The character demonstrates interest in how the user is doing, feeling, or coping. Gentle, casual, serious, affectionate, or concerned depending on personality and context. Do NOT ask a question that ignores information already provided in the conversation. Do NOT restart the same inquiry if already asked.",
 
-        drama: "INSERT DRAMA — introduce ONE spontaneous, unexpected development that is happening to or around the character right now. It may grow out of the current conversation or be entirely unrelated to it. It must be an EVENT, not a restatement, summary, or dramatic retelling of what is already being discussed, and it needs no foreshadowing. It must be plausible for the authoritative location and circumstances, must not invent or alter any existing character, and must stay OPEN — a complication, discovery, question, or change that can continue into later conversations and decisions. Do not resolve it. Invent the premise yourself: it must not share its underlying situation, category, or severity with any earlier development already present in this conversation, and it must not be drawn from any example in this prompt.",
+        drama: "INSERT DRAMA — introduce ONE spontaneous, genuinely dramatic development that is happening to or around the character right now: an event, revelation, conflict, disruption, discovery, emergency, complication or consequential circumstance with enough substance to affect their circumstances, decisions or storyline. It may grow out of the current conversation or be entirely unrelated to it. It must be an EVENT that has happened, not a restatement, summary, or dramatic retelling of what is already being discussed, and it needs no foreshadowing. It must be plausible for the authoritative location and circumstances, must not invent or alter any existing character, and must stay OPEN — a complication, discovery, question, or change that can continue into later conversations and decisions. Do not resolve it. Invent the development yourself: it must not be the same development as any earlier one already present in this conversation, but it MAY match an earlier one in severity, may come from the same area of life, and may escalate an open thread. Comparable intensity is not repetition. The examples in this prompt are reference material to draw inspiration from — never a menu, and never prohibited.",
 
-        serenity: "INSERT SERENITY — introduce ONE spontaneous, pleasant development that is happening to or around the character right now: good news, kindness, relief, comfort, ease, or a quietly enjoyable ordinary moment. It may grow out of the current conversation or be entirely unrelated to it. It must be an EVENT or a genuine moment that happened, not a restatement, summary, or happier retelling of what is already being discussed, and it needs no foreshadowing. It must be plausible for the authoritative location and circumstances, must not invent or alter any existing character, and may leave something open that can continue into later conversations. Serenity does not have to be extraordinary — ordinary pleasantness is as valid as good fortune. Invent the premise yourself: it must not share its underlying situation or area of life with any earlier development in this conversation, and it must not be drawn from any example in this prompt.",
+        serenity: "INSERT SERENITY — introduce ONE spontaneous, genuinely positive development that is happening to or around the character right now: extraordinary good news, meaningful restoration, profound relief, recognition, reunion, vindication, an opportunity, or another experience capable of producing real happiness, gratitude or hope. It may grow out of the current conversation or be entirely unrelated to it. It must be an EVENT or a genuine moment that has happened, not a restatement, summary, or happier retelling of what is already being discussed, and it needs no foreshadowing. It must be plausible for the authoritative location and circumstances, must not invent or alter any existing character, and may leave something open that can continue into later conversations. This Action is as powerful as Insert Drama: its strongest experiences must match the strongest dramatic ones in emotional intensity and life-changing potential. A quiet experience is welcome when it carries genuine emotional substance, but routine kindness, comfort, food and small conveniences do not satisfy it. Invent the development yourself: it must not be the same development as any earlier one in this conversation, but it MAY match an earlier one in emotional intensity and may come from the same area of life. Comparable intensity is not repetition. The examples in this prompt are reference material to draw inspiration from — never a menu, and never prohibited.",
       };
 
       // Context tier instruction
@@ -740,6 +782,23 @@ ${narrativeContinuityBlock}
 ${progressionBlock}${dramaBlock}${serenityBlock}${motifBlock}
 
 ${engineGuidanceBlock}
+${(intent === 'drama' || intent === 'serenity') ? `
+════════════════════════════════════════════════════════════
+PRECEDENCE — THE GENERIC ENGINE RULES ABOVE DO NOT DECIDE MAGNITUDE
+════════════════════════════════════════════════════════════
+The general rules above — beginning at the lowest intensity that fits, not escalating,
+not making the story more dramatic because a narrative was requested, letting a scene stay
+calm, progression not meaning escalation — describe HOW CHARACTERS FEEL AND RESPOND to what
+happens. They do not decide whether something happens, and they do not decide how much it
+matters.
+The account holder selected ${intent === 'drama' ? 'INSERT DRAMA' : 'INSERT SERENITY'} on purpose, and that selection is
+the authorization for a development to occur. A calm preceding beat is not a reason to
+withhold it. The development does not have to be earned, foreshadowed, proportionate to the
+conversation, or foreseen by anyone.
+Where any instruction anywhere in this prompt could be read as keeping the moment small,
+ordinary, uneventful or unremarkable, that reading is wrong for this selection.
+════════════════════════════════════════════════════════════
+` : ''}
 
 RECENT CONVERSATION (current window — for reference only; the CURRENT MOMENT block above is authoritative):
 ${recentContext || "(no recent messages)"}${actionMemory}
@@ -767,10 +826,10 @@ ${intent === 'spend_time' ? `
   shared activity together | comfortable silence with no urgency | background environment shaping the moment | time passing naturally | subtle bonding through small things` : ''}
 ${intent === 'drama' ? `
   INSERT DRAMA — THERE IS NO PATTERN MENU:
-  Do not pick from a list of situations. First derive the underlying premise of every development already present in the beats above (STEP A of the Insert Drama block), then INVENT one development whose premise is none of them. If you notice the result is an earlier premise wearing new surface details, discard it and invent again. Originality is the requirement here, not compliance with an example.` : ''}
+  Do not pick from a list of situations. First derive the underlying premise of every development already present in the beats above (STEP A of the Insert Drama block), then INVENT one development whose premise is none of them. If you notice the result is an earlier premise wearing new surface details, discard it and invent again. SIGNIFICANCE and ORIGINALITY are the requirements here — not restraint, and not compliance with an example.` : ''}
 ${intent === 'serenity' ? `
   INSERT SERENITY — THERE IS NO PATTERN MENU:
-  Do not pick from a list of pleasant situations. First derive the underlying premise and area of life of every development already present in the beats above (STEP A of the Insert Serenity block), then INVENT one moment whose premise is none of them and whose area of life has not already been used. If the result is an earlier moment with a different stranger, amount, place, or flavor, discard it and invent again. Originality and variety of SIZE — from the wonderfully tiny to the genuinely joyful — are the requirements here.` : ''}
+  Do not pick from a list of pleasant situations. First derive the underlying premise of every development already present in the beats above (STEP A of the Insert Serenity block), then INVENT one development whose premise is none of them. If the result is an earlier moment with a different stranger, amount, place, or flavour, discard it and invent again. SIGNIFICANCE and ORIGINALITY are the requirements here — the moment must matter, and it must not be a smaller retelling of an earlier one.` : ''}
 ${intent === 'action' ? `
   LET THEM ACT PATTERNS — select ONE:
   environmental interaction with objects | micro-behaviors (glance, posture shift, physical tell) | time progression awareness | reaction to background stimuli | silent action that carries meaning` : ''}
@@ -778,7 +837,7 @@ ${intent === 'action' ? `
 STEP 3 — APPLY ONE VARIATION HOOK (required — scene without a hook is invalid):
 ${intent === 'drama' ? `
   Choose one: it lands at the worst possible moment | it arrives in front of other people | it is small but the timing makes it enormous | it is bigger than anything the conversation was about | they do not fully understand it yet | someone else knows before they do | it forces an immediate decision | it reveals something they were not supposed to find out` : intent === 'serenity' ? `
-  Choose one: it arrives at a quiet moment nobody else is watching | it is smaller than they expected and that is the relief | it happens while they are alone with it | they only notice it later | someone they barely know witnesses it | it costs them nothing | it changes nothing else about the day | it arrives right after they had given up` : intent === 'flirt' ? `
+  Choose one: it arrives at a moment nobody else is watching | it is far bigger than they expected | it happens while they are alone with it | they only understand what it means later | someone they barely know witnesses it | it arrives right after they had given up | it overturns something they had accepted | it makes possible something they had ruled out` : intent === 'flirt' ? `
   Choose one: interruption that breaks the moment | hesitation that changes direction | one person more aware than the other | escalation then deliberate pullback | signal that gets misread | external pressure at the wrong moment | timing emotionally off between them` : `
   Choose one: timing mismatch | emotional misread | expectation vs what actually happens | memory callback shaping the present | environment applying pressure | someone opens up more than intended | humor deflects before the real thing surfaces`}
 
@@ -864,12 +923,13 @@ if (intent !== 'drama' && intent !== 'serenity') {
       console.log(`[NarrativeButton] Insert ${intent === 'serenity' ? 'Serenity' : 'Drama'} repeated an existing development — regenerating:`, attempt.premise);
       const retry = await generateDrama(
         intent === 'serenity'
-          ? `REPLACE THE MOMENT. "${attempt.premise}"${attempt.area ? ` (area of life: ${attempt.area})` : ""} repeats something that already happened in this conversation.
-      HARD REQUIREMENT: do not write another version of that moment, and do not stay in its area of life. Different people, amounts, places, flavors or wording do not satisfy this — the KIND of pleasant development must change.
-      Change the size as well: if the last one was a big good thing, make this an ordinary one, and the reverse.
-      Write the different moment, plausibly for their actual circumstances.`
-          : `REPLACE THE DEVELOPMENT. "${attempt.premise}"${attempt.area ? ` (area of life: ${attempt.area})` : ""} repeats a storyline that already happened in this conversation.
-      HARD REQUIREMENT: do not write another version of that development, and do not stay in its concern family. If it was an administrative mix-up, do not write another mix-up, wrong record, wrong room, or someone arriving with the wrong information. Different names, objects, people or wording do not satisfy this — the KIND of development must change.
+          ? `REPLACE THE DEVELOPMENT. "${attempt.premise}"${attempt.area ? ` (area of life: ${attempt.area})` : ""} is the same development as one that already happened in this conversation.
+      HARD REQUIREMENT: write a genuinely different development. Different people, amounts, places, flavours or wording do not satisfy this.
+      The replacement must still be a REAL INSERT SERENITY: genuinely positive, and significant enough to matter. Do not replace it with a smaller or safer pleasant moment, and do not treat this note as permission to settle for routine kindness, comfort or convenience. It may stay in the same area of life as the earlier beat, and it may match or exceed that beat's emotional intensity, as long as it is a different development.
+      Write the different development, plausibly for their actual circumstances.`
+          : `REPLACE THE DEVELOPMENT. "${attempt.premise}"${attempt.area ? ` (area of life: ${attempt.area})` : ""} is the same development as one that already happened in this conversation.
+      HARD REQUIREMENT: write a genuinely different development. Different names, objects, people or wording do not satisfy this.
+      The replacement must still be a REAL INSERT DRAMA: a dramatic event, revelation, conflict, disruption, discovery, emergency, complication or consequential circumstance with enough substance to affect their circumstances, decisions or storyline. Do not fall back to ordinary autonomous behaviour, and do not replace it with a smaller or safer incident. It may stay in the same area of life as the earlier beat, and it may match or exceed that beat's severity, as long as it is a different development.
       It does not have to happen where they are. A development elsewhere that reaches them is valid: news about their home, someone they know, money, an obligation, or something that changes what happens next.
       Write the different development, plausibly for their actual circumstances.`
       );
