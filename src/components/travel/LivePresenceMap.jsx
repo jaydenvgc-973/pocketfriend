@@ -738,6 +738,10 @@ function buildMarkers(entities, locations, gridCoords, travelingCharacterIds = n
       isAtWork: entity.resolved_presence_status === 'at_work',
       isFamilyMember: entity.effective_presence_type === 'npc_family_member',
       isUserMarker: entity.effective_presence_type === 'user',
+      // Ownership of the record behind this marker. Used only to decide which avatars
+      // the map graphic draws — never to decide presence or who is at a location.
+      ownerEmail: entity.owner_email || null,
+      ownerUserId: entity.owner_user_id || null,
     });
   }
   return markers;
@@ -826,7 +830,7 @@ function TransitMarker({ session, originCoords, destCoords }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function LivePresenceMap({ locations = [], characters = [], onLocationClick, onCharacterClick, onLocationPanelGoHere, allCharacters = [] }) {
+export default function LivePresenceMap({ locations = [], characters = [], onLocationClick, onCharacterClick, onLocationPanelGoHere, allCharacters = [], currentUser = null }) {
   const [activeLocationId, setActiveLocationId] = useState(null);
   const [activeSessions, setActiveSessions] = useState([]);
 
@@ -861,6 +865,28 @@ export default function LivePresenceMap({ locations = [], characters = [], onLoc
   const travelingCharacterIds = useMemo(() => new Set(), []);
 
   const markers = useMemo(() => buildMarkers(characters, stableLocations, gridCoords, travelingCharacterIds), [characters, stableLocations, gridCoords, travelingCharacterIds]);
+
+  // ── AVATARS DRAWN ON THE MAP GRAPHIC ─────────────────────────────────────────
+  // The map graphic shows the signed-in account's own people: the user's own marker
+  // and the avatars of the characters that belong to their account. Ownership is the
+  // established owner_email (created_by on records that predate it). Characters of
+  // other accounts stay in the complete collection above — they are still everyone
+  // present at a location for the side panel, the occupancy counts and the cards.
+  const mapMarkers = useMemo(() => {
+    const email = (currentUser?.email || '').toLowerCase();
+    const userId = currentUser?.id || null;
+    // No signed-in identity yet: nothing to attribute by, so nothing is hidden.
+    if (!email && !userId) return markers;
+    return markers.filter(m => {
+      if (m.isUserMarker) return true;
+      const ownerEmail = (m.ownerEmail || '').toLowerCase();
+      if (ownerEmail) return ownerEmail === email;
+      if (m.ownerUserId) return m.ownerUserId === userId;
+      // A record carrying no ownership at all cannot be attributed to another account.
+      // A legacy record is never hidden by this display filter.
+      return true;
+    });
+  }, [markers, currentUser?.email, currentUser?.id]);
   
   // Build family avatar map: name (lowercase) → photo_url
   // Scans all characters' family_members[] arrays — the REAL avatar source for internal family
@@ -947,8 +973,8 @@ export default function LivePresenceMap({ locations = [], characters = [], onLoc
           />
         ))}
 
-        {/* Character pins — one per character, no duplicates */}
-        {markers.map((marker) => {
+        {/* Character pins — one per character of this account, no duplicates */}
+        {mapMarkers.map((marker) => {
           const siblings = groupedByLocation.get(marker.locationId) ?? [];
           const siblingIndex = siblings.findIndex(s => s.characterId === marker.characterId);
           const cols = Math.min(siblings.length, 3);

@@ -94,6 +94,10 @@ export function resolveTravelPresenceEntities({
         is_user: true,
         source_type: 'user_presence',
         effective_presence_type: 'user',
+        // Ownership, carried for display only: the map graphic shows the signed-in
+        // account's own avatars. Presence itself is never decided by this.
+        owner_email: currentUser.email || null,
+        owner_user_id: currentUser.id || null,
       });
       debugLog(`+ user: ${displayName} → ${userLocationName || locationMap[userLocationId]?.name}`);
     } else {
@@ -275,6 +279,12 @@ function normalizeCharacterToPresenceEntity(char, locationMap) {
     resolved_space_unit_id: canonical.resolved_space_unit_id || null,
     resolved_circumstance: canonical.resolved_circumstance || null,
     residence_location_id: homeLocId,
+
+    // Ownership, carried for display only. The established ownership field is
+    // owner_email; a record that predates it keeps created_by. Neither ever decides
+    // presence, location or eligibility — only which avatars the map graphic draws.
+    owner_email: char.owner_email || char.created_by || null,
+    owner_user_id: char.owner_user_id || char.created_by_id || null,
 
     is_home_resident: !!homeLocId,
     is_currently_present: isCurrentlyPresent,

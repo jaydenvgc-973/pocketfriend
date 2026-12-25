@@ -899,6 +899,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                   <LivePresenceMap
                     locations={locationsData}
                     characters={mapCharacters}
+                    currentUser={currentUser}
                     allCharacters={[...activeCharacters, ...npcCharacters, ...npcFamilyMembers]}
                     onLocationClick={(locationId) => {
                       const loc = locationsData.find(l => l.id === locationId);
