@@ -113,6 +113,11 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
   // picture already being drawn can never become the image of a space or cast the user has
   // since left — it is simply discarded when it arrives.
   const requestTicketRef = useRef(0);
+  // How many pictures are actually being drawn right now. The picture area's "drawing" lock
+  // is released by this count, never by a single request's own success: a request that was
+  // superseded, or that failed, must not leave the lock held — held forever, it silently
+  // refuses every later picture and the scene never draws again until the page is reloaded.
+  const inFlightRef = useRef(0);
 
   const generateSceneImage = useCallback(async (opts) => {
     const {
@@ -169,7 +174,10 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       supersede = false,
     } = opts;
 
-    if (!location || (isGeneratingImage && !supersede)) return;
+    // Nothing is in flight, so a lock still showing is stranded — it is released here rather
+    // than allowed to refuse this picture.
+    if (inFlightRef.current === 0 && isGeneratingImage) setIsGeneratingImage(false);
+    if (!location || (inFlightRef.current > 0 && !supersede)) return;
     // This request's ticket: anything it produces is only shown while it is still the newest.
     const ticket = ++requestTicketRef.current;
     const isCurrent = () => ticket === requestTicketRef.current;
@@ -179,6 +187,13 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // The place's own reference image is not a picture of anything that happened. Showing
     // it after a refused request must never read as a success, so it never clears the notice.
     const commitPlaceImage = (url) => { if (isCurrent()) setSceneImage(url); };
+    // The lock is held for as long as this picture is being drawn, and released when the last
+    // one in flight finishes — whichever request that turns out to be.
+    const release = () => {
+      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+      if (inFlightRef.current === 0) setIsGeneratingImage(false);
+    };
+    inFlightRef.current += 1;
     setIsGeneratingImage(true);
 
     const lightingDesc = getEasternLightingDescriptor();
@@ -504,7 +519,7 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
         // picture already on screen stays, and the picture area says what happened.
         if (!keepImageOnFailure && !actionOverridePrompt) commitPlaceImage(zoneFallbackImage);
         publishSceneImageFailure();
-      } finally { if (isCurrent()) setIsGeneratingImage(false); }
+      } finally { release(); }
       return;
     }
 
@@ -579,7 +594,7 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
         commitPlaceImage(zoneFallbackImage);
         publishSceneImageFailure();
       } finally {
-        if (isCurrent()) setIsGeneratingImage(false);
+        release();
       }
       return;
     }
@@ -618,7 +633,7 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       commitPlaceImage(zoneFallbackImage);
       publishSceneImageFailure();
     } finally {
-      if (isCurrent()) setIsGeneratingImage(false);
+      release();
     }
   }, [isGeneratingImage]);
 
