@@ -298,10 +298,11 @@ THE ACCOUNT HOLDER, ${holder}, IS NOT IN THIS SCENE:
   // mentioned. The answer is validated against the place's own zones before it is used.
   const placeZones = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
   const establishedSpaceRule = placeZones.length > 1
-    ? `- ESTABLISHED SPACE: when this beat has actually put one of these people in a room of this place, name that room in "established_space" using exactly one of: ${placeZones.join(', ')}. Otherwise leave it "".
-  • Only a completed physical move or an established current position counts: someone walking into the kitchen and filling the kettle, settling onto the sofa, or saying "I'm in the kitchen making tea".
-  • A plan ("I'm going to the kitchen in a minute", "let's go sit on the balcony"), a past visit, a hypothetical, someone else's whereabouts somewhere else, and a room merely mentioned in passing are NOT a move — leave it "".
-  • When nobody moves, it is "".`
+    ? `- ESTABLISHED SPACE — EACH PERSON SEPARATELY: when this moment actually places someone in a room of this place, record it in "moves". Each entry names that one person and the room they are in, using exactly one of: ${placeZones.join(', ')}.
+  • "kind": "moved" — that person has actually moved or is now established there: someone walking into the kitchen and filling the kettle, settling onto the sofa, saying "I'm in the kitchen making tea". Only the person who moved is recorded; everyone else stays where they are.
+  • "kind": "whereabouts" — a credible statement that places someone who is NOT in this moment ("she's in the second bedroom getting dressed"). It is that person's whereabouts, never the speaker's movement, and it never changes what is on screen.
+  • A plan ("I'm going to the kitchen in a minute", "let's go sit on the balcony"), an invitation, a past visit, a hypothetical, a guess, an uncertain claim or a room merely mentioned in passing is NOT a move and is not recorded.
+  • When nobody moves and nothing credible places anyone, return an empty list.`
     : '';
 
   const prompt = `You are writing a scene that takes place between the characters themselves at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: unitScope?.unitId, zoneName: activeZone }) || location.category}).
@@ -378,8 +379,18 @@ Return JSON only.`;
             },
           },
         },
-        // The room this beat actually established, in this place's own zone names.
-        established_space: { type: 'string' },
+        // Each person this beat actually placed in a room, in this place's own zone names.
+        moves: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              character_name: { type: 'string' },
+              space: { type: 'string' },
+              kind: { type: 'string' },
+            },
+          },
+        },
         // What they do on their own in this moment: one, several, or none.
         spontaneous_actions: {
           type: 'array',
@@ -456,9 +467,18 @@ Return JSON only.`;
   }).filter(Boolean);
 
   // `action` stays the first of them for every existing caller.
-  // The room this beat actually established, if any — the Scenes page applies it to the
-  // space on screen (validated against the place's own zones there).
-  return { lines, action: actions[0] || null, actions, establishedZone: res?.established_space || null };
+  // Who this beat actually placed in which room, per person — the Scenes page records each
+  // one against that person (validated against the place's own zones there), so one person's
+  // movement never relocates the rest.
+  const moves = (Array.isArray(res?.moves) ? res.moves : [])
+    .map((move) => ({
+      character_name: String(move?.character_name || '').trim(),
+      space: String(move?.space || '').trim(),
+      kind: move?.kind === 'whereabouts' ? 'whereabouts' : 'moved',
+    }))
+    .filter((move) => move.character_name && move.space);
+  const movedInto = moves.find((move) => move.kind === 'moved')?.space || null;
+  return { lines, action: actions[0] || null, actions, moves, establishedZone: movedInto };
 }
 
 /**

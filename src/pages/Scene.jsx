@@ -40,7 +40,7 @@ import { generateObserveBeat, recordObserveBeatMemories, recordVoicedLineMemory,
 import { buildCurrentSituation, buildProgressionContract, buildAutonomyContract, autonomousActionsFrom } from "@/lib/sceneProgression";
 import { SCENE_DIALOGUE_SEPARATION } from "@/lib/sceneDialogueSeparation";
 import { useSceneInitialSpace } from "@/hooks/useSceneInitialSpace";
-import { resolveEstablishedZone } from "@/lib/sceneEstablishedSpace";
+import { applySceneSpaceMoves } from "@/lib/sceneEstablishedSpace";
 import NPCEvolutionTracker from "@/components/scene/NPCEvolutionTracker";
 import { getEnvironmentTypeForZone, getLocationEnvironments, isEnvironmentAccessibleNow } from "@/components/location/EnvironmentSelectorModal";
 import { isResidentialSceneSpace } from "@/lib/sceneResidentialSpace"; import { useSceneStaffAutoSelect } from "@/hooks/useSceneStaffAutoSelect";
@@ -789,7 +789,7 @@ export default function Scene() {
     setSelectedNpcIds(next);
     if (!observeMode) return;
     setObserveCastIds((prev) => {
-      const base = prev || observeDefaultIds;
+      const base = prev || observeCastIdList;
       return next.includes(npcId) ? [...new Set([...base, npcId])] : base.filter((id) => id !== npcId);
     });
   };
@@ -907,6 +907,8 @@ export default function Scene() {
     currentUserId: currentUser?.id,
     isUserPresenceEntity,
   }), [observeMode, broughtCharacters.map((c) => c.id).join(','), sceneParticipants.map((p) => p.id).join(','), currentUser?.id, (selectedNpcIds || []).join(','), remoteParticipants.map((p) => p.id).join(',')]);
+  // Watching is not arriving: the scene opens in the room these people are actually in, and each person's own room decides who belongs in the room on screen (useSceneInitialSpace).
+  const { roomIds } = useSceneInitialSpace({ observeMode, location, spaceId: activeUnitId || null, requestedZone: initialZoneName, occupants: observeMode ? observeCandidates : sceneParticipants, activeZone, setActiveZone, alwaysIds: [...onDutyCaregiverIds, ...supervisedChildIds] });
 
   // The characters who were sent are the ones in the moment by default. When nothing
   // was sent, the people already at this place are the moment. Everyone else here is
@@ -922,16 +924,14 @@ export default function Scene() {
     supervisedChildIds,
     isResidentialSpace,
   }), [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id, isResidentialSpace]);
-  const observeCastIdList = observeCastIds || observeDefaultIds;
+  const observeCastIdList = observeCastIds || (roomIds ? observeDefaultIds.filter((id) => roomIds.has(id)) : observeDefaultIds);
   const observeCast = observeCandidates.filter((c) => observeCastIdList.includes(c.id));
-  // Watching is not arriving: the scene opens in the room these people are actually in.
-  useSceneInitialSpace({ observeMode, location, spaceId: activeUnitId || null, requestedZone: initialZoneName, occupants: observeCast, activeZone, setActiveZone });
   // Change Clothes targets only the people taking part in THIS scene: the selected cast,
   // or the watched cast while observing. Never the parent place's unselected residents
   // or employees, and never another account's character unless they were selected.
   const changeClothesEligibleCharacters = resolveChangeClothesParticipants({ observeMode, observeCast, selectedCast: selectedPeopleHere, characters });
   const toggleObserveCast = (id) => setObserveCastIds((prev) => {
-    const base = prev || observeDefaultIds;
+    const base = prev || observeCastIdList;
     return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
   });
 
@@ -1346,7 +1346,7 @@ export default function Scene() {
       return;
     }
     try {
-      const { lines, action, actions: beatActions, establishedZone: beatEstablishedZone } = await generateObserveBeat({
+      const { lines, action, actions: beatActions, moves: beatSpaceMoves } = await generateObserveBeat({
         participants: characterCast, responders: staffResponders, location, activeZone,
         messages: priorLine ? [...messagesRef.current, priorLine] : messagesRef.current,
         direction: note || null, narrative: narration || null, ownerEmail: currentUser?.email,
@@ -1372,8 +1372,8 @@ export default function Scene() {
           ? (buildWatchContextLabel(watchContext) || watchContext.linkAnalysisContext || (watchContext.title ? `They are watching "${watchContext.title}" together.` : "They are watching a video together."))
           : null,
       });
-      // A room this beat actually put them in is the space on screen now; no picture is redrawn for it.
-      const beatZone = resolveEstablishedZone(location, beatEstablishedZone); if (beatZone && beatZone !== activeZone) setActiveZone(beatZone);
+      // Each person this beat actually moved is recorded against that person — never against everyone. A room their own people moved into is the space on screen now; no picture is redrawn for it.
+      const beatMove = applySceneSpaceMoves(beatSpaceMoves, { location, spaceId: activeUnitId || null, people: [...observeCandidates, ...characters] }); if (beatMove?.zone && beatMove.zone !== activeZone) setActiveZone(beatMove.zone);
       // Things they did on their own. They read exactly like an activity the observer
       // selected — because they are the same thing, recognised and continued from alike.
       const doneActions = beatActions?.length ? beatActions : (action ? [action] : []);
@@ -1474,7 +1474,7 @@ export default function Scene() {
   const selectImageParticipants = createImageParticipantSelector({
     sceneParticipants, characters, observeMode, observeCast, isHomeLocation,
     broughtCharacters, selectedNpcIdList, supervisedChildIds, userParticipant,
-    selectedNpcIds, presentHereIds,
+    selectedNpcIds, presentHereIds, roomIds: observeMode && observeCastIds !== null ? null : roomIds,
   });
 
   // The top picture belongs to the selected scene space — the property, the unit inside it,
@@ -1501,6 +1501,9 @@ export default function Scene() {
     observeCastCount: observeCast.length,
     drawImage: (opts) => generateSceneImage({ location, locationZones, activeZone, sceneParticipants, userParticipant, isHomeLocation, isRestrictedEnv, firstImage, selectImageParticipants, characters, locationMap, strictCastOnly: observeMode, ambientPopulation: sceneAmbientPopulation, manualRefresh: opts?.manualRefresh === true }),
   });
+
+  // Looking into another room while watching changes the perspective only: that room's own occupants become the cast, and nobody is carried along from the last room.
+  const handleObserveZoneChange = (zoneName) => { if (zoneName === (activeZone || locationZones[0]?.zone_name)) return; setActiveZone(zoneName); requestSpaceImage(); };
 
   useEffect(() => { if (hasUserRequestedImage) return; if (!location || location.is_rabbit_hole) return; if (characterIds.length > 0 && broughtCharacters.length < characterIds.length) return; setHasUserRequestedImage(true); }, [hasUserRequestedImage, location?.id, location?.is_rabbit_hole, broughtCharacters.length, characterIds.length]);
 
@@ -1644,14 +1647,14 @@ export default function Scene() {
       const temporalBlock = buildTemporalContext({ timeZone: sceneTimeZone, placeName: location.name });
 
       const responses = await base44.integrations.Core.InvokeLLM({
-        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: activeUnitId, zoneName: activeZone }) || location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}\n${temporalBlock}\n${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${buildSceneRadioBlock(radioStateRef.current)}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\n${SCENE_DIALOGUE_SEPARATION}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.`,
-        response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } }, spontaneous_actions: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, description: { type: "string" }, emoji: { type: "string" }, ongoing: { type: "boolean" } } } } } }
+        prompt: `You are managing a ${privateTarget ? "private one-on-one" : "group"} scene at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: activeUnitId, zoneName: activeZone }) || location.category}).\n${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).length > 0 ? `CONTINUITY: ${eligibleKnownChars.filter((c) => broughtCharacters.find((b) => b.id === c.id)).map((c) => c.name).join(", ")} traveled here WITH ${displayName} — do NOT treat them as strangers.` : ''}\nPeople present: ${displayName}, ${charSummaries || "no one they know"}\n${canonicalSection ? `\n=== FULL CANONICAL IDENTITY ===\n${canonicalSection}\n===` : ''}${memSection ? `\n=== CROSS-PAGE MEMORY ===\n${memSection}\n===` : ''}${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}${unitBoundary ? `\n${unitBoundary}\n` : ''}\n${temporalBlock}\n${governmentContextBlock ? `\n${governmentContextBlock}\n` : ''}\n${watchContextBlock}${buildSceneRadioBlock(radioStateRef.current)}${directedBlock}\n\nRecent scene conversation:\n${conversationHistory}\n${messages.some((m) => m.is_canon_event) ? `\nA line marked "already happened" is an event these people have lived through, its dialogue included. They experienced it; nobody answers it, replies to it, or treats it as something said to them now.\n` : ''}\n${momentLine}\n${buildProgressionContract({ transcript: conversationHistory, place: location.name, structured: !!governmentContextBlock, situation: buildCurrentSituation({ location, ride, cast: sceneParticipants }) })}\n${buildAutonomyContract({ present: true })}\n${fromAction && !activity ? "(This was from a scene action, not typed directly)" : ""}\n\n${npcInstruction}\n${serviceBlock}\n${backgroundRule}\n${infantRule}${ageGateRules ? `\nAGE SPEECH RULES (mandatory):\n${ageGateRules}\n` : ''}\n${SCENE_DIALOGUE_SEPARATION}\nKeep each response 1-2 sentences, natural and in-character.\nCRITICAL: Do NOT say your character's own name in the response — use "I", "we", "me", or "us" instead.\n\nReturn JSON:\n{\n  "responses": [\n    { "character_name": "...", "content": "..." }\n  ],\n  "spontaneous_actions": [\n    { "character_name": "...", "description": "...", "emoji": "...", "ongoing": false }\n  ]\n}\n"spontaneous_actions" holds what these people do on their own in this moment — one, several, or none.\n"moves" holds one entry per person this moment actually placed in a room — "character_name", "space" using exactly one of: ${(location.zones || []).map((z) => z.zone_name).filter(Boolean).join(', ')}, and "kind": "moved" (that person actually moved or is now established there) or "whereabouts" (a credible statement placing someone else). Only an actual move or a credible whereabouts is recorded — never a plan, an invitation, a past visit, a hypothetical or a guess. Everyone who did not move stays exactly where they are; return an empty list when nobody moved.`,
+        response_json_schema: { type: "object", properties: { responses: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, content: { type: "string" } } } }, spontaneous_actions: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, description: { type: "string" }, emoji: { type: "string" }, ongoing: { type: "boolean" } } } }, moves: { type: "array", items: { type: "object", properties: { character_name: { type: "string" }, space: { type: "string" }, kind: { type: "string" } } } } } }
       });
 
       setIsTyping(false);
       const responseList = responses?.responses || [];
       // What they did on their own in this moment — the same scene activity the strip makes.
-      const actionList = autonomousActionsFrom(responses, speakingEligible); if (actionList.length > 0) setMessages((prev) => [...prev, ...actionList]);
+      const actionList = autonomousActionsFrom(responses, speakingEligible); if (actionList.length > 0) setMessages((prev) => [...prev, ...actionList]); applySceneSpaceMoves(responses?.moves, { location, spaceId: activeUnitId || null, people: [...sceneParticipants, ...characters] });
       for (const resp of responseList) {
         const respNameLower = resp.character_name?.trim().toLowerCase();
         const userNames = [displayName?.trim().toLowerCase(), currentUser?.full_name?.trim().toLowerCase(), currentUser?.email?.split("@")[0]?.toLowerCase(), settings?.fictional_world_name?.trim().toLowerCase(), ...(settings?.user_aliases || []).map((a) => a?.trim().toLowerCase())].filter(Boolean);
@@ -2340,12 +2343,7 @@ export default function Scene() {
       <ImageLightbox src={lightboxSrc} alt={location.name} onClose={() => setLightboxSrc(null)} />
 
       {/* Scene media area. Observing the characters does not move the user: the view follows the zone, but no "you move" moment is written into their scene. */}
-      <SceneMediaArea location={location} locationZones={locationZones} activeZone={activeZone} ride={ride} onZoneChange={(zoneName) => {
-        if (!observeMode) return handleZoneChange(zoneName);
-        if (zoneName === (activeZone || locationZones[0]?.zone_name)) return;
-        setActiveZone(zoneName);
-        requestSpaceImage();
-      }} sceneImage={sceneImage} isGeneratingImage={isGeneratingImage} onRefresh={refreshTopImage} onLightbox={setLightboxSrc}
+      <SceneMediaArea location={location} locationZones={locationZones} activeZone={activeZone} ride={ride} onZoneChange={(zoneName) => (observeMode ? handleObserveZoneChange(zoneName) : handleZoneChange(zoneName))} sceneImage={sceneImage} isGeneratingImage={isGeneratingImage} onRefresh={refreshTopImage} onLightbox={setLightboxSrc}
         watchVideoActive={watchVideoActive} onToggleWatchVideo={() => { setWatchVideoActive(false); setWatchContext(null); }} watchContext={watchContext} displayName={displayName}
         {...createWatchPartyHandlers({ setWatchContext, setMessages, displayName, observeMode, observeCast })}
       />

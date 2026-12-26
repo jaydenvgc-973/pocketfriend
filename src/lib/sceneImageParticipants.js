@@ -18,9 +18,14 @@ export function createImageParticipantSelector({
   userParticipant = null,
   selectedNpcIds = null,
   presentHereIds = [],
+  // Who physically belongs in the room on screen, resolved per person. Someone established
+  // elsewhere in the same property is not drawn into this room's picture; null means no room
+  // information exists and nothing is filtered.
+  roomIds = null,
 }) {
   return (focusIds = null) => {
     const userId = userParticipant?.id;
+    const inRoom = (p) => !roomIds || p?.isUser === true || p?.id === userId || roomIds.has(p?.id);
     // A directed action names exactly who it involves — those two people are the image,
     // whichever of them is playing the scene.
     if (Array.isArray(focusIds) && focusIds.length > 0) {
@@ -71,6 +76,7 @@ export function createImageParticipantSelector({
             reference_image_urls: [],
           };
         })
+        .filter(inRoom)
         .slice(0, 4);
     }
     if (isHomeLocation) {
@@ -88,7 +94,7 @@ export function createImageParticipantSelector({
         ...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id)).map((c) => c.id),
         ...selectedNpcIdList, ...supervisedChildIds, ...(userId ? [userId] : []),
       ]);
-      return sceneParticipants.filter((p) => selectedIds.has(p.id));
+      return sceneParticipants.filter((p) => selectedIds.has(p.id) && inRoom(p));
     }
     // At a public venue the chosen cast still decides the picture: whoever the user
     // brought or picked is who appears. Other people present only fill in when the
@@ -97,7 +103,7 @@ export function createImageParticipantSelector({
       ...broughtCharacters.filter((c) => selectedNpcIdList.includes(c.id)).map((c) => c.id),
       ...selectedNpcIdList, ...(userId ? [userId] : []),
     ]);
-    const chosen = sceneParticipants.filter((p) => chosenIds.has(p.id));
+    const chosen = sceneParticipants.filter((p) => chosenIds.has(p.id) && inRoom(p));
     // An established character always keeps a place in the frame. A background person of
     // the venue only ever fills a remaining slot — never a slot ahead of a real character.
     const isBackgroundPerson = (p) => p.isNpc === true || String(p.id).startsWith("npc_");
@@ -111,7 +117,7 @@ export function createImageParticipantSelector({
       // the building. Once the user picks or un-picks anyone, only that selection is
       // pictured, so the frame always matches the checkmarks in Who's Here.
       const selectedIds = new Set([...broughtCharacters.map((c) => c.id), ...presentHereIds, ...(userId ? [userId] : [])]);
-      const fallbackCast = sceneParticipants.filter((p) => selectedIds.has(p.id));
+      const fallbackCast = sceneParticipants.filter((p) => selectedIds.has(p.id) && inRoom(p));
       return [...fallbackCast.filter((p) => !isBackgroundPerson(p)), ...fallbackCast.filter(isBackgroundPerson)].slice(0, 4);
     }
     return [];

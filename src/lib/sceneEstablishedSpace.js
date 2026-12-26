@@ -1,22 +1,26 @@
 /**
- * sceneEstablishedSpace — WHERE THE PEOPLE ALREADY IN A PLACE ACTUALLY ARE.
+ * sceneEstablishedSpace — WHERE EACH PERSON ACTUALLY IS, AND WHERE A WATCHED SCENE OPENS.
  *
  * Opening a place to WATCH the people in it is not an arrival: nobody walks in, and the
- * property's point of entry is not where they are. This resolves the space a watched scene
- * opens in from what those people's own records already establish, using only existing
- * data — never a new location system and never a move:
+ * property's point of entry is not where they are. This resolves physical space from what
+ * people's own records already establish, using only existing data — never a new location
+ * system and never a move.
  *
- *   1. the space a person's record says they physically occupy (presence_space_name,
- *      written only by an actual movement), when it names a zone this place really has;
- *   2. what they are actually doing (current_activity / a sleeping presence), resolved to
- *      one of this place's OWN rooms through the existing activity resolver — inside the
- *      chosen apartment or workplace first, then a shared facility of the property.
+ * THREE LEVELS ARE KEPT APART, because a shared location is not a shared room:
  *
- * Nothing here decides presence, relocates anyone, or invents a room: an occupant whose
- * circumstances name no room keeps the property-level behaviour exactly as it was, and the
- * point of entry keeps its own arrival and departure meaning.
+ *   resolved location   the property a person is at (their own presence record);
+ *   internal space      the apartment, room, workplace or communal space they are inside
+ *                       (presence_space_id — an IDENTIFIER OF A SPACE, never of a room);
+ *   physical zone       the room of that space they are standing in, resolved per person
+ *                       from: a movement this scene actually established, what their own
+ *                       activity literally says, their established sleeping space when they
+ *                       are asleep, and what they are doing.
+ *
+ * Five people at one residence can therefore be in five different rooms, and viewing one
+ * room never pulls the others into it.
  */
 import { getOccupiedSpace, getSharedZoneNames, matchZone } from '@/lib/sceneActivityZoneResolver';
+import { readZoneAssignment, sleepZoneKey } from '@/lib/zoneAssignments';
 
 const norm = (value) => String(value ?? '').trim().toLowerCase();
 
@@ -36,6 +40,27 @@ const ACTIVITY_SPACES = [
   { test: /\b(garden|gardening|backyard|back yard|yard work|patio|porch|balcony|deck|terrace|outside in the)\b/i, hints: ['backyard', 'garden', 'yard', 'porch', 'balcony', 'patio', 'deck', 'terrace'] },
 ];
 
+/**
+ * A room named literally in the activity text. "Fell asleep on the sofa" is the sofa, not
+ * an assigned bedroom; "passed out in the kitchen" is the kitchen. These are the words a
+ * person uses for a place, so the earliest one in the sentence wins.
+ */
+const PLACE_WORDS = [
+  { words: ['sofa', 'couch', 'living room', 'lounge', 'tv room', 'front room'], hints: ['living', 'lounge', 'sofa', 'couch'] },
+  { words: ['kitchen', 'kettle', 'stove', 'fridge', 'sink'], hints: ['kitchen', 'galley'] },
+  { words: ['bathroom', 'shower', 'bath', 'toilet', 'washroom'], hints: ['bath', 'shower', 'bathroom'] },
+  { words: ['bedroom', 'bed room', 'in bed'], hints: ['bedroom', 'bed room'] },
+  { words: ['office', 'desk', 'study'], hints: ['office', 'study', 'desk'] },
+  { words: ['garage', 'carport'], hints: ['garage', 'carport'] },
+  { words: ['balcony'], hints: ['balcony'] },
+  { words: ['porch'], hints: ['porch'] },
+  { words: ['patio'], hints: ['patio'] },
+  { words: ['backyard', 'back yard', 'yard', 'garden'], hints: ['yard', 'garden', 'backyard'] },
+  { words: ['dining room', 'dining table', 'at the table'], hints: ['dining'] },
+];
+
+const SLEEPING_STATUSES = new Set(['sleeping', 'napping', 'passed_out']);
+
 /** The room kinds this established activity happens in, or null when it names none. */
 export function activitySpaceHints(activity) {
   const text = String(activity || '');
@@ -48,6 +73,22 @@ export function activitySpaceHints(activity) {
   const lower = norm(text);
   const named = found.hints.filter((h) => lower.includes(norm(h)));
   return [...named, ...found.hints.filter((h) => !named.includes(h))];
+}
+
+/** The room a person's own words place them in, from the activity text itself. */
+function namedPlaceZone(zoneNames, activity) {
+  const text = norm(activity);
+  if (!text || zoneNames.length === 0) return null;
+  let best = null;
+  for (const entry of PLACE_WORDS) {
+    for (const word of entry.words) {
+      const index = text.indexOf(word);
+      if (index === -1) continue;
+      if (!best || index < best.index) best = { index, hints: entry.hints };
+    }
+  }
+  if (!best) return null;
+  return matchZone(zoneNames, { suggested_zone: best.hints[0], zone_hints: best.hints });
 }
 
 /**
@@ -64,34 +105,86 @@ function candidateZones(location, spaceId) {
   return [...own, ...shared];
 }
 
-/** The zone a person's own record says they occupy, when this place really has it. */
-function recordedZone(person, zoneNames) {
+/** A space label (an apartment, a business) is never a room name. */
+function isSpaceLabel(location, name) {
+  const wanted = norm(name);
+  if (!wanted) return false;
+  const spaces = [
+    ...(location?.residential_units || []).map((u) => u?.unit_name),
+    ...(location?.workplaces || []).map((w) => w?.name),
+    ...(location?.environments || []).map((e) => e?.name),
+  ].filter(Boolean).map(norm);
+  return spaces.includes(wanted);
+}
+
+/**
+ * The zone a person's own record says they occupy — only when it names a room this place
+ * really has, and only when it is not the label of an apartment or a business.
+ */
+function recordedZone(location, person, zoneNames) {
   const name = norm(person?.presence_space_name);
   if (!name) return null;
   // A space left over from another place is never used to claim presence in this one.
   const spaceLocation = person?.presence_space_location_id;
   if (spaceLocation && person?.resolved_current_location_id && spaceLocation !== person.resolved_current_location_id) return null;
+  if (isSpaceLabel(location, person.presence_space_name)) return null;
   return zoneNames.find((z) => norm(z) === name) || null;
 }
 
-/** The zone the person's established activity happens in, or null. */
-function activityZone(location, spaceId, person) {
-  const zoneNames = candidateZones(location, spaceId);
-  if (zoneNames.length === 0) return null;
-  const status = norm(person?.resolved_presence_status);
-  const hints = ['sleeping', 'napping', 'passed_out'].includes(status)
-    ? ['bedroom', 'bed room']
-    : activitySpaceHints(person?.current_activity);
-  if (!hints) return null;
-  return matchZone(zoneNames, { suggested_zone: hints[0], zone_hints: hints });
+/**
+ * WHERE ONE PERSON PHYSICALLY IS, as a room of this place — or null when nothing credible
+ * establishes a particular room.
+ *
+ * Precedence is physical truth first, preferred placement last:
+ *   1. a movement this scene actually established (the newest circumstance wins);
+ *   2. the room their own activity literally names (the sofa, the kitchen, the desk);
+ *   3. asleep: their own established sleeping space, then the primary bedroom;
+ *   4. what they are actually doing;
+ *   5. a recorded space name, only when it is a room of this property.
+ *
+ * A preferred sleeping space never overrides an established circumstance: someone asleep on
+ * the sofa stays on the sofa.
+ */
+export function resolvePersonSpace({ location, spaceId = null, person, zoneNames = null, moves = null } = {}) {
+  if (!location || !person?.id) return null;
+  const zones = zoneNames || candidateZones(location, spaceId);
+  if (zones.length === 0) return null;
+
+  const moved = moves && typeof moves.get === 'function' ? moves.get(person.id) : null;
+  if (moved) {
+    const established = zones.find((z) => norm(z) === norm(moved));
+    if (established) return established;
+  }
+
+  const named = namedPlaceZone(zones, person.current_activity);
+  if (named) return named;
+
+  if (SLEEPING_STATUSES.has(norm(person.resolved_presence_status))) {
+    const assigned = readZoneAssignment(location.resident_housing_context, sleepZoneKey(person.id));
+    const assignedZone = assigned ? zones.find((z) => norm(z) === norm(assigned)) : null;
+    if (assignedZone) return assignedZone;
+    return matchZone(zones, { suggested_zone: 'bedroom', zone_hints: ['bedroom', 'bed room'] });
+  }
+
+  const hints = activitySpaceHints(person.current_activity);
+  if (hints) {
+    const zone = matchZone(zones, { suggested_zone: hints[0], zone_hints: hints });
+    if (zone) return zone;
+  }
+  return recordedZone(location, person, zones);
+}
+
+/** The room a person's established activity happens in, or null. */
+function activityZone(location, spaceId, person, moves) {
+  return resolvePersonSpace({ location, spaceId, person, moves });
 }
 
 /**
  * The space a watched scene opens in, from the people already here — or null when their
- * circumstances establish no particular room, in which case the scene keeps the place's
- * own default exactly as before.
+ * circumstances establish no particular room, in which case the caller keeps the place's
+ * own default.
  */
-export function resolveOccupantSpace({ location, spaceId = null, occupants = [] } = {}) {
+export function resolveOccupantSpace({ location, spaceId = null, occupants = [], moves = null } = {}) {
   if (!location) return null;
   const people = (occupants || []).filter((p) => p && p.id);
   if (people.length === 0) return null;
@@ -99,14 +192,75 @@ export function resolveOccupantSpace({ location, spaceId = null, occupants = [] 
   if (zoneNames.length === 0) return null;
 
   for (const person of people) {
-    const recorded = recordedZone(person, zoneNames);
-    if (recorded) return recorded;
-  }
-  for (const person of people) {
-    const zone = activityZone(location, spaceId, person);
+    const zone = activityZone(location, spaceId, person, moves);
     if (zone) return zone;
   }
   return null;
+}
+
+/**
+ * The place's shared living space: where people gather when nothing establishes a room.
+ * A residence opens here rather than at its point of entry; a place with no living room
+ * keeps its own first zone, exactly as before.
+ */
+export function commonSpaceZone(location) {
+  const zones = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
+  if (zones.length === 0) return null;
+  const living = matchZone(zones, {
+    suggested_zone: 'living room',
+    zone_hints: ['living', 'lounge', 'common room', 'family room', 'great room', 'sitting room'],
+  });
+  if (living) return living;
+  // No living room configured: an interior room of the property, never its yard, porch or
+  // parking area — an occupied residence does not open outside.
+  const outside = /\b(yard|garden|porch|balcony|patio|deck|terrace|garage|driveway|parking|street|sidewalk|entrance|access)\b/i;
+  return zones.find((z) => !outside.test(z)) || zones[0];
+}
+
+const isRealCharacter = (p) => !!p?.id && p.isNpc !== true && !String(p.id).startsWith('npc_');
+
+/**
+ * WHO BELONGS IN THE ROOM ON SCREEN.
+ *
+ * Each person is resolved on their own, so viewing one room shows that room's occupants and
+ * nobody else's. Returns null when the place holds no room information at all — then nothing
+ * is filtered and the scene behaves exactly as it always has.
+ *
+ *   observing:  their own room, and — when nothing establishes a room — the place's shared
+ *               living space only, never every room the observer looks into;
+ *   taking part: the user's own selected room is authoritative, and only a movement this
+ *               scene actually established takes someone out of it.
+ */
+export function viewedRoomIds({
+  location, spaceId = null, people = [], viewedZone = null, moves = null,
+  alwaysIds = [], observeMode = true,
+} = {}) {
+  const list = (people || []).filter((p) => p?.id);
+  if (!location) return null;
+  const common = commonSpaceZone(location);
+  const view = norm(viewedZone || common);
+  if (!view) return null;
+
+  if (!observeMode) {
+    if (!moves || moves.size === 0) return null;
+    const allowed = new Set(list.map((p) => p.id));
+    moves.forEach((zone, id) => { if (norm(zone) !== view) allowed.delete(id); });
+    return allowed;
+  }
+
+  const zones = new Map();
+  list.forEach((p) => { if (isRealCharacter(p)) zones.set(p.id, resolvePersonSpace({ location, spaceId, person: p, moves })); });
+  if ([...zones.values()].filter(Boolean).length === 0 || !common) return null;
+
+  const keep = new Set((alwaysIds || []).filter(Boolean));
+  zones.forEach((zone, id) => {
+    if (zone) { if (norm(zone) === view) keep.add(id); return; }
+    if (view === norm(common)) keep.add(id);
+  });
+  // Background people of the venue hold no room record: the place's own staff are not
+  // removed from the room they are working in.
+  list.forEach((p) => { if (!isRealCharacter(p)) keep.add(p.id); });
+  return keep;
 }
 
 /**
@@ -117,4 +271,46 @@ export function resolveEstablishedZone(location, zoneName) {
   const wanted = norm(zoneName);
   if (!wanted || !location) return null;
   return (location.zones || []).map((z) => z?.zone_name).filter(Boolean).find((z) => norm(z) === wanted) || null;
+}
+
+/* ── MOVEMENTS THIS SCENE ESTABLISHED ────────────────────────────────────────
+   A beat that actually puts someone in a room records it here, per person, for this
+   scene only. It is not a record on the character, not a new movement system and not a
+   schedule: it is what this scene has already shown, and the next picture and the next
+   cast are read from it. */
+const SCENE_MOVES = new Map();
+
+const moveKey = (locationId, spaceId, characterId) => `${locationId || ''}|${spaceId || ''}|${characterId}`;
+
+/** The movements this scene has established, keyed by character id. */
+export function getSceneSpaceMoves(locationId, spaceId = null) {
+  const moves = new Map();
+  const prefix = `${locationId || ''}|${spaceId || ''}|`;
+  SCENE_MOVES.forEach((zone, key) => {
+    if (key.startsWith(prefix)) moves.set(key.slice(prefix.length), zone);
+  });
+  return moves;
+}
+
+/**
+ * Records the movements a beat established, each against the person who actually moved.
+ * `people` is the roster the names are resolved against, so a movement is never attributed
+ * to whoever happens to share a first name. Returns the room the scene's own people moved
+ * into, which is the space now on screen — a mere mention of someone else's whereabouts
+ * never moves the scene.
+ */
+export function applySceneSpaceMoves(entries, { location, spaceId = null, people = [] } = {}) {
+  if (!location || !Array.isArray(entries) || entries.length === 0) return null;
+  const roster = (people || []).filter((p) => p?.id && p.name);
+  let movedInto = null;
+  for (const entry of entries) {
+    const zone = resolveEstablishedZone(location, entry?.space || entry?.room);
+    const name = norm(entry?.character_name || entry?.name);
+    if (!zone || !name) continue;
+    const person = roster.find((p) => norm(p.name) === name);
+    if (!person) continue;
+    SCENE_MOVES.set(moveKey(location.id, spaceId, person.id), zone);
+    if (entry?.kind !== 'whereabouts' && !movedInto) movedInto = zone;
+  }
+  return movedInto ? { zone: movedInto } : null;
 }
