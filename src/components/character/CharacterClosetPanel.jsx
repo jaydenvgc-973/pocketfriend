@@ -10,6 +10,7 @@ import ClosetImagePreviewModal from "@/components/character/ClosetImagePreviewMo
 import RotationSchedulePreview from "@/components/character/RotationSchedulePreview";
 import { generateClosetImage } from "@/lib/closetImageGeneration";
 import { nextOutfitRotationNumber } from "@/lib/closetImageAutofill";
+import { uniqueCloset } from "@/lib/closetIdentity";
 import { buildOutfitSeedFromPieces } from "@/lib/outfitFromPieces";
 import { useCharacterActiveOutfit, applyManualCategoryOverride, clearCharacterCategoryOverride, getTodayCharacterOverrides } from "@/lib/activeOutfitResolver";
 import { Button } from "@/components/ui/button";
@@ -811,7 +812,11 @@ export default function CharacterClosetPanel({ character }) {
     setLocalTodayOverrides(undefined);
   }
 
-  const closet = character?.character_closet || [];
+  // One entry per outfit, by its own id. A closet written with the same outfit twice used to
+  // show it twice — identical cards, identical rotation number, a conflict warning on both —
+  // and deleting either one removed the outfit entirely, because they were the same outfit.
+  // Identity is the id the entry already has; two outfits sharing a label or a number stay.
+  const closet = uniqueCloset(character?.character_closet || []);
   // Use local state when set (after mutation), fall back to character prop
   const currentOutfit = localCurrentOutfit !== undefined ? localCurrentOutfit : (character?.current_outfit || null);
 
@@ -831,7 +836,9 @@ export default function CharacterClosetPanel({ character }) {
   const saveCloset = async (newCloset, currentOutfitUpdate = null) => {
     setSaving(true);
     try {
-      const updates = { character_closet: newCloset };
+      // The saved closet is always written once per outfit, so an edit can never leave the
+      // same outfit stored twice and a repeated save can never grow the closet.
+      const updates = { character_closet: uniqueCloset(newCloset) };
       if (currentOutfitUpdate !== null && !rotationEnabled) {
         updates.current_outfit = currentOutfitUpdate;
         // Optimistic local update so isActive re-evaluates immediately
