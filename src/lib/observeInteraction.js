@@ -20,6 +20,7 @@ import { buildSceneCircumstances, describeSceneEnvironmentLine } from '@/lib/sce
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
 import { buildProgressionContract, buildAutonomyContract } from '@/lib/sceneProgression';
+import { SCENE_DIALOGUE_SEPARATION } from '@/lib/sceneDialogueSeparation';
 
 // NARRATIVE — one event that has already happened. It may contain dialogue spoken during
 // it; the whole event, dialogue included, is what these people just lived through.
@@ -341,6 +342,7 @@ ${direction && initiatorName && actionNames.length <= 1 ? `- ${initiatorName} in
 - Move the moment forward. Do not restate or replay the transcript, in the same words or in new ones. Nobody repeats a line already spoken, and nobody restates a point already made.
 - These people are living this moment where they actually are right now, not where the conversation started. If they have moved, arrived, boarded, or are waiting somewhere, every observation and action belongs to that place.
 - Ordinary conversation is a complete continuation, and so is one of them starting something of their own. An activity already underway stays underway without being re-announced. Include a development when it is what these people would actually do next — never to make the moment busier, and never to return to a subject that has already run its course.
+${SCENE_DIALOGUE_SEPARATION}
 - Give each speaking participant at most one turn, 1-2 sentences, natural and in-character.
 - Characters do not say their own name out loud when speaking about themselves.
 - Background people of the place stay background unless they are the ones being spoken to: when a line is aimed at them they answer for themselves, in role; otherwise they work, pass by, and never take the moment over or replace the named participants.
