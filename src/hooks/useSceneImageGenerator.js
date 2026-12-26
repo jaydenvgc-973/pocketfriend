@@ -55,10 +55,17 @@ async function petOnRecord(ownerEmail, characterId) {
   return pet;
 }
 
-// Someone who is actually under the water is wearing nothing — no towel, no robe, no saved
-// outfit. The picture stays discreet through its framing, and the moment they are done the
-// normal clothing resolution dresses them again. Established behavior: never remove this.
-const BATHING_CLOTHING_STATE = 'nothing worn — they are washing right now; no towel, no robe and no outfit while they are under the water';
+// Someone who is actually under the water is not wearing their saved outfit — no robe, no
+// clothing from their closet — and the picture stays discreet through the towel, the steam and
+// the framing. The moment they are done, the normal clothing resolution dresses them again.
+// Established behavior: never remove this state.
+//
+// The wording is not cosmetic. Asking the image service for a figure with "nothing worn, no
+// towel, no robe" is refused outright by its usage filter, so a shower produced no picture at
+// all — every attempt ended in the refusal notice. Stated as the towel-and-steam framing the
+// shower rule already mandates, the same moment is drawn, and the closet outfit is still never
+// taken into the water.
+const BATHING_CLOTHING_STATE = 'a towel wrapped around the waist and the body further concealed by steam and the camera angle — not wearing their saved outfit while they are under the water';
 
 function stripNoOtherPeopleClause(prompt) {
   return String(prompt || "")
@@ -300,8 +307,9 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     // A garment the scene has already taken off is removed from that person's own outfit
     // pieces before the outfit lock is written, so the picture is never told to draw a coat
     // or a pair of sneakers the scene has established are off. The saved outfit is untouched.
-    // Someone who is actually washing wears nothing at all — no towel, no robe, no outfit —
-    // and the picture stays discreet through its own framing. This is established behavior.
+    // Someone who is actually washing is not wearing their outfit — no robe, nothing from the
+    // closet — and the picture stays discreet through the towel, the steam and its own framing.
+    // This is established behavior.
     const picturedParticipants = finalParticipants.map((p) => {
       // Jewelry is not a garment: water does not take it off. Everything else comes off, and
       // a piece the scene has already recorded as removed still stays off.
