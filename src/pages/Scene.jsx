@@ -91,6 +91,7 @@ import RecordPregnancyModal from "@/components/scene/RecordPregnancyModal";
 import { activityBehaviorFor, activityFeedLine } from "@/lib/sceneActivityBehavior"; import { useRadioPlayer } from "@/lib/RadioPlayerContext"; import { buildSceneRadioBlock } from "@/lib/sceneRadioContext";
 import { isCaregiverOnDuty, supervisedChildren } from "@/lib/childCaregiver";
 import { buildPossibleNpcs } from "@/lib/scenePossibleNpcs";
+import { splitFamilyRoleEntries } from "@/lib/roleIdentityResolution";
 import { buildBackgroundPopulation, isPrivateResidentialZone } from "@/lib/sceneBackgroundPopulation";
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from "@/lib/sceneBackgroundResponse";
 import { getAssignableUnits, getUnitPresentOccupantIds, getUnitById, getUnitForCharacter, getUnitLabel, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
@@ -479,8 +480,8 @@ export default function Scene() {
     }
     return null;
   };
-  const familyMemberNpcsAway = isResidentialSpace ? (location.resident_family_members || []).filter((fm) => { if (!fm.name) return false; const locId = getFamilyNpcLocationId(fm); return locId && locId !== location.id; }) : [];
-  const familyMemberNpcsPresent = isResidentialSpace ? (location.resident_family_members || []).filter((fm) => { if (!fm.name) return false; const locId = getFamilyNpcLocationId(fm); return !locId || locId === location.id; }) : [];
+  // A legacy family entry on the property may already be an established character — the household's own resident, or someone a resident's relationship record links to a real character. That person represents themselves, so only a role with nobody behind it is offered as an NPC (see roleIdentityResolution).
+  const { present: familyMemberNpcsPresent, away: familyMemberNpcsAway } = splitFamilyRoleEntries(isResidentialSpace ? location.resident_family_members || [] : [], { locationId: location.id, resolveLocationId: getFamilyNpcLocationId, characters, residents: homeResidents });
   const familyNpcSceneObjects = familyMemberNpcsPresent.map((fm) => {
     let photoUrl = null;
     for (const char of homeResidents) { const match = char.family_members?.find((m) => m.name?.trim().toLowerCase() === fm.name?.trim().toLowerCase()); if (match?.photo_url) { photoUrl = match.photo_url; break; } }

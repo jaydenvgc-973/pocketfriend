@@ -5,6 +5,8 @@
  * presence, household, staff, and the venue's own people. Nothing is selected here;
  * selection stays in the Scene page.
  */
+import { resolveRoleIdentity } from "@/lib/roleIdentityResolution";
+
 export function buildPossibleNpcs({
   location,
   locationId,
@@ -40,7 +42,8 @@ export function buildPossibleNpcs({
     const propertyIsHome = location?.category === 'home';
     vgcDistributedNpcs.forEach((n) => { if (!npcs.find((x) => x.id === n.id)) npcs.push({ id: n.id, name: n.name, role: propertyIsHome ? (n.character_type === 'family_npc' ? 'Family' : 'Resident') : 'Present', isNpc: true, npcType: propertyIsHome ? 'resident' : 'present', avatar_url: n.avatar_url || null, personality_summary: n.personality_summary, emotional_state: n.emotional_state }); });
     homeResidents.forEach((c) => { if (!npcs.find((x) => x.id === c.id) && !characterIds.includes(c.id)) npcs.push({ id: c.id, name: c.name, role: isAssignedCaregiverHere(c) ? 'Caregiver' : 'Resident', isNpc: false, npcType: 'resident', avatar_url: c.avatar_url || null, personality_summary: c.personality_summary, emotional_state: c.emotional_state, unit_name: locationUnits.length > 0 ? getUnitLabel(getUnitForCharacter(location, c.id)?.unit_name, location) || null : null }); });
-    (location.resident_family_members || []).forEach((fm) => { if (!fm.name) return; const alreadyAdded = npcs.find((x) => x.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); if (alreadyAdded) return; const sourceChar = fm.source_character_id ? characters.find((c) => c.id === fm.source_character_id) : homeResidents.find((c) => c.family_members?.some((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase())); const familyMemberRecord = sourceChar?.family_members?.find((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); npcs.push({ id: `npc_${fm.name.replace(/\s+/g, "_")}`, name: fm.name, role: fm.relationship_type || "Family", isNpc: true, npcType: "resident", avatar_url: familyMemberRecord?.photo_url || null }); });
+    // A legacy family entry whose role is already held by an established character — this household's own resident, or someone a resident's relationship record links to a real character — is represented by that character. Minting an NPC for it put a second, generic-faced individual beside them, able to be spoken to and written into the scene. Only a role with nobody behind it is offered as an NPC.
+    (location.resident_family_members || []).forEach((fm) => { if (!fm.name) return; const alreadyAdded = npcs.find((x) => x.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); if (alreadyAdded) return; if (resolveRoleIdentity({ role: fm, characters, residents: homeResidents })) return; const sourceChar = fm.source_character_id ? characters.find((c) => c.id === fm.source_character_id) : homeResidents.find((c) => c.family_members?.some((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase())); const familyMemberRecord = sourceChar?.family_members?.find((m) => m.name?.trim().toLowerCase() === fm.name.trim().toLowerCase()); npcs.push({ id: `npc_${fm.name.replace(/\s+/g, "_")}`, name: fm.name, role: fm.relationship_type || "Family", isNpc: true, npcType: "resident", avatar_url: familyMemberRecord?.photo_url || null }); });
   }
   // A property's owner is a person — and that person is very often already an established
   // character: the ownership record itself names them (owner_character_id) and the account's
@@ -74,7 +77,23 @@ export function buildPossibleNpcs({
   if (!isResidentialSpace) locationWorkerIds.forEach((wid) => { if (workerCharacters.find((w) => w.id === wid)) return; if (characterIds.includes(wid)) return; const workerChar = characters.find((c) => c.id === wid); if (!workerChar) return; const canonicalLocId = canonicalLocByIdWorkerLoop[wid] || workerChar.resolved_current_location_id; if (canonicalLocId !== locationId) return; const jobTitle = location.worker_job_titles?.[wid] || workerChar.work_details?.job_title || "Employee"; npcs.push({ id: workerChar.id, name: workerChar.name, role: jobTitle, isNpc: false, npcType: "staff", avatar_url: workerChar.avatar_url, personality_summary: workerChar.personality_summary, archetype: workerChar.archetype, emotional_state: workerChar.emotional_state }); });
   if (isResidentialSpace) { hereNowFromPresence.forEach((n) => { if (!npcs.find((x) => x.id === n.id)) npcs.push(n); }); return npcs.filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i); }
   if (!isRestrictedEnv) { const onShiftIdsLocal = workerCharacters.map((w) => w.id); const tempSceneStaff = getTemporarySceneStaff(location, onShiftIdsLocal); tempSceneStaff.forEach((tmpNpc) => { if (!npcs.find((x) => x.id === tmpNpc.id)) npcs.push(tmpNpc); }); }
-  if (!isRestrictedEnv) { Object.keys(location?.worker_job_titles || {}).filter((k) => k.startsWith("npc_")).forEach((key) => { if (isNPCOnShift(location, key)) { const npcName = key.replace(/^npc_/, "").replace(/_/g, " "); const jobTitle = location.worker_job_titles[key]; if (!npcs.find((x) => x.id === key)) npcs.push({ id: key, name: npcName, role: jobTitle || "Staff", isNpc: true, npcType: "staff", avatar_url: null }); } }); }
+  // A role-based staff slot (a job title keyed by a name rather than a character id) is a
+  // role, not a second person. When this establishment's OWN established staff already holds
+  // that name, they represent it — the slot never becomes an additional employee wearing an
+  // existing employee's name. A slot with nobody behind it keeps its NPC, exactly as before.
+  if (!isRestrictedEnv) {
+    const establishedStaffNames = new Set(
+      [...workerCharacters, ...(location?.worker_character_ids || []).map((id) => characters.find((c) => c.id === id))]
+        .filter(Boolean).map((w) => String(w.name || "").trim().toLowerCase())
+    );
+    Object.keys(location?.worker_job_titles || {}).filter((k) => k.startsWith("npc_")).forEach((key) => {
+      if (!isNPCOnShift(location, key)) return;
+      const npcName = key.replace(/^npc_/, "").replace(/_/g, " ");
+      if (establishedStaffNames.has(npcName.trim().toLowerCase())) return;
+      const jobTitle = location.worker_job_titles[key];
+      if (!npcs.find((x) => x.id === key)) npcs.push({ id: key, name: npcName, role: jobTitle || "Staff", isNpc: true, npcType: "staff", avatar_url: null });
+    });
+  }
   if (!isRestrictedEnv) {
     // A confined character always has the facility's own population to interact with.
     // Only when another established inmate is already here do they have each other.
