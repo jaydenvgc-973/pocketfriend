@@ -481,7 +481,7 @@ export default function Scene() {
     return null;
   };
   // A legacy family entry on the property may already be an established character — the household's own resident, or someone a resident's relationship record links to a real character. That person represents themselves, so only a role with nobody behind it is offered as an NPC (see roleIdentityResolution).
-  const { present: familyMemberNpcsPresent, away: familyMemberNpcsAway } = splitFamilyRoleEntries(isResidentialSpace ? location.resident_family_members || [] : [], { locationId: location.id, resolveLocationId: getFamilyNpcLocationId, characters, residents: homeResidents });
+  const { present: familyMemberNpcsPresent, away: familyMemberNpcsAway } = splitFamilyRoleEntries(isResidentialSpace ? location?.resident_family_members || [] : [], { locationId: location?.id, resolveLocationId: getFamilyNpcLocationId, characters, residents: homeResidents });
   const familyNpcSceneObjects = familyMemberNpcsPresent.map((fm) => {
     let photoUrl = null;
     for (const char of homeResidents) { const match = char.family_members?.find((m) => m.name?.trim().toLowerCase() === fm.name?.trim().toLowerCase()); if (match?.photo_url) { photoUrl = match.photo_url; break; } }
