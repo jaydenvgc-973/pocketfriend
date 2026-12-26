@@ -39,6 +39,8 @@ import { getCourtActionAuthority, courtActors, courtSubjects, courtActionLine } 
 import { generateObserveBeat, recordObserveBeatMemories, recordVoicedLineMemory, recordNarrativeMemories } from "@/lib/observeInteraction";
 import { buildCurrentSituation, buildProgressionContract, buildAutonomyContract, autonomousActionsFrom } from "@/lib/sceneProgression";
 import { SCENE_DIALOGUE_SEPARATION } from "@/lib/sceneDialogueSeparation";
+import { useSceneInitialSpace } from "@/hooks/useSceneInitialSpace";
+import { resolveEstablishedZone } from "@/lib/sceneEstablishedSpace";
 import NPCEvolutionTracker from "@/components/scene/NPCEvolutionTracker";
 import { getEnvironmentTypeForZone, getLocationEnvironments, isEnvironmentAccessibleNow } from "@/components/location/EnvironmentSelectorModal";
 import { isResidentialSceneSpace } from "@/lib/sceneResidentialSpace"; import { useSceneStaffAutoSelect } from "@/hooks/useSceneStaffAutoSelect";
@@ -922,6 +924,8 @@ export default function Scene() {
   }), [observeSentIds.join(','), observeCandidates.map((c) => c.id).join(','), unitPresentOccupantIds.join(','), presentHereIds.join(','), activeWorkspace?.workplace_id, isResidentialSpace]);
   const observeCastIdList = observeCastIds || observeDefaultIds;
   const observeCast = observeCandidates.filter((c) => observeCastIdList.includes(c.id));
+  // Watching is not arriving: the scene opens in the room these people are actually in.
+  useSceneInitialSpace({ observeMode, location, spaceId: activeUnitId || null, requestedZone: initialZoneName, occupants: observeCast, activeZone, setActiveZone });
   // Change Clothes targets only the people taking part in THIS scene: the selected cast,
   // or the watched cast while observing. Never the parent place's unselected residents
   // or employees, and never another account's character unless they were selected.
@@ -1342,7 +1346,7 @@ export default function Scene() {
       return;
     }
     try {
-      const { lines, action, actions: beatActions } = await generateObserveBeat({
+      const { lines, action, actions: beatActions, establishedZone: beatEstablishedZone } = await generateObserveBeat({
         participants: characterCast, responders: staffResponders, location, activeZone,
         messages: priorLine ? [...messagesRef.current, priorLine] : messagesRef.current,
         direction: note || null, narrative: narration || null, ownerEmail: currentUser?.email,
@@ -1368,6 +1372,8 @@ export default function Scene() {
           ? (buildWatchContextLabel(watchContext) || watchContext.linkAnalysisContext || (watchContext.title ? `They are watching "${watchContext.title}" together.` : "They are watching a video together."))
           : null,
       });
+      // A room this beat actually put them in is the space on screen now; no picture is redrawn for it.
+      const beatZone = resolveEstablishedZone(location, beatEstablishedZone); if (beatZone && beatZone !== activeZone) setActiveZone(beatZone);
       // Things they did on their own. They read exactly like an activity the observer
       // selected — because they are the same thing, recognised and continued from alike.
       const doneActions = beatActions?.length ? beatActions : (action ? [action] : []);

@@ -163,7 +163,7 @@ function intentKeywords(action) {
 }
 
 /** The zone among `names` that serves this activity, or null. */
-function matchZone(names, action) {
+export function matchZone(names, action) {
   const list = (names || []).filter(Boolean);
   if (list.length === 0) return null;
 

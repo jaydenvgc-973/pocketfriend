@@ -293,6 +293,17 @@ THE ACCOUNT HOLDER, ${holder}, IS NOT IN THIS SCENE:
 - When one person here speaks to another, the name used is the other person's name, the one standing there. ${holder}'s name is never used as the person being spoken to, and never replaces anyone in this scene.
 - ${holder} may be talked about in the third person, as someone who is somewhere else. That is the only way ${holder} appears in this moment.` : '';
 
+  // THE ROOM THIS BEAT ACTUALLY PUT THEM IN. Only a completed move or an established
+  // current position counts — never a plan, a past visit, a hypothetical or a room merely
+  // mentioned. The answer is validated against the place's own zones before it is used.
+  const placeZones = (location?.zones || []).map((z) => z?.zone_name).filter(Boolean);
+  const establishedSpaceRule = placeZones.length > 1
+    ? `- ESTABLISHED SPACE: when this beat has actually put one of these people in a room of this place, name that room in "established_space" using exactly one of: ${placeZones.join(', ')}. Otherwise leave it "".
+  • Only a completed physical move or an established current position counts: someone walking into the kitchen and filling the kettle, settling onto the sofa, or saying "I'm in the kitchen making tea".
+  • A plan ("I'm going to the kitchen in a minute", "let's go sit on the balcony"), a past visit, a hypothetical, someone else's whereabouts somewhere else, and a room merely mentioned in passing are NOT a move — leave it "".
+  • When nobody moves, it is "".`
+    : '';
+
   const prompt = `You are writing a scene that takes place between the characters themselves at ${location.name}${activeZone ? `, in the ${activeZone}` : ''} (${describeSceneEnvironmentLine(location, { spaceId: unitScope?.unitId, zoneName: activeZone }) || location.category}).
 
 THE OBSERVER IS NOT PRESENT — NON-NEGOTIABLE:
@@ -341,6 +352,7 @@ ${direction && initiatorName && actionNames.length <= 1 ? `- ${initiatorName} in
 - Their established personalities, relationship, history and current circumstances drive how they behave.
 - Move the moment forward. Do not restate or replay the transcript, in the same words or in new ones. Nobody repeats a line already spoken, and nobody restates a point already made.
 - These people are living this moment where they actually are right now, not where the conversation started. If they have moved, arrived, boarded, or are waiting somewhere, every observation and action belongs to that place.
+${establishedSpaceRule}
 - Ordinary conversation is a complete continuation, and so is one of them starting something of their own. An activity already underway stays underway without being re-announced. Include a development when it is what these people would actually do next — never to make the moment busier, and never to return to a subject that has already run its course.
 ${SCENE_DIALOGUE_SEPARATION}
 - Give each speaking participant at most one turn, 1-2 sentences, natural and in-character.
@@ -366,6 +378,8 @@ Return JSON only.`;
             },
           },
         },
+        // The room this beat actually established, in this place's own zone names.
+        established_space: { type: 'string' },
         // What they do on their own in this moment: one, several, or none.
         spontaneous_actions: {
           type: 'array',
@@ -442,7 +456,9 @@ Return JSON only.`;
   }).filter(Boolean);
 
   // `action` stays the first of them for every existing caller.
-  return { lines, action: actions[0] || null, actions };
+  // The room this beat actually established, if any — the Scenes page applies it to the
+  // space on screen (validated against the place's own zones there).
+  return { lines, action: actions[0] || null, actions, establishedZone: res?.established_space || null };
 }
 
 /**
