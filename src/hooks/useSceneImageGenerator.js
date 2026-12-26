@@ -118,6 +118,10 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
   // superseded, or that failed, must not leave the lock held — held forever, it silently
   // refuses every later picture and the scene never draws again until the page is reloaded.
   const inFlightRef = useRef(0);
+  // When the newest picture began. A request that dies while its prompt is still being
+  // assembled can leave the count held; past this long it is treated as stranded rather
+  // than as a picture still being drawn, so the scene always draws again.
+  const inFlightSinceRef = useRef(0);
 
   const generateSceneImage = useCallback(async (opts) => {
     const {
@@ -176,6 +180,8 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
 
     // Nothing is in flight, so a lock still showing is stranded — it is released here rather
     // than allowed to refuse this picture.
+    const stranded = inFlightRef.current > 0 && Date.now() - inFlightSinceRef.current > 90000;
+    if (stranded) inFlightRef.current = 0;
     if (inFlightRef.current === 0 && isGeneratingImage) setIsGeneratingImage(false);
     if (!location || (inFlightRef.current > 0 && !supersede)) return;
     // This request's ticket: anything it produces is only shown while it is still the newest.
@@ -189,11 +195,16 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
     const commitPlaceImage = (url) => { if (isCurrent()) setSceneImage(url); };
     // The lock is held for as long as this picture is being drawn, and released when the last
     // one in flight finishes — whichever request that turns out to be.
+    // One release per request, whichever exit reaches it first.
+    let released = false;
     const release = () => {
+      if (released) return;
+      released = true;
       inFlightRef.current = Math.max(0, inFlightRef.current - 1);
       if (inFlightRef.current === 0) setIsGeneratingImage(false);
     };
     inFlightRef.current += 1;
+    inFlightSinceRef.current = Date.now();
     setIsGeneratingImage(true);
 
     const lightingDesc = getEasternLightingDescriptor();
@@ -512,13 +523,13 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
           existing_image_urls: refKey.visualRefs.length > 0 ? refKey.visualRefs : undefined
         });
         return commit(result.url);
-      } catch {
+      } catch (error) {
         // A refused picture is never passed off as the moment itself. An activity's own
         // picture never falls back to the place's empty reference image — that fallback is
         // exactly what left an empty tent on screen looking like a completed shower. The
         // picture already on screen stays, and the picture area says what happened.
         if (!keepImageOnFailure && !actionOverridePrompt) commitPlaceImage(zoneFallbackImage);
-        publishSceneImageFailure();
+        publishSceneImageFailure(error?.message || String(error || ''));
       } finally { release(); }
       return;
     }
@@ -590,9 +601,9 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
           existing_image_urls: refKey.visualRefs.length > 0 ? refKey.visualRefs : undefined
         });
         return commit(result.url);
-      } catch {
+      } catch (error) {
         commitPlaceImage(zoneFallbackImage);
-        publishSceneImageFailure();
+        publishSceneImageFailure(error?.message || String(error || ''));
       } finally {
         release();
       }
@@ -629,9 +640,9 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
         existing_image_urls: refKey.visualRefs.length > 0 ? refKey.visualRefs : undefined
       });
       return commit(result.url);
-    } catch {
+    } catch (error) {
       commitPlaceImage(zoneFallbackImage);
-      publishSceneImageFailure();
+      publishSceneImageFailure(error?.message || String(error || ''));
     } finally {
       release();
     }

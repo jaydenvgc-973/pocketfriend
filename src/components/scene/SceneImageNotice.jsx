@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { subscribeSceneImageFailure, isSceneImageFailed, publishSceneImageSuccess } from "@/lib/sceneImageFailure";
+import { subscribeSceneImageFailure, isSceneImageFailed, publishSceneImageSuccess, getSceneImageFailureReason } from "@/lib/sceneImageFailure";
 
 /**
  * SceneImageNotice — the picture area's own word on a refused picture.
@@ -23,7 +23,7 @@ export default function SceneImageNotice() {
     <div className="absolute inset-x-0 bottom-0 z-[150] flex items-start gap-1.5 bg-black/75 px-2 py-1.5">
       <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0 mt-px" />
       <p className="text-[10px] leading-tight text-white/90">
-        That picture couldn't be drawn — the image service refused it. The moment still happened; choose the activity again for a new picture.
+        That picture couldn't be drawn. {getSceneImageFailureReason() ? `Reason given: ${getSceneImageFailureReason()}.` : "The image service gave no reason."} The moment still happened; choose the activity again for a new picture.
       </p>
     </div>
   );
