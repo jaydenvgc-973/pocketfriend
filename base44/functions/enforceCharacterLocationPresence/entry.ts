@@ -12,9 +12,11 @@ import { emitObligatedTransitionNarrative } from './transitionNarrative.ts';
 import { applyVacationResidenceAuthority, validateTransition } from './presenceGuards.ts';
 import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './presenceSpaceAuthority.ts';
 import { commitCourtAttendance } from './courtAttendance.ts';
+import { resolveInternalResidenceCommit } from './residenceMove.ts';
+import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './schoolAuthority.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
-import { isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, resolveValidSleepLocationId } from './sleepResolution.ts';
+import { isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
 // SHIFT EVALUATION — the one rule for "is this assignment running right now".
 // A shift that records no working day records NO day restriction (it applies every day);
@@ -181,107 +183,7 @@ function _findActiveRabbitHoleWorkShift(character, etTime) {
   return null;
 }
 
-function _toMinutesSchool(timeStr) {
-  if (!timeStr) return null;
-  const [h, m] = timeStr.split(':').map(Number);
-  return h * 60 + (m || 0);
-}
-
-function _isInWindowSchool(nowMin, startMin, endMin) {
-  if (startMin == null || endMin == null) return false;
-  if (startMin <= endMin) return nowMin >= startMin && nowMin < endMin;
-  return nowMin >= startMin || nowMin < endMin;
-}
-
-// ── SCHOOL SCHEDULE — TIME-BOUND (mirrors the work schedule pattern) ──────
-// at_school resolves only inside the character's real school hours (enrollment times,
-// then the school's operating hours), and only when that school's own enrollment log
-// lists them. A home or workplace named as an education location makes nobody a student.
-function hasVerifiedSchoolEnrollment(character, locationMap) {
-  if (!character || character.student_status !== 'enrolled' || !character.education_location_id) return false;
-  const school = locationMap?.[character.education_location_id] || null;
-  const isSchool = !!school && (school.category === 'school' || school.category === 'education' || !!school.school_type);
-  if (!isSchool) return false;
-  // The school's own student log is the authority when it keeps one. A character it does
-  // not list is an employee, a resident with an undeclared major, or a visitor — never a
-  // student. Employment at a school does not enroll anybody.
-  const log = Array.isArray(school.enrolled_students) ? school.enrolled_students : [];
-  if (log.length === 0) return true;
-  return log.some((s) => s && s.character_id === character.id);
-}
-
-// A college or university keeps an individual academic schedule per enrollment: each
-// student's own class days and hours on their enrollment record in the school's student
-// log. Those hours are the student's academic obligation — the institution's operating
-// hours are never substituted for them.
-const INDIVIDUAL_SCHEDULE_SCHOOL_TYPES = ['college', 'university'];
-
-function usesIndividualAcademicSchedule(schoolLoc) {
-  if (!schoolLoc) return false;
-  // The location's existing venue types are kept in `subtype`; `school_type` is the
-  // other existing field the same distinction can be recorded in. Either one qualifies.
-  const venueTypes = [
-    ...(Array.isArray(schoolLoc.subtype) ? schoolLoc.subtype : []),
-    schoolLoc.school_type,
-  ].map((t) => String(t || '').toLowerCase());
-  return venueTypes.some((t) => INDIVIDUAL_SCHEDULE_SCHOOL_TYPES.includes(t));
-}
-
-function isCharacterOnSchoolSchedule(character, etTime, locationMap) {
-  if (!hasVerifiedSchoolEnrollment(character, locationMap)) return false;
-
-  const nowMin = etTime.getHours() * 60 + etTime.getMinutes();
-  const dayOfWeek = etTime.getDay();
-
-  // UNIVERSITY / COLLEGE — the student's own enrollment schedule decides, and nothing
-  // else may stand in for it. A day the schedule does not list, an empty schedule, or an
-  // enrollment with no schedule at all means NO class that day.
-  const individualSchoolLoc = locationMap?.[character.education_location_id] || null;
-  if (usesIndividualAcademicSchedule(individualSchoolLoc)) {
-    const enrollments = Array.isArray(character.education_enrollments) ? character.education_enrollments : [];
-    const entry = enrollments.find((e) => e && e.status === 'active'
-      && (e.location_id === individualSchoolLoc.id || e.in_person_location_id === individualSchoolLoc.id)) || null;
-    if (!entry) return false;
-    const schedule = Array.isArray(entry.academic_schedule) ? entry.academic_schedule : [];
-    const today = schedule.find((d) => d && d.day_of_week === dayOfWeek && d.start_time && d.end_time);
-    if (!today) return false;
-    const s = _toMinutesSchool(today.start_time);
-    const e = _toMinutesSchool(today.end_time);
-    if (s === null || e === null) return false;
-    return _isInWindowSchool(nowMin, s, e);
-  }
-
-  // PRIORITY 1: Enrollment override times
-  if (Array.isArray(character.education_enrollments) && character.education_enrollments.length > 0) {
-    const active = character.education_enrollments.find(e => e.status === 'active' && e.start_time && e.end_time);
-    if (active) {
-      const s = _toMinutesSchool(active.start_time);
-      const e = _toMinutesSchool(active.end_time);
-      if (s !== null && e !== null) {
-        return _isInWindowSchool(nowMin, s, e);
-      }
-    }
-  }
-
-  // PRIORITY 2: School location operating hours
-  const schoolLoc = locationMap[character.education_location_id];
-  if (schoolLoc && Array.isArray(schoolLoc.operating_hours) && schoolLoc.operating_hours.length > 0) {
-    const todayEntries = schoolLoc.operating_hours.filter(h => h.day_of_week != null && h.day_of_week === dayOfWeek);
-    const dayAgnosticEntries = schoolLoc.operating_hours.filter(h => h.day_of_week == null);
-
-    if (todayEntries.length > 0) {
-      const entry = todayEntries[0];
-      return _isInWindowSchool(nowMin, _toMinutesSchool(entry.open_time), _toMinutesSchool(entry.close_time));
-    }
-    if (dayAgnosticEntries.length > 0) {
-      const entry = dayAgnosticEntries[0];
-      return _isInWindowSchool(nowMin, _toMinutesSchool(entry.open_time), _toMinutesSchool(entry.close_time));
-    }
-  }
-
-  // No valid school hours found — the character is NOT at school right now
-  return false;
-}
+// School enrollment and class-hour authority live in schoolAuthority.ts, imported above.
 
 // Sleep-eligibility (isValidSleepLocation) and the sleep/return-home target
 // (resolveValidSleepLocationId) live in sleepResolution.ts, imported above.
@@ -636,6 +538,17 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       (_inWorkspaceSpace && isOnShiftAtThisPlace(character, locationMap, currentLocId, etTime))
     );
     if (_workingHere) {
+      // ── A RUNNING SHIFT IS AN OBLIGATION, NOT A PLACE ─────────────────────────
+      // A sleep request never authorizes abandoning an active shift. The character is
+      // genuinely working, so the request is refused and no movement is performed on their
+      // behalf. The obligation is enforced, not dismissed to make a sleep request succeed.
+      if (_inWorkspaceSpace && isOnShiftAtThisPlace(character, locationMap, currentLocId, etTime)) {
+        return {
+          disposition: 'deferred',
+          canonicalFields: {},
+          reason: 'sleep_requested_during_active_shift',
+        };
+      }
       // Cannot sleep at work — redirect to movement home first
       const sleepHomeId = resolveValidSleepLocationId(character, locationMap);
       if (sleepHomeId && sleepHomeId !== currentLocId) {
@@ -667,23 +580,13 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       }
       // ── LIVING AND WORKING IN ONE PROPERTY: THE STEP OUT IS AN INTERNAL MOVE ─────
       // Their residence is inside the same building, so returning to it is not an external
-      // trip and must never be a permanent deferral. Clearing the occupied workspace returns
-      // them to their own accommodation, where the sleep request is then resubmitted. The
-      // parent location is unchanged — only the space they were standing in is released.
+      // trip and must never be a permanent deferral. It is still a MOVE, and a move has a
+      // DESTINATION — the space their own record occupies here, committed rather than vacated.
       if (_inWorkspaceSpace && sleepHomeId === currentLocId) {
-        const _internalMove = {
-          resolved_current_location_id: currentLocId,
-          resolved_current_location_name: character.resolved_current_location_name || 'Home',
-          resolved_location_type: 'home',
-          resolved_presence_status: 'home',
-          resolved_source_reason: 'internal_movement_to_residence',
-          resolved_last_updated_at: new Date().toISOString(),
-          presence_space_id: '',
-          presence_space_name: '',
-          presence_space_location_id: '',
-          presence_stay_lock: false,
-          presence_stay_lock_reason: null,
-        };
+        const _internalMove = resolveInternalResidenceCommit(locationMap[currentLocId], character, currentLocId);
+        if (!_internalMove) {
+          return { disposition: 'deferred', canonicalFields: {}, reason: 'no_resolved_residential_space_in_property' };
+        }
         return {
           disposition: 'redirected',
           canonicalFields: _internalMove,
@@ -696,6 +599,19 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
         disposition: 'deferred',
         canonicalFields: {},
         reason: 'sleep_requested_at_work_no_valid_sleep_location',
+      };
+    }
+
+    // ── CLASS IS AN OBLIGATION TOO ────────────────────────────────────────────
+    // A residential assignment inside the university never authorizes sleeping through a
+    // class the student is enrolled in and attending. The school's own enrollment log and
+    // class hours decide — the parent property's category never does. No movement is
+    // performed on their behalf, so a sleep request can never dismiss them from class.
+    if (hasVerifiedSchoolEnrollment(character, locationMap) && isCharacterOnSchoolSchedule(character, etTime, locationMap)) {
+      return {
+        disposition: 'deferred',
+        canonicalFields: {},
+        reason: 'sleep_requested_during_active_class',
       };
     }
 

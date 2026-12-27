@@ -1122,15 +1122,10 @@ const SLEEP_PERMITTING_ENV_TYPES = new Set(['residential', 'community']);
  */
 function isValidSleepCategory(location, character) {
   if (!location) return false;
-  const ownResidenceIds = character ? [
-    character.current_home_location_id,
-    character.home_location_id,
-    character.temporary_housing_location_id,
-  ].filter(Boolean) : [];
-  if (character && ownResidenceIds.includes(location.id)) return true;
-
   // A property that contains residences is a container, not a bedroom: inside it only this
   // person's own accommodation counts, and the building's category never opens all of it.
+  // A matching parent id says where they LIVE, never which part of the property they are in,
+  // so it is evaluated after occupancy — never before it.
   const units = Array.isArray(location.residential_units) ? location.residential_units : [];
   const envs = Array.isArray(location.environments) ? location.environments : [];
   const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
@@ -1138,6 +1133,13 @@ function isValidSleepCategory(location, character) {
     if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
     return envs.some((e) => (e?.occupant_character_ids || []).includes(character.id));
   }
+
+  const ownResidenceIds = character ? [
+    character.current_home_location_id,
+    character.home_location_id,
+    character.temporary_housing_location_id,
+  ].filter(Boolean) : [];
+  if (character && ownResidenceIds.includes(location.id)) return true;
 
   if (VALID_SLEEP_CATEGORIES.has(location.category || '')) return true;
   // An Unhoused Living Space is a real place to sleep, whatever its category. Sleeping
