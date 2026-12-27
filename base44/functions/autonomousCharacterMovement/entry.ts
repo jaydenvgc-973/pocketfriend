@@ -77,6 +77,7 @@ async function triggerSpendingForDestination(base44, char, destLocId, destLocNam
 // Whether a place is open right now — one definition, shared (see locationHours.ts).
 import { isLocationOpen, toMinutes } from './locationHours.ts';
 import { bestInternalSpace, effectivePlaceView, applyInternalArrival } from './internalSpaces.ts';
+import { isMovementEligible } from './eligibility.ts';
 import { hasExplicitActivityVisit } from './explicitVisit.ts';
 
 // The benefit of a trip actually made for a Health need — applied at the arrival itself.
@@ -904,16 +905,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    const eligible = characters.filter(c =>
-      c.owner_email &&
-      c.status !== 'deleted' &&
-      c.status !== 'soft_deleted' &&
-      c.status !== 'moved_away' &&
-      !c.diagnostic_only &&
-      !c.exclude_from_homepage &&
-      // Accept home via either explicit field OR resolved location marked as home type
-      (c.current_home_location_id || (c.resolved_current_location_id && c.resolved_location_type === 'home'))
-    );
+    // A home is the ordinary place to move from; a legitimate stay is another (see
+    // eligibility.ts). This decides only who is CONSIDERED, never where they may go.
+    const eligible = characters.filter(isMovementEligible);
 
     console.log(`[autonomousMovement] Eligible: ${eligible.length}`);
 
@@ -973,21 +967,21 @@ Deno.serve(async (req) => {
       // movement loop below cannot overwrite a freshly committed 'sleeping'
       // presence with a stale 'home' move.
       try {
-        await base44.asServiceRole.functions.invoke('simulateActiveCharacterNeeds', { ownerEmail: userEmail });
+        // A scoped run stays scoped through the needs pass too, or one fixture's test could
+        // still change unauthorized characters' needs, sleep and presence.
+        await base44.asServiceRole.functions.invoke('simulateActiveCharacterNeeds', {
+          ownerEmail: userEmail,
+          ...(scopedIds ? { characterIds: scopedIds } : {}),
+        });
         const _refreshed = await base44.asServiceRole.entities.Character.filter(
           { character_type: 'active_created_character', status: 'active', owner_email: userEmail },
           '-updated_date', 100
         ).catch(() => null);
         if (_refreshed && _refreshed.length > 0) {
-          byUser[userEmail] = _refreshed.filter(c =>
-            c.owner_email &&
-            c.status !== 'deleted' && c.status !== 'soft_deleted' && c.status !== 'moved_away' &&
-            !c.diagnostic_only && !c.exclude_from_homepage &&
-            // A scoped verification run stays scoped: the refresh after the needs pass
-            // must not widen the run back to the whole account.
-            (!scopedIds || scopedIds.includes(c.id)) &&
-            (c.current_home_location_id || (c.resolved_current_location_id && c.resolved_location_type === 'home'))
-          );
+          // A scoped verification run stays scoped: the refresh after the needs pass must
+          // not widen the run back to the whole account.
+          byUser[userEmail] = _refreshed.filter((c) =>
+            isMovementEligible(c) && (!scopedIds || scopedIds.includes(c.id)));
         }
       } catch (_needsErr) {
         console.warn(`[autonomousMovement] simulateActiveCharacterNeeds invoke failed for ${userEmail}: ${_needsErr?.message || 'unknown'}`);
@@ -2112,7 +2106,26 @@ Deno.serve(async (req) => {
         // With Vacation Mode OFF only rule 1 applies; all normal locations stay eligible.
         const _vacationModeOn = char.vacation_mode === true;
         const _vacIds = Array.isArray(char.vacation_location_ids) ? char.vacation_location_ids : [];
+        // ── THE PLACE THEY LEGITIMATELY OCCUPY CONTAINS THEIR MOVEMENT ────────
+        // For a Destination World's residents and legitimate guests, that World is where
+        // life happens: its own establishments are the candidate set, and another World's
+        // is not, however well it scores. Applied before scoring and selection, because
+        // randomness may never authorize an ineligible place. Authorized departures use
+        // their own pathways and are untouched.
+        const _occupyingWorld = userLocations.find(l => l.id === char.resolved_current_location_id) || null;
+        const _homeWorld = userLocations.find(l => l.id === getEffectiveHomeId(char)) || null;
+        const _containingDestinationWorld =
+          (_homeWorld && !_vacationModeOn && _homeWorld.location_type === 'destination' && characterLivesIn(char, _homeWorld))
+            ? _homeWorld
+            : (_occupyingWorld && _occupyingWorld.location_type === 'destination'
+                && (characterLivesIn(char, _occupyingWorld) || (_vacationModeOn && _vacIds.includes(_occupyingWorld.id)))
+                ? _occupyingWorld
+                : null);
+
         const eligibleLocations = openLocations.filter(loc => {
+          // Rule 0: the occupied Destination World is the whole candidate set — leaving it
+          // is an authorized departure, never an ordinary needs-based choice.
+          if (_containingDestinationWorld && loc.id !== _containingDestinationWorld.id) return false;
           // Rule 1: Destination type exclusion — for a genuine travel-only Destination.
           // A World is a lived-in place (people live, work and visit inside it), so it is
           // never excluded here. Judging it by location_type alone removed every World from
@@ -2134,6 +2147,8 @@ Deno.serve(async (req) => {
           if (loc.category !== 'grocery') return true;
           return !!needsGroceryRun;
         });
+        // The set eligibility produced, before scoring or randomness touched it.
+        console.log(`[autonomousMovement] ${char.name}: eligible destinations (${eligibleLocations.length}): ${eligibleLocations.map(l => `${l.name}[${l.id}]`).join(' | ') || 'none'}`);
 
         // ── LOW ENERGY (urgent, < 50) → route home via travel session ────────
         // No teleport — initiate transit to home. processTravelArrivals delivers them.

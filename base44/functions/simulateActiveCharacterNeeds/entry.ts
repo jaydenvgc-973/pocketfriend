@@ -1048,11 +1048,20 @@ Deno.serve(async (req) => {
     const allCharacters = await base44.entities.Character.filter({ owner_email: ownerEmail })
       .catch((err) => { charFilterError = err?.message || 'Unknown filter error'; return []; });
 
+    // A caller that names specific characters is verifying those characters only. The
+    // account is still loaded completely (so nothing is truncated), but nobody else is
+    // simulated: an explicitly scoped run can never change another character's needs,
+    // sleep or presence. No scope — every production run — simulates as before.
+    const requestedIds = Array.isArray(payload.characterIds)
+      ? payload.characterIds.filter((id) => typeof id === 'string' && id)
+      : null;
+
     const characters = allCharacters.filter(c =>
       c.status === 'active' &&
       c.character_type === 'active_created_character' &&
       !c.is_world_service &&
-      c.owner_email === ownerEmail
+      c.owner_email === ownerEmail &&
+      (!requestedIds || requestedIds.includes(c.id))
     );
 
     if (characters.length === 0) {

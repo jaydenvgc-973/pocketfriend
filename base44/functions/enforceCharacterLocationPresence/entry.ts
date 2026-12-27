@@ -456,7 +456,7 @@ function institutionalHomeState(character, locationMap) {
   return null;
 }
 
-function evaluateRequestedTransition(character, locationMap, requested, etTime, activeStoryEventVenue = null) {
+function evaluateRequestedTransition(character, locationMap, requested, etTime, activeStoryEventVenue = null, locationLoadFailed = false) {
   const currentStatus = character.resolved_presence_status || '';
   const currentLocId = character.resolved_current_location_id || '';
   const requestedStatus = requested.requested_presence_status || null;
@@ -1365,7 +1365,13 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       destLoc = { id: destLocId, name: requested.requested_location_name || 'Courthouse' };
     }
     if (!destLoc) {
-      return { disposition: 'rejected', canonicalFields: {}, reason: 'destination_not_in_scope' };
+      // If this account's own places could not be retrieved at all, the destination's
+      // absence is that retrieval failure — never a verdict that the place is out of scope.
+      return {
+        disposition: 'rejected',
+        canonicalFields: {},
+        reason: locationLoadFailed ? 'location_load_failed' : 'destination_not_in_scope',
+      };
     }
     // ── DESTINATION-TYPE VACATION ELIGIBILITY GUARD ──────────────────────────
     // A location with location_type === 'destination' is restricted autonomous
@@ -2203,10 +2209,20 @@ Deno.serve(async (req) => {
     }
 
     // ── LOAD LOCATIONS ─────────────────────────────────────────────────────────
+    // A retrieval failure is a FAILURE, not an absence of places. It is retried once and
+    // still recorded, so a rate-limited load can never be reported as a verdict that the
+    // destination is out of scope — which callers and people read as "you may not go there".
     let locations = [];
-    try {
-      locations = await base44.asServiceRole.entities.LocationReference.filter({ owner_email: effectiveOwnerEmail });
-    } catch (_) { /* proceed with empty map — resolver handles gracefully */ }
+    let locationLoadFailed = false;
+    for (let _attempt = 0; _attempt < 2 && locations.length === 0; _attempt += 1) {
+      try {
+        locations = await base44.asServiceRole.entities.LocationReference.filter({ owner_email: effectiveOwnerEmail });
+        locationLoadFailed = false;
+      } catch (_) {
+        locationLoadFailed = true;
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
     const locationMap = {};
     for (const loc of locations) locationMap[loc.id] = loc;
 
@@ -2320,7 +2336,7 @@ Deno.serve(async (req) => {
     } catch (_) { /* non-blocking */ }
 
     // ── EVALUATE REQUESTED TRANSITION ──────────────────────────────────────────
-    const evaluation = evaluateRequestedTransition(character, locationMap, payload, etTime, activeStoryEventVenue);
+    const evaluation = evaluateRequestedTransition(character, locationMap, payload, etTime, activeStoryEventVenue, locationLoadFailed);
     const { disposition, canonicalFields, committed_result, reason, must_resubmit_sleep } = evaluation;
 
     // ── NO CHANGE — return immediately ─────────────────────────────────────────
