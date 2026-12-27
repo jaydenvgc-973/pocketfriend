@@ -101,7 +101,21 @@ export function isValidSleepLocationForCharacter(location, character) {
   const units = Array.isArray(location.residential_units) ? location.residential_units : [];
   const envs = Array.isArray(location.environments) ? location.environments : [];
   const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
-  if (holdsResidences) return occupiesLivingSpaceAt(location, character);
+  const ownIds = [
+    character.current_home_location_id,
+    character.home_location_id,
+    character.temporary_housing_location_id,
+  ].filter(Boolean);
+  if (holdsResidences) {
+    if (occupiesLivingSpaceAt(location, character)) return true;
+    // A character whose own record names this property as their residence, but whom the
+    // property lists in none of its units, has no finer record of where they live — the
+    // property IS their residence, and denying it would leave them with nowhere at all.
+    // This is the only accommodation the records hold for them, never a grant of the whole
+    // property: a character the property DOES house in a unit must be in that unit, and the
+    // shift and class obligations are enforced separately.
+    return ownIds.includes(location.id);
+  }
 
   // A place that holds no residences is sleep-permitting by its own established character:
   // this person's own recorded residence, its category, an Unhoused Living Space, or a

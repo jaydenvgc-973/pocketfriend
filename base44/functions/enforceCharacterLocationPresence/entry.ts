@@ -615,6 +615,36 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       };
     }
 
+    // ── STEPPING OUT OF A WORKSPACE THEY ARE NO LONGER WORKING IN ─────────────
+    // Their shift has ended, but their recorded space is still a workspace of the property
+    // they live in. Sleep cannot be committed there, and releasing the workspace alone is
+    // not an arrival — so the move resolves and commits their own accommodation inside the
+    // same property first, and the sleep request is resubmitted against it.
+    if (_inWorkspaceSpace && currentLocId && resolveValidSleepLocationId(character, locationMap) === currentLocId) {
+      const _stepOut = resolveInternalResidenceCommit(locationMap[currentLocId], character, currentLocId) || {
+        // The property records no unit for this character, so the property itself is their
+        // residence: leaving the workspace IS their arrival at it. No finer space exists to
+        // commit, and none is invented.
+        resolved_current_location_id: currentLocId,
+        resolved_current_location_name: character.resolved_current_location_name || 'Home',
+        resolved_location_type: 'home',
+        resolved_presence_status: 'home',
+        resolved_source_reason: 'internal_movement_to_residence',
+        resolved_last_updated_at: new Date().toISOString(),
+        presence_space_id: null,
+        presence_space_name: null,
+        presence_space_location_id: null,
+        presence_stay_lock: false,
+        presence_stay_lock_reason: null,
+      };
+      return {
+        disposition: 'redirected',
+        canonicalFields: _stepOut,
+        committed_result: { ..._stepOut, redirect_reason: 'sleep_moved_within_property_to_residence' },
+        must_resubmit_sleep: true,
+      };
+    }
+
     let sleepHomeId = requestedLocId || resolveValidSleepLocationId(character, locationMap);
     // Sleeping where they already are is not relocation.
     if (!sleepHomeId && currentLocId && isValidSleepLocationForCharacter(locationMap[currentLocId], character)) sleepHomeId = currentLocId;

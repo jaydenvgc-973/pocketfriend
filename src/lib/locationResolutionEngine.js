@@ -1129,16 +1129,18 @@ function isValidSleepCategory(location, character) {
   const units = Array.isArray(location.residential_units) ? location.residential_units : [];
   const envs = Array.isArray(location.environments) ? location.environments : [];
   const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
-  if (holdsResidences && character) {
-    if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
-    return envs.some((e) => (e?.occupant_character_ids || []).includes(character.id));
-  }
-
   const ownResidenceIds = character ? [
     character.current_home_location_id,
     character.home_location_id,
     character.temporary_housing_location_id,
   ].filter(Boolean) : [];
+  if (holdsResidences && character) {
+    if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
+    if (envs.some((e) => (e?.occupant_character_ids || []).includes(character.id))) return true;
+    // Named as their residence, but listed in none of its units: no finer record exists.
+    return ownResidenceIds.includes(location.id);
+  }
+
   if (character && ownResidenceIds.includes(location.id)) return true;
 
   if (VALID_SLEEP_CATEGORIES.has(location.category || '')) return true;
