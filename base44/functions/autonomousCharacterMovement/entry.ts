@@ -876,20 +876,29 @@ Deno.serve(async (req) => {
     // Cap at 100 (was 500 via unfiltered .list()). Sorted by most-recently-updated
     // so the most active characters are processed first within the MAX_MOVES_PER_RUN cap.
     // Using a filter instead of .list() avoids loading ALL character types unnecessarily.
+    // ── OPTIONAL SCOPE — one authorized subject ──────────────────────────────
+    // A verification run names exactly the characters it is allowed to process. The
+    // scheduled production cycle sends no scope and keeps processing the whole eligible
+    // population exactly as before. A scoped run exercises THIS SAME production logic for
+    // the named characters only, so a test can never move a character who was not
+    // authorized for testing.
+    let scopedIds = null;
+    try {
+      const body = await req.clone().json();
+      if (Array.isArray(body?.character_ids) && body.character_ids.length) {
+        scopedIds = body.character_ids.filter((id) => typeof id === 'string');
+      }
+    } catch { /* no body — an ordinary production run */ }
+
+    const _charQuery = scopedIds
+      ? { character_type: 'active_created_character', status: 'active', id: { $in: scopedIds } }
+      : { character_type: 'active_created_character', status: 'active' };
     let characters = [];
     try {
-      characters = await base44.entities.Character.filter(
-        { character_type: 'active_created_character', status: 'active' },
-        '-updated_date',
-        100
-      );
+      characters = await base44.entities.Character.filter(_charQuery, '-updated_date', scopedIds ? scopedIds.length : 100);
     } catch {
       try {
-        characters = await base44.asServiceRole.entities.Character.filter(
-          { character_type: 'active_created_character', status: 'active' },
-          '-updated_date',
-          100
-        );
+        characters = await base44.asServiceRole.entities.Character.filter(_charQuery, '-updated_date', scopedIds ? scopedIds.length : 100);
       } catch (e2) {
         return Response.json({ error: `Character load failed: ${e2.message}` }, { status: 500 });
       }
@@ -974,6 +983,9 @@ Deno.serve(async (req) => {
             c.owner_email &&
             c.status !== 'deleted' && c.status !== 'soft_deleted' && c.status !== 'moved_away' &&
             !c.diagnostic_only && !c.exclude_from_homepage &&
+            // A scoped verification run stays scoped: the refresh after the needs pass
+            // must not widen the run back to the whole account.
+            (!scopedIds || scopedIds.includes(c.id)) &&
             (c.current_home_location_id || (c.resolved_current_location_id && c.resolved_location_type === 'home'))
           );
         }
