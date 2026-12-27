@@ -46,14 +46,17 @@ async function resolveVickRecord(ownerEmail) {
   return null;
 }
 
-export default function VickServiceCard({ ownerEmail, locationMap = {} }) {
+// `character` is the operator this card is for. The homepage passes each operator's own
+// record so an account with two operators gets two cards; without it the card resolves the
+// operator itself, exactly as before.
+export default function VickServiceCard({ ownerEmail, locationMap = {}, character = null }) {
   const navigate = useNavigate();
 
   // ── STABLE INITIALISATION: if cache already has Vick, start with him immediately.
   // This is the key fix for the flicker: on re-mount after navigation, getCachedVick()
   // returns the already-resolved record synchronously, so isLoading starts as false
   // and the card renders in its full state with zero async delay.
-  const cachedOnMount = getCachedVick();
+  const cachedOnMount = character || getCachedVick();
   const [vick, setVick] = useState(cachedOnMount);
   const [isLoading, setIsLoading] = useState(!cachedOnMount);
   const [conversationId, setConversationId] = useState(null);
@@ -99,7 +102,9 @@ export default function VickServiceCard({ ownerEmail, locationMap = {} }) {
       if (event.id !== vick.id) return;
       if (event.type === 'update' && event.data) {
         setVick(event.data);
-        updateVickCache(event.data);
+        // Only the self-resolved operator belongs in the shared cache; a card rendering a
+        // specific operator must never overwrite it with another operator's record.
+        if (!character) updateVickCache(event.data);
       }
     });
     return () => unsubscribe();

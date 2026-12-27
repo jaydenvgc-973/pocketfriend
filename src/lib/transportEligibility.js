@@ -18,7 +18,7 @@
  * World membership and Destination classification are read from the records themselves,
  * never from names, descriptions, categories or geography.
  */
-import { isMethodBlockedAtDestination, DESTINATION_BLOCK_REASON, isDestinationLocation } from "@/lib/destinationTransport";
+import { isMethodBlockedAtDestination, DESTINATION_BLOCK_REASON } from "@/lib/destinationTransport";
 import { isOwnedByAccount } from "@/lib/accountOwnership";
 
 /** The flight — the account holder's own journey. */
@@ -62,12 +62,12 @@ export function passengerRejection(person, { methodId, origin, destination, loca
   const originId = String(origin?.id || "");
   if (recorded && originId && recorded !== originId) return NOT_HERE_REASON;
 
-  // A Destination is crossed by plane or Next Scene only. For anyone else the destination
-  // must be somewhere their existing access already reaches.
-  if (destination && isDestinationLocation(destination) && !AIR_METHODS.has(String(methodId || "")) && String(methodId || "") !== "next_scene") {
-    return "This character cannot accompany you because the selected destination is not accessible to them.";
-  }
-
+  // A Destination is crossed by plane or Next Scene only — and CROSSED is the operative
+  // word. Reading the endpoint's designation alone refused every ground journey whose
+  // destination happened to carry it, so a taxi from one place inside Isla Maravelle to
+  // another place inside Isla Maravelle was rejected as if it were a crossing. The boundary
+  // rule below decides from the actual origin and endpoint: two places inside the same
+  // Destination never cross it, and one outside never gets in by ground transport.
   if (journeyBlockReason(methodId, origin, destination, locations)) {
     return "This character cannot accompany you because the selected destination is not accessible to them.";
   }

@@ -10,6 +10,7 @@
 import { getEasternLightingDescriptor } from "@/lib/sceneImagePromptBuilder";
 import { rideImageRequest } from "@/lib/sceneRide";
 import { readAccessPoint } from "@/lib/spaceDesignations";
+import { destinationOf } from "@/lib/destinationTransport";
 
 export const TRANSPORT_OPTIONS = [
   { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"], vehicleStage: "Bus" },
@@ -187,23 +188,67 @@ function internalTransportWorkspace(location, option, spaceId) {
   return workplaces.find(carries) || null;
 }
 
-/** The existing hub location for an option — matched by name, never created. */
+/** Is this place configured, by its own records, as a provider for this method? */
+function isConfiguredHub(l, option) {
+  if (!l) return false;
+  const wanted = TRANSPORT_VENUE_TYPES[option?.id] || [];
+  const types = [
+    l.business_type,
+    ...(Array.isArray(l.business_types) ? l.business_types.map((t) => t?.type) : []),
+    ...(Array.isArray(l.venue_types) ? l.venue_types : []),
+    ...(Array.isArray(l.subtype) ? l.subtype : []),
+  ].filter(Boolean).map(normalizeVenueType);
+  if (types.some((t) => wanted.includes(t))) return true;
+  if (internalTransportWorkspace(l, option, null)) return true;
+  const cat = String(l?.category || "").toLowerCase();
+  const name = String(l?.name || "").toLowerCase();
+  if (cat !== "transportation") return false;
+  if (option.id === "plane") return /airport|airfield|terminal/.test(name) && /air|flight|airport/.test(name);
+  return /transit|terminal|station|depot/.test(name);
+}
+
+/**
+ * The existing hub location for an option — matched from the records, never created.
+ *
+ * THE PROVIDER MUST BELONG TO THE JOURNEY'S OWN PLACE. A hub named by the option is a
+ * global default, and a journey that begins and ends inside one Destination must not be
+ * served by a terminal outside it: that took the travellers out of the Destination for a
+ * trip that never leaves it. So the property's own configured stand is checked first, then
+ * a provider inside the same place, and the named hub is the fallback for journeys that
+ * really are leaving. Nothing is invented when no provider exists.
+ */
 export function findTransportHub(locations = [], option, context = {}) {
   if (!option) return null;
+
+  // A stand, terminal or station configured INSIDE the property the scene is standing in is
+  // this journey's provider — the workspace itself, with the rooms Places already gave it.
+  if (internalTransportWorkspace(context.location, option, context.spaceId)) return context.location;
+
+  const here = context.location || null;
+  const hereCity = String(here?.city || "").trim().toLowerCase();
+  const hereDestination = destinationOf(here, locations);
+
+  // A provider inside the same place the travellers are already in.
+  if (here) {
+    const contained = (locations || []).find((l) => l?.id && l.id !== here.id
+      && hereCity && String(l.city || "").trim().toLowerCase() === hereCity
+      && isConfiguredHub(l, option));
+    if (contained) return contained;
+    if (hereDestination) {
+      const inDestination = (locations || []).find((l) => l?.id && l.id !== here.id
+        && isConfiguredHub(l, option)
+        && destinationOf(l, locations)?.id === hereDestination.id);
+      if (inDestination) return inDestination;
+    }
+  }
+
+  // The established hub by its configured name.
   const wanted = String(option.hub || "").toLowerCase();
   const byName = (locations || []).find((l) => String(l?.name || "").toLowerCase().includes(wanted));
   if (byName) return byName;
-  // An airport, terminal or stand configured INSIDE the property the scene is standing in
-  // is this journey's hub — the workspace itself, with the rooms Places already gave it.
-  if (internalTransportWorkspace(context.location, option, context.spaceId)) return context.location;
+
   // A hub renamed by the user is still the transportation hub it was configured as.
-  return (locations || []).find((l) => {
-    const cat = String(l?.category || "").toLowerCase();
-    const name = String(l?.name || "").toLowerCase();
-    if (cat !== "transportation") return false;
-    if (option.id === "plane") return /airport|airfield|terminal/.test(name) && /air|flight|airport/.test(name);
-    return /transit|terminal|station|depot/.test(name);
-  }) || null;
+  return (locations || []).find((l) => isConfiguredHub(l, option)) || null;
 }
 
 /** The zone's own reference images — the environment the picture is drawn in. */

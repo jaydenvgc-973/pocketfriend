@@ -20,7 +20,7 @@ import GraduationEventModal from "@/components/home/GraduationEventModal";
 
 import InviteOutModal from "@/components/home/InviteOutModal";
 import NPCContactPanel from "@/components/home/NPCContactPanel";
-import VickServiceCard from "@/components/home/VickServiceCard";
+import ServiceOperatorSection from "@/components/home/ServiceOperatorSection";
 import CommunityEventsStrip from "@/components/home/CommunityEventsStrip.jsx";
 import WeeklyPublicationCard from "@/components/home/WeeklyPublicationCard.jsx";
 import OwnerJobApplications from "@/components/home/OwnerJobApplications.jsx";
@@ -429,8 +429,9 @@ export default function Home() {
 
           <WeeklyPublicationCard />
           
+          {/* Every established Service Operator this account has — one card each. */}
           {currentUser?.email &&
-          <VickServiceCard ownerEmail={currentUser.email} locationMap={locationMap} />
+          <ServiceOperatorSection ownerEmail={currentUser.email} locationMap={locationMap} />
           }
 
           {/* Applications for the businesses this account hires for — the same records
