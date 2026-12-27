@@ -11,86 +11,11 @@ import { resolveAssignedSleepZone, resolveAssignedWorkZone } from './zoneAssignm
 import { emitObligatedTransitionNarrative } from './transitionNarrative.ts';
 import { applyVacationResidenceAuthority, validateTransition } from './presenceGuards.ts';
 import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './presenceSpaceAuthority.ts';
+import { commitCourtAttendance } from './courtAttendance.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
 import { isUnhousedLivingSpace, isValidSleepLocation, resolveValidSleepLocationId } from './sleepResolution.ts';
-// MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION.
-// A summons commits presence ahead of every travel, custody, care, institutional-home and
-// schedule gate. Only the resolved presence is written: custody, housing, sentence and
-// treatment fields stay exactly as they were, and the person's own systems resume after.
-const ATTENDANCE_AUTHORITY = "GovernmentVenueAttendance";
-const ATTENDANCE_REASON = "government_event_attendance";
-
-async function commitCourtAttendance({ base44, characterId, payload, locationMap, etTime, ownerEmail }) {
-  if (payload?.requested_authority !== ATTENDANCE_AUTHORITY) return null;
-  const destinationId = payload.requested_location_id;
-  // A lock release is the end of the event, not an appearance.
-  if (!destinationId || payload.requested_lock_release === true) return null;
-
-  const destination = locationMap?.[destinationId];
-  const destinationName = destination?.name || payload.requested_location_name || "Courthouse";
-  const nowIso = new Date().toISOString();
-
-  // A sleeping attendee is woken for a required appearance, so the ended sleep cycle is
-  // recorded at the actual time instead of staying open for a later completion.
-  const attendee = await base44.asServiceRole.entities.Character.get(characterId).catch(() => null);
-  const sleepingStatus = attendee?.resolved_presence_status === 'sleeping' ? 'sleeping'
-    : attendee?.resolved_presence_status === 'napping' ? 'napping' : null;
-
-  const fields = {
-    resolved_current_location_id: destinationId,
-    resolved_current_location_name: destinationName,
-    resolved_location_type: "visit",
-    resolved_presence_status: "visiting",
-    resolved_source_reason: payload.requested_source_reason || "court_summons",
-    resolved_last_updated_at: nowIso,
-    last_arrived_time: etTime.toISOString(),
-    location_status: "at_location",
-    travel_status: "not_traveling",
-    travel_destination_location_id: null,
-    traveling_to_location_id: null,
-    traveling_to_location_name: null,
-  };
-
-  // The event lock keeps autonomous movement from moving a participant mid-proceeding.
-  // It is bounded and released when the event ends.
-  if (payload.requested_stay_lock === true) {
-    fields.presence_stay_lock = true;
-    fields.presence_stay_lock_reason = payload.presence_stay_lock_reason || ATTENDANCE_REASON;
-    fields.presence_stay_lock_authority = ATTENDANCE_AUTHORITY;
-    fields.presence_stay_lock_location_id = destinationId;
-    fields.presence_stay_lock_set_at = nowIso;
-    fields.presence_stay_lock_release_condition = payload.presence_stay_lock_release_condition || "government_event_end";
-    fields.presence_stay_lock_expires_at = payload.presence_stay_lock_expires_at || null;
-    fields.presence_stay_lock_created_by = payload.presence_stay_lock_created_by || "system_automation";
-  }
-
-  if (sleepingStatus) fields.last_wake_time = nowIso;
-
-  await base44.asServiceRole.entities.Character.update(characterId, fields);
-
-  if (sleepingStatus) {
-    try {
-      await base44.asServiceRole.entities.SleepTransition.create({ character_id: characterId, character_name: attendee?.name, owner_email: ownerEmail || attendee?.owner_email, transition_type: sleepingStatus === 'napping' ? 'nap_end' : 'sleep_end', from_status: sleepingStatus, to_status: 'visiting', authority: 'court_attendance_wake', reason: 'Required court attendance — woke to attend.', timestamp: nowIso, state_start_ref: sleepingStatus === 'napping' ? (attendee?.last_nap_time || null) : (attendee?.last_sleep_start || null) });
-      await base44.asServiceRole.entities.LifeEvent.create({ character_id: characterId, character_name: attendee?.name, event_type: 'routine_positive_event', valence: 'neutral', severity: 'minor', title: 'Woke up to attend court', description: `${attendee?.name || 'They'} woke up for a required court appearance.`, emotional_impact: 'groggy, focused', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['sleep_end', 'woke_up', 'court_attendance'] });
-    } catch (_wakeProofError) { /* non-reverting — the attendance itself is committed */ }
-  }
-
-  return {
-    disposition: "accepted",
-    character_id: characterId,
-    owner_email: ownerEmail,
-    reason: null,
-    committed_result: {
-      resolved_current_location_id: destinationId,
-      resolved_current_location_name: destinationName,
-      resolved_location_type: "visit",
-      resolved_presence_status: "visiting",
-      resolved_source_reason: fields.resolved_source_reason,
-    },
-    timestamp: etTime.toISOString(),
-  };
-}
+// MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
 // SHIFT EVALUATION — the one rule for "is this assignment running right now".
 // A shift that records no working day records NO day restriction (it applies every day);
 // an overnight shift belongs to the day it starts. Every schedule source and every caller
@@ -651,8 +576,15 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
         canonicalFields: {},
       };
     }
-    // All needs ≥ 85 and request is 'home' — discharge proceeds through the
-    // normal transition path below. Do not return; fall through.
+    // A DISCHARGE NEEDS SOMEWHERE TO GO. Recovery alone does not send anyone home; without a
+    // resolved residence there is nowhere to be discharged to, and accepting it committed
+    // "home" while the character still stood in the hospital. The stay, the patient room and
+    // the care continue until a real residence resolves.
+    const _dischargeHomeId = resolveValidSleepLocationId(character, locationMap);
+    const _dischargeHome = _dischargeHomeId ? locationMap[_dischargeHomeId] : null;
+    if (!_dischargeHome || String(_dischargeHome.category || '').toLowerCase() === 'medical' || _dischargeHomeId === currentLocId) {
+      return { disposition: 'rejected', reason: 'hospitalized_discharge_no_valid_residence', canonicalFields: {} };
+    }
   }
 
   // ── SLEEP REQUESTED AT WORK — movement first, sleep after arrival ──────────
@@ -666,7 +598,14 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       (Array.isArray(character.additional_occupation_locations) &&
         character.additional_occupation_locations.some(loc => loc.location_id === currentLocId));
 
-    if (isCurrentlyAtWork) {
+    // A person whose own residence is also their workplace is HOME, not at work. The
+    // "cannot sleep at work" rule only applies when the workplace is not where they live —
+    // otherwise the redirect looks for a different place to sleep, finds none, and the
+    // request is deferred forever. That is how someone living and working in the same
+    // building lay awake at 1% energy and never slept.
+    const _sleepHomeForWorkCheck = resolveValidSleepLocationId(character, locationMap);
+    const _atWorkAwayFromHome = isCurrentlyAtWork && _sleepHomeForWorkCheck !== currentLocId;
+    if (_atWorkAwayFromHome) {
       // Cannot sleep at work — redirect to movement home first
       const sleepHomeId = resolveValidSleepLocationId(character, locationMap);
       if (sleepHomeId && sleepHomeId !== currentLocId) {
@@ -704,7 +643,9 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       };
     }
 
-    const sleepHomeId = requestedLocId || resolveValidSleepLocationId(character, locationMap);
+    let sleepHomeId = requestedLocId || resolveValidSleepLocationId(character, locationMap);
+    // Sleeping where they already are is not relocation.
+    if (!sleepHomeId && currentLocId && isValidSleepLocation(locationMap[currentLocId])) sleepHomeId = currentLocId;
     if (!sleepHomeId) {
       return { disposition: 'deferred', canonicalFields: {}, reason: 'no_valid_sleep_location' };
     }
@@ -880,6 +821,8 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       presence_stay_lock_reason: keepOvernight ? character.presence_stay_lock_reason : null,
       presence_stay_lock_release_condition: keepOvernight ? 'sleep_complete' : null,
     };
+    // A completed discharge ends the stay as a state, so the activity describing it ends with it.
+    if (currentStatus === 'hospitalized') canonicalFields.current_activity = '';
     if (wakeLocId && wakeLocId !== currentLocId) {
       canonicalFields.resolved_current_location_id = wakeLocId;
       canonicalFields.resolved_current_location_name = wakeLoc?.name || 'Home';
@@ -1660,7 +1603,12 @@ function evaluateLegacyRecompute(character, locationMap, etTime, activeStoryEven
     locationMap
   );
   const stored = buildStoredState(character);
-  if (!hasChanged(resolved, stored)) {
+  // An orphaned rest lock is not a rest: once the committed presence is no longer that rest,
+  // the lock has no authority and must not block movement or the next sleep.
+  const _orphanedRestLock = character.presence_stay_lock === true
+    && ['sleep_state', 'nap_state', 'pass_out_recovery'].includes(String(character.presence_stay_lock_reason || ''))
+    && !['sleeping', 'napping', 'passed_out'].includes(String(resolved.resolved_presence_status || ''));
+  if (!hasChanged(resolved, stored) && !_orphanedRestLock) {
     return { disposition: 'no_change', canonicalFields: {} };
   }
   const canonicalFields = {
@@ -1672,6 +1620,11 @@ function evaluateLegacyRecompute(character, locationMap, etTime, activeStoryEven
     resolved_last_updated_at: new Date().toISOString(),
     story_event_venue_until: activeStoryEventVenue?.activeUntil || null,
   };
+  if (_orphanedRestLock) Object.assign(canonicalFields, {
+    presence_stay_lock: false, presence_stay_lock_reason: null, presence_stay_lock_authority: null,
+    presence_stay_lock_location_id: null, presence_stay_lock_set_at: null,
+    presence_stay_lock_release_condition: null, presence_stay_lock_created_by: null,
+  });
   return {
     disposition: 'accepted',
     canonicalFields,

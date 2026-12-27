@@ -1121,6 +1121,15 @@ function isValidSleepCategory(location) {
       if (SLEEP_PERMITTING_ENV_TYPES.has(env.type)) return true;
     }
   }
+  // A property that provides residences provides somewhere to sleep — a university dorm, a
+  // residence inside a World, a building with units. Its own classification never invalidates
+  // the residences inside it. Patient rooms and cells are care and custody, not residences.
+  const _cat = String(location.category || '').toLowerCase();
+  const _careOrCustody = _cat === 'medical' || _cat === 'jail_prison' || location.is_confinement_facility === true;
+  if (!_careOrCustody) {
+    if (Array.isArray(location.residential_units) && location.residential_units.length > 0) return true;
+    if (Array.isArray(location.environments) && location.environments.some((e) => e?.type === 'residential')) return true;
+  }
   return false;
 }
 

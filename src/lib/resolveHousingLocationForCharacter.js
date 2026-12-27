@@ -87,6 +87,26 @@ export function resolveHousingLocationForCharacter(character, locations, options
     }
   }
 
+  // ── SCENARIO 3B: A RESIDENTIAL UNIT IS A RESIDENCE, WHATEVER THE BUILDING IS ──
+  // A person living in a university unit, a dorm, a residence inside a World, or an assigned
+  // unhoused living space lives THERE. The building's category — school, business, community,
+  // generic — classifies the property; it is never a statement that the residences inside it are
+  // not homes. Patient rooms and cells are care and custody placements, not residences, so a
+  // hospital room or a cell never becomes anybody's home.
+  const assignedResidence = findAssignedResidence(character, locationMap);
+  if (assignedResidence) {
+    return createDecisionObject(
+      assignedResidence.id,
+      assignedResidence.name || 'Home',
+      'stable_home',
+      'home_from_residential_unit',
+      false,
+      false,
+      false,
+      getZoneRefStatus(assignedResidence)
+    );
+  }
+
   // ── SCENARIO 4: True Null Home (Homeless) ──────────────────────────────
   // Check if character has any home association via resident scan
   const homeLocs = Object.values(locationMap).filter(
@@ -140,6 +160,28 @@ export function resolveHousingLocationForCharacter(character, locations, options
     false,
     getZoneRefStatus(fallbackHome)
   );
+}
+
+/**
+ * The residence a character actually holds, read from the location records' own residential
+ * assignments — the unit or residential environment that lists them as an occupant.
+ * Care and custody placements are excluded: a patient room is not a home and a cell is not a
+ * home, and being admitted or held never makes a facility somebody's residence.
+ *
+ * @private
+ */
+function findAssignedResidence(character, locationMap) {
+  if (!character?.id) return null;
+  for (const loc of Object.values(locationMap || {})) {
+    if (!loc) continue;
+    const cat = String(loc.category || '').toLowerCase();
+    if (cat === 'medical' || cat === 'jail_prison' || loc.is_confinement_facility === true) continue;
+    const units = Array.isArray(loc.residential_units) ? loc.residential_units : [];
+    if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return loc;
+    const envs = Array.isArray(loc.environments) ? loc.environments : [];
+    if (envs.some((e) => e?.type === 'residential' && (e.occupant_character_ids || []).includes(character.id))) return loc;
+  }
+  return null;
 }
 
 /**

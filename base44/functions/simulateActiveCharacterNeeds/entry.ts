@@ -788,25 +788,13 @@ function computeCorrectiveState(needs, character, locationMap) {
     };
   }
 
-  // MEDICAL DANGER (≤5%): AWAKE CHARACTERS ONLY. Sleeping chars get +12.5/hr recovery.
-  // This is hospitalization, NOT pass-out — preserved per shutdown rules.
-  if (needs.energy <= T.ENERGY_MEDICAL && !isInRestState) {
-    return {
-      resolved_presence_status: 'hospitalized',
-      current_activity: 'hospitalized — energy collapse',
-    };
-  }
-
-  // ENERGY 25-50%: DECISION PIPELINE REQUIRED — state only if at home + no obligations
-  // ENERGY GATE: Run the sleep decision pipeline for energy ≤ NAP_AVAILABLE (50)
-  // and > MEDICAL (5). Energy ≤5 is medical danger (hospitalization, handled below).
-  // The former gate excluded energy ≤ PASSOUT (10) because pass-out was supposed to
-  // handle it — but pass-out is disabled, so energy 6-10 fell through to nothing,
-  // leaving critically exhausted characters awake with no corrective action. The
-  // gate now extends to > MEDICAL so the existing sleep pipeline covers the gap
-  // created by the pass-out shutdown. This is NOT a new rule — it lets the existing
-  // sleep decision pathway handle energy levels it already knows how to process.
-  if (needs.energy > T.ENERGY_MEDICAL && !isInRestState) {
+  // ENERGY GATE: the sleep decision pipeline runs for EVERY awake character, at every energy
+  // level — including the 0–5% band. The former gate started above ENERGY_MEDICAL (5%), and the
+  // 0–5% band only returned a hospitalization request this caller never commits. That was a dead
+  // zone: a character at 0–5% energy lay awake indefinitely, never slept, never recovered and was
+  // never admitted. A person who is out of energy lies down. Only when rest genuinely cannot begin
+  // — a live obligation keeps them awake — does the medical pathway below apply.
+  if (!isInRestState) {
     const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
     const overnightDrive = overnightSleepDriveMultiplier(nowET, character);
     const hasOvernightReason = hasMeaningfulOvernightActivity(character);
@@ -891,6 +879,12 @@ function computeCorrectiveState(needs, character, locationMap) {
       return null;
     }
 
+  }
+
+  // MEDICAL DANGER (≤5%): reached only when rest could not begin — a live obligation kept them
+  // awake. Hospitalization, NOT pass-out — preserved per shutdown rules.
+  if (needs.energy <= T.ENERGY_MEDICAL && !isInRestState) {
+    return { resolved_presence_status: 'hospitalized', current_activity: 'hospitalized — energy collapse' };
   }
 
   if (needs.hunger <= T.HUNGER_CRITICAL && !activity.includes('eat')) return { current_activity: 'eating — hunger drove them to food' };
