@@ -240,14 +240,31 @@ Deno.serve(async (req) => {
             resident_character_ids: residentIds,
             resident_character_names: residentNames,
           });
-          await base44.asServiceRole.entities.Character.update(character.id, {
-            location_status: 'home',
-            resolved_current_location_id: homeId,
-            resolved_current_location_name: home.name,
-            resolved_location_type: 'home',
-            resolved_presence_status: 'home',
-          });
-          console.log(`[onCharacterCreated] Auto-linked ${character.name} to home: ${home.name}`);
+          // ── THIS PASS NEVER OVERWRITES A PLACEMENT THE CHARACTER HAS ALREADY MADE ──
+          // Creation processing runs well after the record exists (observed runs of 6-51
+          // seconds) and works from the snapshot taken AT creation. A character can
+          // legitimately have moved inside that window — a journey, a visit, a scene — and
+          // their own committed presence is the authority from that moment. The residence
+          // link above always applies; only the presence fields are withheld, so an arrival
+          // that already happened is never rewritten back to "home".
+          const currentRecord = await base44.asServiceRole.entities.Character
+            .get(character.id).catch(() => null);
+          const movedSinceCreation = !!currentRecord && (
+            (currentRecord.resolved_current_location_id && currentRecord.resolved_current_location_id !== homeId)
+            || !!currentRecord.presence_space_id
+          );
+          if (movedSinceCreation) {
+            console.log(`[onCharacterCreated] Residence linked, presence kept for ${character.name}: already at ${currentRecord.resolved_current_location_name || currentRecord.resolved_current_location_id}`);
+          } else {
+            await base44.asServiceRole.entities.Character.update(character.id, {
+              location_status: 'home',
+              resolved_current_location_id: homeId,
+              resolved_current_location_name: home.name,
+              resolved_location_type: 'home',
+              resolved_presence_status: 'home',
+            });
+            console.log(`[onCharacterCreated] Auto-linked ${character.name} to home: ${home.name}`);
+          }
         }
       }
     } catch (homeLinkErr) {
