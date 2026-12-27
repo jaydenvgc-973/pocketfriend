@@ -58,6 +58,10 @@ export function buildArrivalPayload(ride, locations = []) {
     environmentId: arrival ? "" : ride.environmentId,
     spaceLabel: arrival ? arrival.spaceLabel : ride.spaceLabel,
     travelerIds: ride.travelerIds || [],
+    // THE PASSENGERS THE JOURNEY SET OUT WITH. The arrival is told who was confirmed at the
+    // start, so it can tell "nobody was travelling" apart from "the passengers could not be
+    // resolved any more" — the second is a failed completion, never an empty arrival.
+    expectedTravelerIds: ride.travelerIds || [],
     // Only a ride the account holder was actually in takes them to the destination with the
     // others; a ride they watched leaves them exactly where they are.
     mode: ride.userInCar ? "go" : "send",

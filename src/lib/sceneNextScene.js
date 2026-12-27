@@ -18,6 +18,27 @@ export async function runNextSceneTransition(payload, deps) {
   // they happened to be here.
   const chosenIds = [...new Set(travelerIds || [])];
   const travelers = nextSceneParticipants.filter((p) => chosenIds.includes(p.id));
+  // A JOURNEY THAT SET OUT WITH CONFIRMED PASSENGERS CANNOT COMPLETE WITHOUT THEM. The
+  // arrival carries who the journey was initiated with; when any of them can no longer be
+  // resolved, the journey has NOT arrived. The scene never opens at a destination they did
+  // not reach, nobody is substituted in their place, and the journey is left exactly as it
+  // is so the same legitimate completion can still be made.
+  //
+  // This applies only to a payload that names the journey's own passengers. An ordinary
+  // transition — the account holder alone, an observation of a place, a scene that moves
+  // nobody — carries none, and behaves exactly as it always has.
+  const expectedIds = [...new Set(payload?.expectedTravelerIds || [])];
+  const unresolved = expectedIds.filter((id) => !travelers.some((t) => t.id === id));
+  if (unresolved.length > 0) {
+    // Presence is re-read, so the journey can be completed once the passengers resolve again.
+    invalidateSceneCharacters(queryClient);
+    setMessages((prev) => [...prev, {
+      id: `next_scene_unresolved_${Date.now()}`, sender: "narrative",
+      content: `${placeName} cannot be reached: the passengers who set out could not be confirmed. Nobody has arrived, and the journey stays as it is.`,
+      timestamp: new Date().toISOString(),
+    }]);
+    return false;
+  }
   // A journey the account holder is following is not a scene they are standing in: the
   // PASSENGERS travel and the account holder only watches them. "Watch the destination" —
   // the mode that moves nobody — is the one case that keeps everyone where they are.

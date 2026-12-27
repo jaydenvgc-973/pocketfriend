@@ -132,12 +132,20 @@ function candidateZones(location, spaceId) {
  * keeps the property-level resolution.
  */
 function personalZones(location, spaceId, person) {
-  const scene = spaceId ? getOccupiedSpace(location, spaceId, null) : null;
-  const recorded = !scene && person?.presence_space_id && person?.presence_space_location_id === location.id
+  // THE PERSON'S OWN RECORD DECIDES WHICH SPACE IS THEIRS — never the space on screen. A
+  // space left over from another place is not used, and a resident is never measured against
+  // another household's rooms merely because those are the ones being viewed.
+  const recorded = person?.presence_space_id && person?.presence_space_location_id === location.id
     ? getOccupiedSpace(location, person.presence_space_id, person.presence_space_name)
     : null;
-  const unit = scene || recorded ? null : getUnitForCharacter(location, person?.id);
-  const own = (scene?.zoneNames || recorded?.zoneNames || (unit ? zoneNamesOf(unit) : [])).filter(Boolean);
+  // Then the residence they actually live in, so someone with no recorded space still
+  // resolves inside their own accommodation while somebody else's rooms are on screen.
+  const unit = recorded ? null : getUnitForCharacter(location, person?.id);
+  // Only a person with neither is resolved against the space being viewed.
+  const scene = recorded || unit || !spaceId ? null : getOccupiedSpace(location, spaceId, null);
+  const own = (recorded?.zoneNames?.length
+    ? recorded.zoneNames
+    : unit ? zoneNamesOf(unit) : scene?.zoneNames || []).filter(Boolean);
   if (own.length === 0) return null;
   const shared = getSharedZoneNames(location).filter((n) => !own.some((o) => norm(o) === norm(n)));
   return [...own, ...shared];
@@ -208,6 +216,11 @@ export function resolvePersonSpace({ location, spaceId = null, person, zoneNames
     // accommodation decides where they are sleeping — the bed, bunk, cot, tent, dormitory or
     // sofa that space actually has. Sleeping never means "a bedroom", and never means
     // somebody else's bedroom.
+    // A room their own record already establishes is where they actually are: asleep on a
+    // friend's sofa is that sofa, never a bedroom of the household they are visiting, and
+    // never a preferred bedroom somewhere they are not.
+    const recordedRoom = recordedZone(location, person, own);
+    if (recordedRoom) return recordedRoom;
     const assigned = readZoneAssignment(location.resident_housing_context, sleepZoneKey(person.id));
     const assignedZone = assigned ? own.find((z) => norm(z) === norm(assigned)) : null;
     if (assignedZone) return assignedZone;
