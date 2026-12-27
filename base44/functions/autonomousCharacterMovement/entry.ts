@@ -8,6 +8,25 @@ import { validateStayLock, toMin, getEffectiveHomeId } from './movementGuards.ts
 // The same naming serves the life they pursue with no need outstanding: a routine is not
 // a deficiency.
 import { chooseContextualRabbitHole, chooseEstablishedOuting, resetContextualNamingBudget } from './contextualDestination.ts';
+import { writeCharacterToDestination } from './destinationCommit.ts';
+
+/**
+ * DESTINATION ELIGIBILITY — one rule, used by selection and by presence.
+ *
+ * A Destination belongs to the people who actually live there and to those legitimately
+ * staying there. Being SHAPED like a World is not a residence: that reading treated a
+ * Destination World as lived-in for every character, so an ordinary need could select one
+ * because of a beach, a restaurant or a clinic inside it. Residency is this character's own
+ * established link, and every internal establishment inherits the parent's restriction.
+ * A World that is not a Destination never reaches this test at all.
+ */
+function characterLivesIn(char, loc) {
+  if (!char || !loc) return false;
+  if (loc.id === char.current_home_location_id || loc.id === char.vacation_home_location_id) return true;
+  if ((loc.resident_character_ids || []).includes(char.id)) return true;
+  if ((loc.residential_units || []).some(u => (u.occupant_character_ids || []).includes(char.id))) return true;
+  return (loc.environments || []).some(e => (e.occupant_character_ids || []).includes(char.id));
+}
 
 // The ordinary length of a visit — three hours from the arrival that actually happened.
 // It holds back only optional movement; every need, obligation and direction still moves them.
@@ -77,14 +96,23 @@ import { applyHealthArrivalBenefit } from './healthArrivalBenefit.ts';
 // Whether THIS visit's duration was already stated lives in explicitVisit.ts — the visit it
 // belongs to is decided from the arrival that actually happened, never from a record count.
 
+// One query per RUN, not one per character. The same arrival commitments were being fetched
+// again for every eligible character, and that repeated volume is what drove the run into
+// rate limiting. The rows are the same rows; only the number of requests changes.
+let _arrivalCommitmentsForRun = null;
+
 async function getProtectedArrivalCommitment(base44, char) {
   if (!char?.id || !char?.owner_email) return null;
   let cs = null;
   try {
-    cs = await base44.asServiceRole.entities.CharacterCommitment.filter(
-      { character_id: char.id, owner_email: char.owner_email, commitment_type: 'arrival' },
-      '-created_at', 50
-    );
+    if (_arrivalCommitmentsForRun === null) {
+      _arrivalCommitmentsForRun = await base44.asServiceRole.entities.CharacterCommitment.filter(
+        { commitment_type: 'arrival' }, '-created_at', 500
+      );
+    }
+    cs = (_arrivalCommitmentsForRun || [])
+      .filter(c => c.character_id === char.id && c.owner_email === char.owner_email)
+      .slice(0, 50);
   } catch (qErr) {
     console.error(`[autonomousMovement] ${char.name}: arrival-commitment query FAILED — protection not evaluated: ${qErr.message}`);
     return null;
@@ -818,60 +846,8 @@ function selectBestLocation(locations, char, vals, nowET) {
 // Characters move immediately: write destination, begin need fulfillment/dwell.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-async function writeCharacterToDestination(base44, char, destLocationId, destLocationName, {
-  resolvedPresenceStatus = 'visiting',
-  resolvedLocationType = 'visit',
-  resolvedSourceReason = 'autonomous_needs',
-  nowET,
-  spaceId = null,
-  spaceName = null,
-  requestedLocationName = null,
-}) {
-  // Route through the sole canonical writer — do NOT write canonical fields directly.
-  // The authority's own answer decides whether a move happened. A refused or failed commit is
-  // NOT a move: reporting one would claim a presence the character does not have.
-  try {
-    const authority = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
-      character_id: char.id,
-      owner_email: char.owner_email,
-      requested_presence_status: resolvedPresenceStatus,
-      requested_location_id: destLocationId,
-      // A rabbit hole has no built record to read a name from, so the destination name the
-      // move established travels with it — presence, cards, narratives and imagery keep it.
-      requested_location_name: requestedLocationName || null,
-      requested_location_type: resolvedLocationType,
-      requested_source_reason: resolvedSourceReason,
-      requested_relocation: true,
-      requested_timestamp: nowET.toISOString(),
-      // The exact space entered travels with the move, so an outing inside a World is a
-      // real arrival in the business or public space instead of a status change on the
-      // World's shared id. Without one the authority releases the previous place's space.
-      requested_space_id: spaceId || null,
-      requested_space_name: spaceName || null,
-      // A move that names no space is a move to the place itself — a residence, a school,
-      // a standalone venue — so the space it left is released rather than carried along.
-      requested_clear_space: !spaceId,
-    });
-    const disposition = authority?.data?.disposition || null;
-    if (disposition !== 'accepted') {
-      console.warn(`[autonomousMovement] ${char.name} → ${destLocationName}: NOT committed — authority answered "${disposition || 'no answer'}"`);
-      return false;
-    }
-  } catch (invokeErr) {
-    console.warn(`[autonomousMovement] Authority invoke failed for ${char.name} → ${destLocationName}: ${invokeErr.message}`);
-    return false;
-  }
-  // Clear noncanonical travel fields (this caller owns these — not canonical presence)
-  try {
-    await base44.asServiceRole.entities.Character.update(char.id, {
-      travel_status: 'not_traveling',
-      travel_destination_location_id: null,
-      traveling_to_location_id: null,
-      traveling_to_location_name: null,
-    });
-  } catch { /* non-fatal */ }
-  return true;
-}
+// The single authoritative writer now lives in ./destinationCommit.ts. Its contract is
+// unchanged — one confirmed result every caller must read before acting on an arrival.
 
 // ── REMOVED: TravelSession transit model functions ──
 // deterministicFloat, jitterMinutes, estimateTravelTime, and createAutonomousTravelSession
@@ -889,6 +865,7 @@ Deno.serve(async (req) => {
     // refused because an earlier run had already named its destinations.
     resetContextualNamingBudget();
     _timeAuthorities = null;
+    _arrivalCommitmentsForRun = null;
 
 
     // The user's presence never suspends autonomous behavior. Whether the user is on Home,
@@ -2128,14 +2105,15 @@ Deno.serve(async (req) => {
           // A World is a lived-in place (people live, work and visit inside it), so it is
           // never excluded here. Judging it by location_type alone removed every World from
           // ordinary travel, which is why their residents never went anywhere.
-          const _venueTypes = loc.venue_types || [];
-          const _livedIn = _venueTypes.includes('world')
-            || _venueTypes.includes('shared_residence')
-            || ['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']
-              .includes(loc.parent_location_type || '');
-          if (loc.location_type === 'destination' && !_livedIn) {
-            if (!(_vacationModeOn && _vacIds.includes(loc.id))) return false;
-          }
+          // A Destination belongs to the people who actually live there and to those
+          // legitimately staying there. Being SHAPED like a World is not a residence — that
+          // reading treated a Destination World as lived-in for every character, so an
+          // ordinary need could pick one because of a beach or a restaurant inside it.
+          // Residency is this character's own established link, and every internal
+          // establishment inherits the parent's restriction with it.
+          if (loc.location_type === 'destination'
+            && !characterLivesIn(char, loc)
+            && !(_vacationModeOn && _vacIds.includes(loc.id))) return false;
           // Rule 2: Vacation Location restriction
           if (_vacationModeOn && _vacIds.length > 0) {
             if (!_vacIds.includes(loc.id)) return false;
@@ -2195,13 +2173,17 @@ Deno.serve(async (req) => {
             worldName: clockCtx.world_name,
           });
           if (outing) {
-            await writeCharacterToDestination(base44, char, outing.location_id || 'rabbit_hole', outing.destination_name, {
+            const wentOut = await writeCharacterToDestination(base44, char, outing.location_id || 'rabbit_hole', outing.destination_name, {
               resolvedPresenceStatus: 'visiting',
               resolvedLocationType: outing.location_id ? 'visit' : 'rabbit_hole',
               resolvedSourceReason: `established_routine: ${outing.activity}`,
               nowET,
               requestedLocationName: outing.destination_name,
             });
+            if (!wentOut) {
+              blockedLog.push(`${char.name}: commit to ${outing.destination_name} was not accepted — routine activity not recorded`);
+              continue;
+            }
             // What they went to do — the authority the Life Needs pass reads to apply the
             // effects of the activity itself rather than of a venue's name.
             await base44.asServiceRole.entities.Character
@@ -2243,8 +2225,10 @@ Deno.serve(async (req) => {
           || _currentVenueTypes.includes('shared_residence')
           || ['city', 'town', 'village', 'neighborhood', 'district', 'slum', 'state', 'country', 'campus']
             .includes(currentLoc?.parent_location_type || '');
+        // The same residency rule decides presence: a character standing in a Destination they
+        // have no claim to is not "settled there" — it is an invalid presence, corrected now.
         const _invalidDestPresence = currentLoc && currentLoc.location_type === 'destination'
-          && !_currentIsLivedIn
+          && !characterLivesIn(char, currentLoc)
           && !(_vacationModeOn && _vacIds.includes(currentLoc.id));
 
         if (!_invalidDestPresence && sat.quality !== 'not' && sat.quality !== 'no_need' && sat.quality !== 'no_location') {
@@ -2287,13 +2271,17 @@ Deno.serve(async (req) => {
             })
             : null;
           if (contextual?.destination_name) {
-            await writeCharacterToDestination(base44, char, 'rabbit_hole', contextual.destination_name, {
+            const named = await writeCharacterToDestination(base44, char, 'rabbit_hole', contextual.destination_name, {
               resolvedPresenceStatus: 'visiting',
               resolvedLocationType: 'rabbit_hole',
               resolvedSourceReason: `autonomous_context: ${top?.key || 'need'}(${Math.round(top?.value ?? 0)})`,
               nowET,
               requestedLocationName: contextual.destination_name,
             });
+            if (!named) {
+              blockedLog.push(`${char.name}: commit to ${contextual.destination_name} was not accepted — activity not recorded`);
+              continue;
+            }
             // What they went there to do — the authority the Life Needs pass reads to apply
             // the effects of the activity itself, rather than of a venue's name.
             if (contextual.activity) {
@@ -2333,7 +2321,7 @@ Deno.serve(async (req) => {
             console.log(`[autonomousMovement] ${char.name}: already at ${bestLocation.name}`);
             continue;
           }
-          await writeCharacterToDestination(base44, char, bestLocation.id, bestLocation.name, {
+          const entered = await writeCharacterToDestination(base44, char, bestLocation.id, bestLocation.name, {
             resolvedPresenceStatus: 'visiting',
             resolvedLocationType: 'visit',
             resolvedSourceReason: 'autonomous_needs_driven',
@@ -2341,6 +2329,11 @@ Deno.serve(async (req) => {
             spaceId: bestSpace.spaceId,
             spaceName: bestSpace.spaceName,
           });
+          // Nothing about an arrival exists until the authority says the arrival happened.
+          if (!entered) {
+            blockedLog.push(`${char.name}: entry into ${bestSpace.spaceName || bestLocation.name} was not accepted — no activity, benefit or purchase applied`);
+            continue;
+          }
           // The establishment they walked into is where the arrival happened: what they are
           // doing there, and the established benefit of a trip made for care.
           await applyInternalArrival(base44, char, bestLocation, bestSpace, top);
@@ -2402,7 +2395,7 @@ Deno.serve(async (req) => {
         // The destination's own space, chosen from what Places already keeps — a business to
         // eat or drink in, or a public space of the place. A residence is never chosen.
         const finalSpace = bestInternalSpace(finalLocation, char, vals, nowET, scoreLocation);
-        await writeCharacterToDestination(base44, char, finalLocation.id, finalLocation.name, {
+        const arrived = await writeCharacterToDestination(base44, char, finalLocation.id, finalLocation.name, {
           resolvedPresenceStatus: 'visiting',
           resolvedLocationType: 'visit',
           resolvedSourceReason: `autonomous_needs: ${top.key}(${Math.round(top.value)})`,
@@ -2410,6 +2403,12 @@ Deno.serve(async (req) => {
           spaceId: finalSpace?.spaceId || null,
           spaceName: finalSpace?.spaceName || null,
         });
+        // A rejected or failed commit is not an arrival: no activity, no benefit, no purchase,
+        // no successful-move count, and the character keeps their actual circumstances.
+        if (!arrived) {
+          blockedLog.push(`${char.name}: commit to ${finalSpace?.spaceName || finalLocation.name} was not accepted — no arrival consequences applied`);
+          continue;
+        }
         // What the person actually arrived at — the establishment inside the place, when there
         // is one — decides both the benefit and the purchase, never the property's own category.
         const arrivalName = finalSpace?.spaceName || finalLocation.name;
