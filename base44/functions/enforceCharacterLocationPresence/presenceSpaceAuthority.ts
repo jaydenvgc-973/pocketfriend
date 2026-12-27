@@ -25,11 +25,17 @@
  * residence, and neither is another household's unit.
  */
 export function isOwnResidenceSpace(location, spaceId, characterId) {
-  // Nothing establishes otherwise — a plain room of the property is their own home.
-  if (!location || !spaceId) return true;
+  if (!spaceId) return true;
   const id = String(spaceId);
 
+  // A BUSINESS IS NEVER A RESIDENCE, and that is established by the identifier alone.
+  // It must never depend on the place record having loaded: a read that did not complete
+  // is not evidence that a clinic is somebody's home.
   if (id.startsWith('workspace:')) return false;
+
+  // Everything below needs the place record to distinguish their own residence from
+  // another household's space. Without it nothing is claimed either way.
+  if (!location) return true;
 
   if (id.startsWith('communal:')) {
     const envId = id.slice('communal:'.length);
@@ -78,6 +84,12 @@ export function resolveInternalSpaceVisit({ character, locationMap }) {
   if (status && status !== 'visiting' && status !== 'home') return null;
 
   const location = locationMap?.[locId] || null;
+  // A business is recognised from its own identifier, so it resolves even when the place
+  // record could not be read. Any other space needs that record to say whether it is their
+  // residence, and without it nothing is asserted.
+  const isWorkspace = String(spaceId).startsWith('workspace:');
+  if (!isWorkspace && !location) return null;
+
   const atHomeLocation = locId === homeId;
   if (atHomeLocation && isOwnResidenceSpace(location, spaceId, character.id)) return null;
 
