@@ -27,6 +27,7 @@ import LocationMatchSuggestion from "@/components/approvals/LocationMatchSuggest
 import LocationDetailPanel from "@/components/location/LocationDetailPanel";
 import SavedPlaces from "@/components/location/SavedPlaces";
 import PlacesWelcomeModal from "@/components/location/PlacesWelcomeModal";
+import DestinationWorldReminder from "@/components/location/DestinationWorldReminder";
 import WorldsSection from "@/components/location/WorldsSection";
 import WorldCoverImageField from "@/components/location/WorldCoverImageField";
 import WorldTimeZoneField from "@/components/location/WorldTimeZoneField";
@@ -613,6 +614,8 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
 
   const [newZoneName, setNewZoneName] = useState("");
   const [showCustomInput, setShowCustomInput] = useState(false);
+  // The one-time airport reminder for a World that is being made a Destination.
+  const [showDestinationReminder, setShowDestinationReminder] = useState(false);
   // Sections collapse to a heading so a property with many zone images, units or residents can
   // be worked on one part at a time. They all start closed when the editor opens, and each one
   // opens on its own. This is display only — nothing is cleared, removed or re-saved.
@@ -973,7 +976,14 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
         <label className="text-xs text-muted-foreground uppercase tracking-wider block">Type</label>
         <div className="grid grid-cols-3 gap-2">
           {["global", "character_specific", "destination"].map(t => (
-            <button key={t} onClick={() => update("location_type", t)}
+            <button key={t} onClick={() => {
+              // Turning a World INTO a Destination is the one moment its airport matters.
+              // A standalone location, an ordinary World, or turning it off never prompts.
+              if (t === "destination" && isWorldMode && form.location_type !== "destination") {
+                setShowDestinationReminder(true);
+              }
+              update("location_type", t);
+            }}
               className={`py-2 px-3 rounded-xl text-sm border transition-colors ${form.location_type === t ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border text-foreground hover:border-primary/40"}`}>
               {t === "global" ? "🌐 Global" : t === "character_specific" ? "👤 Character" : "📍 Destination"}
             </button>
@@ -1607,6 +1617,13 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       {!canSave && form.name.trim() && form.zones.length === 0 && !isGenericHome && (
         <p className="text-xs text-destructive text-center">Add at least one zone before saving.</p>
       )}
+
+      {/* Shown once, when a World's Destination designation is turned ON. Informational only:
+          the designation stays selected and every entered value is kept. */}
+      <DestinationWorldReminder
+        open={showDestinationReminder}
+        onClose={() => setShowDestinationReminder(false)}
+      />
     </motion.div>
   );
 }

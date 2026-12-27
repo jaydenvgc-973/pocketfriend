@@ -3,7 +3,7 @@ import RideVehiclePicker from "@/components/scene/RideVehiclePicker";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import NextSceneModal from "@/components/scene/NextSceneModal";
 import { loadAccountBelongings, hasCar } from "@/lib/ownerBelongings";
-import { findTransportHub } from "@/lib/sceneTransport";
+import { findTransportHub, isContainedJourney } from "@/lib/sceneTransport";
 import { base44 } from "@/api/base44Client";
 
 /**
@@ -88,6 +88,13 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
     // The hub is this account's own terminal — or the airport / terminal configured inside
     // the very property the scene is standing in.
     const hub = findTransportHub(locations, option, { location, spaceId: activeUnitId });
+    // A journey that cannot leave the World it starts in is never served from outside it.
+    // With no provider configured inside that World the service is unavailable here, and no
+    // journey begins — nobody is carried to an external terminal for a trip that never leaves.
+    if (!hub && isContainedJourney(locations, option, { location })) {
+      setMissing({ kind: "transport", optionName: option.label });
+      return;
+    }
     setTransport({ ...option, hub, hubName: hub?.name || option.hub });
   };
 
@@ -108,6 +115,7 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
         open={!!missing}
         kind={missing?.kind}
         ownerName={missing?.ownerName}
+        optionName={missing?.optionName}
         isUser={!!missing?.isUser}
         onClose={close}
       />

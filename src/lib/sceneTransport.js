@@ -10,7 +10,7 @@
 import { getEasternLightingDescriptor } from "@/lib/sceneImagePromptBuilder";
 import { rideImageRequest } from "@/lib/sceneRide";
 import { readAccessPoint } from "@/lib/spaceDesignations";
-import { destinationOf } from "@/lib/destinationTransport";
+import { destinationOf, DESTINATION_CROSSING_METHODS } from "@/lib/destinationTransport";
 
 export const TRANSPORT_OPTIONS = [
   { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"], vehicleStage: "Bus" },
@@ -188,6 +188,23 @@ function internalTransportWorkspace(location, option, spaceId) {
   return workplaces.find(carries) || null;
 }
 
+/**
+ * What a place's own name says it serves. A name is only a fallback — a provider's configured
+ * venue types and business types are read first — but the fallback must still name the right
+ * method. A name that says another method makes this a provider of THAT method, so a train
+ * station is never a taxi stand and a bus terminal is never a boat operator.
+ */
+const METHOD_NAME_WORDS = {
+  plane: ["airport", "airfield", "air terminal", "airline"],
+  bus: ["bus", "coach"],
+  train: ["train", "rail", "subway", "metro", "tram"],
+  taxi: ["taxi", "cab", "ride share", "rideshare", "ride-share"],
+  boat: ["ferry", "boat", "marina", "harbor", "harbour", "pier", "dock", "cruise"],
+};
+
+/** A hub named only by what it is — a transit terminal, a station, a depot — serves the ground methods. */
+const GENERIC_HUB_NAME = /transit|terminal|station|depot|hub|interchange/;
+
 /** Is this place configured, by its own records, as a provider for this method? */
 function isConfiguredHub(l, option) {
   if (!l) return false;
@@ -201,10 +218,33 @@ function isConfiguredHub(l, option) {
   if (types.some((t) => wanted.includes(t))) return true;
   if (internalTransportWorkspace(l, option, null)) return true;
   const cat = String(l?.category || "").toLowerCase();
-  const name = String(l?.name || "").toLowerCase();
   if (cat !== "transportation") return false;
-  if (option.id === "plane") return /airport|airfield|terminal/.test(name) && /air|flight|airport/.test(name);
-  return /transit|terminal|station|depot/.test(name);
+  // Its configuration says which methods it serves. When it declares transportation types
+  // and none of them is this method, it does not serve this method — its name cannot say
+  // otherwise. A place with no transportation configuration at all keeps name recognition.
+  const allTransportTypes = new Set(Object.values(TRANSPORT_VENUE_TYPES).flat());
+  if (types.some((t) => allTransportTypes.has(t))) return false;
+  const name = String(l?.name || "").toLowerCase();
+  const names = (id) => (METHOD_NAME_WORDS[id] || []).some((w) => name.includes(w));
+  // An aircraft only ever boards at an aviation facility.
+  if (option.id === "plane") return names("plane");
+  // The name says a different method: it is that method's provider, not this one.
+  if (Object.keys(METHOD_NAME_WORDS).some((id) => id !== option.id && names(id))) return false;
+  if (names(option.id)) return true;
+  return GENERIC_HUB_NAME.test(name);
+}
+
+/**
+ * Does this journey have to be served from inside the World it starts in?
+ *
+ * A method that cannot cross a Destination boundary can only lead somewhere inside the same
+ * Destination, so its provider must belong to that Destination too. True for a journey begun
+ * inside a designated Destination by any method other than a crossing one.
+ */
+export function isContainedJourney(locations = [], option, context = {}) {
+  const here = context.location || null;
+  const hereDestination = destinationOf(here, locations);
+  return !!hereDestination && !DESTINATION_CROSSING_METHODS.has(option?.id);
 }
 
 /**
@@ -215,7 +255,8 @@ function isConfiguredHub(l, option) {
  * served by a terminal outside it: that took the travellers out of the Destination for a
  * trip that never leaves it. So the property's own configured stand is checked first, then
  * a provider inside the same place, and the named hub is the fallback for journeys that
- * really are leaving. Nothing is invented when no provider exists.
+ * really are leaving. Nothing is invented when no provider exists, and for a journey that
+ * cannot leave its Destination, containment governs every step including that fallback.
  */
 export function findTransportHub(locations = [], option, context = {}) {
   if (!option) return null;
@@ -241,6 +282,13 @@ export function findTransportHub(locations = [], option, context = {}) {
       if (inDestination) return inDestination;
     }
   }
+
+  // CONTAINMENT GOVERNS THE FALLBACK TOO. A journey begun inside a Destination by a method
+  // that cannot cross its boundary can only end inside that same World, so no provider
+  // outside it may serve it — not by matching name, category, business type or global hub
+  // designation. With none inside, the service is unavailable here, and no journey is
+  // invented: nothing is created and nobody is moved out of the World.
+  if (isContainedJourney(locations, option, { location: here })) return null;
 
   // The established hub by its configured name.
   const wanted = String(option.hub || "").toLowerCase();
