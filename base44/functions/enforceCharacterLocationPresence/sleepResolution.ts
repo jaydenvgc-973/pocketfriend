@@ -31,30 +31,80 @@ export function isUnhousedLivingSpace(loc) {
   return list.filter(Boolean).some(v => String(v).toLowerCase() === 'unhoused_living_space');
 }
 
+// THE PLACE IS SLEEP-PERMITTING IN ITS OWN RIGHT — by its category, by being an established
+// place to stay without housing, or by containing a communal space, which is shared by the
+// people who use it. This is a statement about the place, never about the residences it
+// happens to contain: a property holding apartments is not thereby one large bedroom, and
+// this function must never say that it is.
 export function isValidSleepLocation(location) {
   if (!location) return false;
-  // 1. Category-based eligibility — inherently sleep-permitting categories
   if (VALID_SLEEP_CATEGORIES.has(location.category || '')) return true;
-  // 1b. An established place to stay without housing is sleep-eligible whatever its
-  // category. The absence of a bed or a residence is not a disqualification.
   if (isUnhousedLivingSpace(location)) return true;
-  // 2. Environment-based eligibility — multi-use locations with a sleep-permitting environment
   if (Array.isArray(location.environments)) {
     for (const env of location.environments) {
-      if (SLEEP_PERMITTING_ENVIRONMENT_TYPES.has(env.type)) return true;
+      if (env?.type === 'community') return true;
     }
   }
-  // 3. A property that provides residences provides somewhere to sleep — a university dorm, a
-  // residence inside a World, a building with units. The property's own classification (school,
-  // business, community) never invalidates the residences inside it. Patient rooms and cells are
-  // care and custody placements, not residences, and keep their own handling.
-  const cat = String(location.category || '').toLowerCase();
-  const careOrCustody = cat === 'medical' || cat === 'jail_prison' || location.is_confinement_facility === true;
-  if (!careOrCustody) {
-    if (Array.isArray(location.residential_units) && location.residential_units.length > 0) return true;
-    if (Array.isArray(location.environments) && location.environments.some((e) => e?.type === 'residential')) return true;
+  return false;
+}
+
+// THE LIVING SPACE THIS PERSON ACTUALLY OCCUPIES INSIDE A PLACE.
+// A university's dormitory is somewhere its residents sleep; its classrooms, offices and
+// lecture halls are not. A World's apartments are somewhere their occupants sleep; its
+// streets are not. A hospital's patient rooms belong to the patients admitted to them, not to
+// the staff working there. So what makes a property sleepable for one person is their own
+// accommodation inside it — the residential unit or residential environment they are an
+// occupant of, or the room a registered stay is held in. Nothing is assigned or created here.
+export function occupiesLivingSpaceAt(location, character) {
+  if (!location || !character?.id) return false;
+  const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+  if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
+  const envs = Array.isArray(location.environments) ? location.environments : [];
+  if (envs.some((e) => (e?.occupant_character_ids || []).includes(character.id))) return true;
+  // A registered stay — a hotel room or an admitted patient room — is an accommodation.
+  const context = location.resident_housing_context || {};
+  const now = Date.now();
+  for (const unit of units) {
+    const raw = context[`hotel_stay:${unit.unit_id}`];
+    if (!raw) continue;
+    try {
+      const stays = JSON.parse(raw);
+      if (Array.isArray(stays) && stays.some((s) => s && s.id === character.id &&
+          s.check_out_at && new Date(s.check_out_at).getTime() > now)) return true;
+    } catch (_) { /* a malformed registry never hides a stay */ }
   }
   return false;
+}
+
+// MAY THIS PERSON SLEEP HERE?
+// Three legitimate grounds, and nothing else: the place is sleepable in its own right; or it
+// is the residence this character's own record establishes for them (their home, or their
+// temporary housing); or they occupy their own living space inside it. Everything else inside
+// a property — a classroom, an office, someone else's unit, a shop floor — stays unavailable.
+export function isValidSleepLocationForCharacter(location, character) {
+  if (!location) return false;
+  if (!character) return isValidSleepLocation(location);
+  const ownResidenceIds = [
+    character.current_home_location_id,
+    character.home_location_id,
+    character.temporary_housing_location_id,
+  ].filter(Boolean);
+  if (ownResidenceIds.includes(location.id)) return true;
+
+  // A PROPERTY THAT CONTAINS RESIDENCES IS A CONTAINER, NOT A BEDROOM.
+  // Once a place holds its own residences — apartments, dorm rooms, patient rooms, tents —
+  // the question is not what the building is, but which space inside it belongs to this
+  // person. A university's dormitory is a place its residents sleep; its classrooms are not.
+  // A World's apartments are places their occupants sleep; its streets are not. A patient's
+  // room belongs to the patient, not to the staff working the ward. So inside such a property
+  // only the person's own accommodation counts, and the building's category never opens the
+  // whole of it to anyone. A place that holds no residences keeps its category-based rule.
+  const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+  const envs = Array.isArray(location.environments) ? location.environments : [];
+  const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
+  if (holdsResidences) return occupiesLivingSpaceAt(location, character);
+
+  return isValidSleepLocation(location);
 }
 
 export function resolveValidSleepLocationId(character, locationMap) {
@@ -67,7 +117,7 @@ export function resolveValidSleepLocationId(character, locationMap) {
   // because it was selected.
   if (character.vacation_mode === true && character.vacation_home_location_id) {
     const vacHome = locationMap[character.vacation_home_location_id];
-    if (vacHome && isValidSleepLocation(vacHome)) {
+    if (vacHome && isValidSleepLocationForCharacter(vacHome, character)) {
       return character.vacation_home_location_id;
     }
   }
@@ -82,10 +132,10 @@ export function resolveValidSleepLocationId(character, locationMap) {
     const currentId = character.resolved_current_location_id;
     if (currentId && locationMap[currentId] &&
         (vacIds.length === 0 || vacIds.includes(currentId)) &&
-        isValidSleepLocation(locationMap[currentId])) {
+        isValidSleepLocationForCharacter(locationMap[currentId], character)) {
       return currentId;
     }
-    const authorized = vacIds.find((locId) => locationMap[locId] && isValidSleepLocation(locationMap[locId]));
+    const authorized = vacIds.find((locId) => locationMap[locId] && isValidSleepLocationForCharacter(locationMap[locId], character));
     if (authorized) return authorized;
     const permanentHomeIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
     if (currentId && !permanentHomeIds.includes(currentId)) return currentId;
@@ -103,5 +153,20 @@ export function resolveValidSleepLocationId(character, locationMap) {
   if (character.home_location_id && locationMap[character.home_location_id]) {
     return character.home_location_id;
   }
+  // ── A RESIDENCE ESTABLISHED BY THE PROPERTY ITSELF ──────────────────────────
+  // A character's home is not always written on their own record. A residential unit or a
+  // residential environment lists its own occupants, and that assignment IS the residence:
+  // somebody living in a dormitory, a World apartment or a shared residence is housed by the
+  // record that houses them. They are sent home by it, and are never required to have a home
+  // field filled in first. Care and custody placements are not residences and are excluded —
+  // a patient room or a cell never becomes where somebody lives.
+  const assignedResidence = Object.values(locationMap || {}).find((loc) => {
+    if (!loc || !loc.id) return false;
+    if (loc.id === character.current_home_location_id) return false;
+    const cat = String(loc.category || '').toLowerCase();
+    if (cat === 'medical' || cat === 'jail_prison' || loc.is_confinement_facility === true) return false;
+    return occupiesLivingSpaceAt(loc, character);
+  });
+  if (assignedResidence) return assignedResidence.id;
   return null;
 }

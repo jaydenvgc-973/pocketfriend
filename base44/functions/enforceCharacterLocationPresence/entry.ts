@@ -14,7 +14,7 @@ import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './pre
 import { commitCourtAttendance } from './courtAttendance.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
-import { isUnhousedLivingSpace, isValidSleepLocation, resolveValidSleepLocationId } from './sleepResolution.ts';
+import { isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, resolveValidSleepLocationId } from './sleepResolution.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
 // SHIFT EVALUATION — the one rule for "is this assignment running right now".
 // A shift that records no working day records NO day restriction (it applies every day);
@@ -125,6 +125,24 @@ function userPlacementAfter(character, atMs) {
 // This uses the SAME isOnShiftNow determination used for a normal linked
 // workplace — no LocationReference is required merely because the workplace
 // is off-screen. The callout guard matches the work schedule block above.
+// IS THIS PERSON ON SHIFT AT THIS PLACE RIGHT NOW? The workplace's own worker_shifts entry
+// for them first, then the character-level schedule for the primary job. Used to tell "working
+// in this property" apart from "at home in this property" when one building is both.
+function isOnShiftAtThisPlace(character, locationMap, locationId, etTime) {
+  if (!character || !locationId) return false;
+  const shift = locationMap?.[locationId]?.worker_shifts?.[character.id];
+  if (shift?.start && shift?.end) return isOnShiftNow(shift, etTime, character.work_days);
+  if (character.occupation_location_id === locationId &&
+      character.work_start_time && character.work_end_time) {
+    return isOnShiftNow({
+      start: character.work_start_time,
+      end: character.work_end_time,
+      days: character.work_days,
+    }, etTime);
+  }
+  return false;
+}
+
 function _findActiveRabbitHoleWorkShift(character, etTime) {
   // Vacation Mode — temporary exemption from work attendance. Existing
   // work schedule and employment records remain intact; only enforcement
@@ -598,14 +616,26 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       (Array.isArray(character.additional_occupation_locations) &&
         character.additional_occupation_locations.some(loc => loc.location_id === currentLocId));
 
-    // A person whose own residence is also their workplace is HOME, not at work. The
-    // "cannot sleep at work" rule only applies when the workplace is not where they live —
-    // otherwise the redirect looks for a different place to sleep, finds none, and the
-    // request is deferred forever. That is how someone living and working in the same
-    // building lay awake at 1% energy and never slept.
-    const _sleepHomeForWorkCheck = resolveValidSleepLocationId(character, locationMap);
-    const _atWorkAwayFromHome = isCurrentlyAtWork && _sleepHomeForWorkCheck !== currentLocId;
-    if (_atWorkAwayFromHome) {
+    // ── LIVING AND WORKING IN THE SAME PROPERTY ARE DIFFERENT CIRCUMSTANCES ─────
+    // A shared parent location id says nothing about which part of a property someone is in.
+    // The space they actually occupy does: a business's 'workspace:<id>' is their workplace,
+    // while their own residential unit is their home — even when both sit inside one building.
+    // Sleeping is therefore refused only when they are genuinely working: at a workplace that
+    // is not where they live, or inside a workspace of a property they also live in while their
+    // shift is running. Their own living space stays theirs to sleep in, and the work obligation
+    // itself is enforced separately, so a shift never becomes a reason they can never rest.
+    const _ownResidenceIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
+    const _occupiedSpaceId = String(character.presence_space_id || '');
+    const _inWorkspaceSpace = _occupiedSpaceId.startsWith('workspace:');
+    const _atOwnResidence = !!currentLocId && (
+      _ownResidenceIds.includes(currentLocId) ||
+      occupiesLivingSpaceAt(locationMap[currentLocId], character)
+    );
+    const _workingHere = isCurrentlyAtWork && (
+      !_atOwnResidence ||
+      (_inWorkspaceSpace && isOnShiftAtThisPlace(character, locationMap, currentLocId, etTime))
+    );
+    if (_workingHere) {
       // Cannot sleep at work — redirect to movement home first
       const sleepHomeId = resolveValidSleepLocationId(character, locationMap);
       if (sleepHomeId && sleepHomeId !== currentLocId) {
@@ -635,6 +665,32 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
           must_resubmit_sleep: true,
         };
       }
+      // ── LIVING AND WORKING IN ONE PROPERTY: THE STEP OUT IS AN INTERNAL MOVE ─────
+      // Their residence is inside the same building, so returning to it is not an external
+      // trip and must never be a permanent deferral. Clearing the occupied workspace returns
+      // them to their own accommodation, where the sleep request is then resubmitted. The
+      // parent location is unchanged — only the space they were standing in is released.
+      if (_inWorkspaceSpace && sleepHomeId === currentLocId) {
+        const _internalMove = {
+          resolved_current_location_id: currentLocId,
+          resolved_current_location_name: character.resolved_current_location_name || 'Home',
+          resolved_location_type: 'home',
+          resolved_presence_status: 'home',
+          resolved_source_reason: 'internal_movement_to_residence',
+          resolved_last_updated_at: new Date().toISOString(),
+          presence_space_id: '',
+          presence_space_name: '',
+          presence_space_location_id: '',
+          presence_stay_lock: false,
+          presence_stay_lock_reason: null,
+        };
+        return {
+          disposition: 'redirected',
+          canonicalFields: _internalMove,
+          committed_result: { ..._internalMove, redirect_reason: 'sleep_moved_within_property_to_residence' },
+          must_resubmit_sleep: true,
+        };
+      }
       // No valid sleep location — defer the sleep request
       return {
         disposition: 'deferred',
@@ -645,7 +701,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
 
     let sleepHomeId = requestedLocId || resolveValidSleepLocationId(character, locationMap);
     // Sleeping where they already are is not relocation.
-    if (!sleepHomeId && currentLocId && isValidSleepLocation(locationMap[currentLocId])) sleepHomeId = currentLocId;
+    if (!sleepHomeId && currentLocId && isValidSleepLocationForCharacter(locationMap[currentLocId], character)) sleepHomeId = currentLocId;
     if (!sleepHomeId) {
       return { disposition: 'deferred', canonicalFields: {}, reason: 'no_valid_sleep_location' };
     }
@@ -690,7 +746,7 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     }
 
     const sleepHomeLoc = locationMap[sleepHomeId];
-    if (!isValidSleepLocation(sleepHomeLoc)) {
+    if (!isValidSleepLocationForCharacter(sleepHomeLoc, character)) {
       // Requested location is not a valid sleep location — redirect to valid sleep home
       const validSleepId = resolveValidSleepLocationId(character, locationMap);
       if (validSleepId && validSleepId !== sleepHomeId) {

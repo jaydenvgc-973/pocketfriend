@@ -1108,29 +1108,42 @@ const VALID_SLEEP_CATEGORIES = new Set([
 ]);
 const SLEEP_PERMITTING_ENV_TYPES = new Set(['residential', 'community']);
 
-function isValidSleepCategory(location) {
+/**
+ * MAY THIS PERSON SLEEP HERE?
+ *
+ * A place is sleep-permitting in its own right by category (a home, a hotel, a shelter, a
+ * confinement facility, a place someone stays without housing) or because it holds a communal
+ * space shared by the people who use it. Beyond that, what makes a property sleepable for one
+ * person is their OWN accommodation inside it — the residential unit or residential
+ * environment they occupy, or the room a registered stay is held in — never the mere existence
+ * of somebody else's residence in the same building. A university's dormitory is somewhere its
+ * residents sleep; its classrooms, offices and lecture halls are not. Mirrors
+ * isValidSleepLocationForCharacter in the presence authority.
+ */
+function isValidSleepCategory(location, character) {
   if (!location) return false;
-  // Category-based eligibility
+  const ownResidenceIds = character ? [
+    character.current_home_location_id,
+    character.home_location_id,
+    character.temporary_housing_location_id,
+  ].filter(Boolean) : [];
+  if (character && ownResidenceIds.includes(location.id)) return true;
+
+  // A property that contains residences is a container, not a bedroom: inside it only this
+  // person's own accommodation counts, and the building's category never opens all of it.
+  const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+  const envs = Array.isArray(location.environments) ? location.environments : [];
+  const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
+  if (holdsResidences && character) {
+    if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
+    return envs.some((e) => (e?.occupant_character_ids || []).includes(character.id));
+  }
+
   if (VALID_SLEEP_CATEGORIES.has(location.category || '')) return true;
   // An Unhoused Living Space is a real place to sleep, whatever its category. Sleeping
   // there is not housing and never changes the character's housing status.
   if (isUnhousedLivingSpace(location)) return true;
-  // Environment-based eligibility (multi-use locations with residential/community env)
-  if (Array.isArray(location.environments)) {
-    for (const env of location.environments) {
-      if (SLEEP_PERMITTING_ENV_TYPES.has(env.type)) return true;
-    }
-  }
-  // A property that provides residences provides somewhere to sleep — a university dorm, a
-  // residence inside a World, a building with units. Its own classification never invalidates
-  // the residences inside it. Patient rooms and cells are care and custody, not residences.
-  const _cat = String(location.category || '').toLowerCase();
-  const _careOrCustody = _cat === 'medical' || _cat === 'jail_prison' || location.is_confinement_facility === true;
-  if (!_careOrCustody) {
-    if (Array.isArray(location.residential_units) && location.residential_units.length > 0) return true;
-    if (Array.isArray(location.environments) && location.environments.some((e) => e?.type === 'residential')) return true;
-  }
-  return false;
+  return envs.some((e) => e?.type === 'community');
 }
 
 function resolveSleepHomeId(character, locationMap) {
@@ -1151,10 +1164,10 @@ function resolveSleepHomeId(character, locationMap) {
     const currentId = character.resolved_current_location_id;
     if (currentId && locationMap[currentId] &&
         (authorizedIds.length === 0 || authorizedIds.includes(currentId)) &&
-        isValidSleepCategory(locationMap[currentId])) {
+        isValidSleepCategory(locationMap[currentId], character)) {
       return currentId;
     }
-    const authorized = authorizedIds.find((locId) => locationMap[locId] && isValidSleepCategory(locationMap[locId]));
+    const authorized = authorizedIds.find((locId) => locationMap[locId] && isValidSleepCategory(locationMap[locId], character));
     if (authorized) return authorized;
     // No eligible place inside this vacation — keep the committed vacation presence.
     return currentId && currentId !== character.current_home_location_id && currentId !== character.home_location_id

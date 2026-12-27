@@ -2,6 +2,8 @@
 // PRESENCE GUARDS — the invariants every commit must satisfy
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { occupiesLivingSpaceAt } from './sleepResolution.ts';
+
 /**
  * VACATION AUTHORITY — THE PERMANENT RESIDENCE IS NEVER PRESENCE.
  *
@@ -48,8 +50,18 @@ export function validateTransition(character, canonicalFields, locationMap) {
       canonicalFields.resolved_presence_status === 'napping') {
     const locId = canonicalFields.resolved_current_location_id;
     if (locId && character.occupation_location_id === locId) {
-      // Sleeping at work — block this commit
-      return { valid: false, reason: 'sleep_cannot_commit_at_workplace' };
+      // A workplace is not a place to sleep — unless it is also where this person lives.
+      // A property can be both at once, and a shared location id cannot say which part of it
+      // someone is in. What distinguishes them is their own accommodation: a resident sleeping
+      // in their own unit is home, while a workspace — or an employee who does not live here —
+      // is work. Their own residence stays theirs to sleep in; the workspace stays unavailable.
+      const ownResidenceIds = [character.current_home_location_id, character.home_location_id].filter(Boolean);
+      const inWorkspace = String(character.presence_space_id || '').startsWith('workspace:');
+      const livesHere = ownResidenceIds.includes(locId) ||
+        occupiesLivingSpaceAt(locationMap?.[locId], character);
+      if (!livesHere || inWorkspace) {
+        return { valid: false, reason: 'sleep_cannot_commit_at_workplace' };
+      }
     }
   }
   return { valid: true };

@@ -282,12 +282,13 @@ function hasMeaningfulOvernightActivity(character) {
     'important conversation', 'serious talk', 'discussion',
     'night shift', 'overnight', 'graveyard',
     'traveling', 'road', 'driving', 'transit',
-    'hospital', 'medical', 'sick', 'ill',
   ];
   for (const reason of validReasons) {
     if (activity.includes(reason)) return true;
   }
-  if (character.resolved_presence_status === 'hospitalized') return true;
+  // HOSPITALIZATION IS NOT A REASON TO STAY AWAKE. Being admitted is not an activity a person
+  // chooses to remain conscious for — rest is part of the treatment. Neither an admission nor
+  // any leftover medical wording on the record may reduce the drive to sleep.
   return false;
 }
 
