@@ -26,7 +26,7 @@ let _timeAuthorities = null;
 import { preloadHouseholdAndFinancial } from './householdContext.ts';
 
 // ── FINANCIAL CONSEQUENCE TRIGGER ───────────────────────────────────────────────
-async function triggerSpendingForDestination(base44, char, destLocId, destLocName, destCategory, sourceReason, needType) {
+async function triggerSpendingForDestination(base44, char, destLocId, destLocName, destCategory, sourceReason, needType, options = {}) {
   try {
     const payload = {
       character_id:              char.id,
@@ -40,6 +40,10 @@ async function triggerSpendingForDestination(base44, char, destLocId, destLocNam
       resolved_source_reason:    sourceReason || '',
       travel_reason:             sourceReason || '',
       need_type:                 needType || '',
+      // An establishment INSIDE a place (a restaurant in a World or a resort) is named by its
+      // own venue, so a meal there is a meal out — never a home arrival and never "at work",
+      // even though the venue and the person's residence share the property's id.
+      destination_internal_venue: options.internalVenue === true ? { name: destLocName } : null,
       characterData:             char,
     };
     // Use invoke and wait for the result to log it
@@ -53,7 +57,7 @@ async function triggerSpendingForDestination(base44, char, destLocId, destLocNam
 
 // Whether a place is open right now — one definition, shared (see locationHours.ts).
 import { isLocationOpen, toMinutes } from './locationHours.ts';
-import { chooseInternalSpace, worldSpaceScore } from './internalSpaces.ts';
+import { bestInternalSpace, effectivePlaceView, applyInternalArrival } from './internalSpaces.ts';
 import { hasExplicitActivityVisit } from './explicitVisit.ts';
 
 // The benefit of a trip actually made for a Health need — applied at the arrival itself.
@@ -445,9 +449,14 @@ function scoreLocation(location, char, vals, nowET) {
       - 1.2 * (_qw('frugal') + _qw('financially_anxious'))
     : 0;
 
-  // A lived-in place is scored by what it actually contains — its businesses and public
-  // spaces — not by its own generic category. See worldSpaceScore.
-  score += worldSpaceScore(location, vals);
+  // A place is scored by what it actually CONTAINS. Inside a World, a resort or a mixed-use
+  // property the restaurant, the bar, the gym, the clinic and the public spaces are the real
+  // destinations, and they share the property's own id. Scoring the property by its best
+  // internal establishment is what lets a resident or a guest consider it at all: by its own
+  // generic category the property held nothing to eat, nothing to do and nobody to see.
+  // The space itself is named by bestInternalSpace when the move is committed.
+  const _internal = bestInternalSpace(location, char, vals, nowET, scoreLocation);
+  if (_internal) score += _internal.score;
 
   // ── HUNGER — drives eating, NOT grocery shopping ────────────────────────
   const isIntro = ['introvert', 'mostly_introvert'].includes(se);
@@ -819,8 +828,10 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
   requestedLocationName = null,
 }) {
   // Route through the sole canonical writer — do NOT write canonical fields directly.
+  // The authority's own answer decides whether a move happened. A refused or failed commit is
+  // NOT a move: reporting one would claim a presence the character does not have.
   try {
-    await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
+    const authority = await base44.asServiceRole.functions.invoke('enforceCharacterLocationPresence', {
       character_id: char.id,
       owner_email: char.owner_email,
       requested_presence_status: resolvedPresenceStatus,
@@ -841,9 +852,14 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
       // a standalone venue — so the space it left is released rather than carried along.
       requested_clear_space: !spaceId,
     });
+    const disposition = authority?.data?.disposition || null;
+    if (disposition !== 'accepted') {
+      console.warn(`[autonomousMovement] ${char.name} → ${destLocationName}: NOT committed — authority answered "${disposition || 'no answer'}"`);
+      return false;
+    }
   } catch (invokeErr) {
     console.warn(`[autonomousMovement] Authority invoke failed for ${char.name} → ${destLocationName}: ${invokeErr.message}`);
-    return;
+    return false;
   }
   // Clear noncanonical travel fields (this caller owns these — not canonical presence)
   try {
@@ -854,6 +870,7 @@ async function writeCharacterToDestination(base44, char, destLocationId, destLoc
       traveling_to_location_name: null,
     });
   } catch { /* non-fatal */ }
+  return true;
 }
 
 // ── REMOVED: TravelSession transit model functions ──
@@ -2206,7 +2223,11 @@ Deno.serve(async (req) => {
         // Returns quality level: fully/partially/weakly/not.
         // This is a FACTOR in stay-vs-travel, NOT a hard block.
         const currentLoc = userLocations.find(l => l.id === char.resolved_current_location_id);
-        const sat = currentLoc ? satisfactionQuality(char, vals, currentLoc) : { quality: 'no_location', detail: 'No current location' };
+        // Where they actually are. Standing in the World's restaurant is not standing in the
+        // World's own generic category, so what their surroundings can give them is read from
+        // the space they occupy. The record itself stays the authority for eligibility below.
+        const currentPlaceView = effectivePlaceView(currentLoc, char);
+        const sat = currentLoc ? satisfactionQuality(char, vals, currentPlaceView) : { quality: 'no_location', detail: 'No current location' };
 
         // ── INVALID DESTINATION PRESENCE — PRESENCE IS NOT PERMISSION ──────
         // A character sitting at a Destination they are not eligible for (placed
@@ -2227,7 +2248,7 @@ Deno.serve(async (req) => {
           && !(_vacationModeOn && _vacIds.includes(currentLoc.id));
 
         if (!_invalidDestPresence && sat.quality !== 'not' && sat.quality !== 'no_need' && sat.quality !== 'no_location') {
-          const stayProb = computeStayProbability(char, vals, currentLoc, nowET, sat);
+          const stayProb = computeStayProbability(char, vals, currentPlaceView, nowET, sat);
           const roll = Math.random();
           if (roll < stayProb) {
             console.log(`[autonomousMovement] ${char.name}: staying — sat=${sat.quality} (${sat.detail}) stayProb=${(stayProb*100).toFixed(0)}%, roll=${(roll*100).toFixed(0)}%)`);
@@ -2302,7 +2323,7 @@ Deno.serve(async (req) => {
         // and the rooftop all share the World's own id, so the person already in the
         // residence is still only "already there" when the chosen destination is the space
         // they are actually standing in. Any other space is a real outing.
-        const bestSpace = chooseInternalSpace(char, bestLocation, vals);
+        const bestSpace = bestInternalSpace(bestLocation, char, vals, nowET, scoreLocation);
         if (char.resolved_current_location_id === bestLocation.id) {
           const standingInThatSpace = !bestSpace || (
             char.presence_space_id === bestSpace.spaceId &&
@@ -2320,8 +2341,14 @@ Deno.serve(async (req) => {
             spaceId: bestSpace.spaceId,
             spaceName: bestSpace.spaceName,
           });
+          // The establishment they walked into is where the arrival happened: what they are
+          // doing there, and the established benefit of a trip made for care.
+          await applyInternalArrival(base44, char, bestLocation, bestSpace, top);
+          // Eating or drinking inside the World is still eating out — the venue decides, not
+          // the property id it shares with their own residence.
+          triggerSpendingForDestination(base44, char, bestLocation.id, bestSpace.spaceName || bestLocation.name, bestSpace.category, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key, { internalVenue: true });
           totalMoved++;
-          moveLog.push(`${char.name} → ${bestSpace.spaceName || bestLocation.name} [AUTONOMOUS within World]`);
+          moveLog.push(`${char.name} → ${bestSpace.spaceName || bestLocation.name} [AUTONOMOUS within World] needs: ${top.key}(${Math.round(top.value)})`);
           console.log(`[autonomousMovement] ✓ ${char.name}: left residence for ${bestSpace.spaceName || bestLocation.name}`);
           continue;
         }
@@ -2374,7 +2401,7 @@ Deno.serve(async (req) => {
         // movement branch only runs for unprotected characters.
         // The destination's own space, chosen from what Places already keeps — a business to
         // eat or drink in, or a public space of the place. A residence is never chosen.
-        const finalSpace = chooseInternalSpace(char, finalLocation, vals);
+        const finalSpace = bestInternalSpace(finalLocation, char, vals, nowET, scoreLocation);
         await writeCharacterToDestination(base44, char, finalLocation.id, finalLocation.name, {
           resolvedPresenceStatus: 'visiting',
           resolvedLocationType: 'visit',
@@ -2383,14 +2410,19 @@ Deno.serve(async (req) => {
           spaceId: finalSpace?.spaceId || null,
           spaceName: finalSpace?.spaceName || null,
         });
+        // What the person actually arrived at — the establishment inside the place, when there
+        // is one — decides both the benefit and the purchase, never the property's own category.
+        const arrivalName = finalSpace?.spaceName || finalLocation.name;
+        const arrivalCategory = finalSpace?.category || finalLocation.category;
+        const internalArrival = finalSpace ? await applyInternalArrival(base44, char, finalLocation, finalSpace, top) : null;
         // ── THE TRIP'S OWN BENEFIT ───────────────────────────────────────────
         // A journey made for Health is the activity: arriving where that care happens pays
         // the established amount now, on the persisted value, instead of waiting for the
         // user to open Scenes, for another activity to be chosen, or for the next hourly
         // pass. Every other need, place and presence is untouched — see the module.
-        const healthArrival = await applyHealthArrivalBenefit(base44, char, finalLocation, top);
+        const healthArrival = finalSpace ? internalArrival?.health : await applyHealthArrivalBenefit(base44, char, finalLocation, top);
         // ── FINANCIAL CONSEQUENCE: fire-and-forget spending trigger ──
-        triggerSpendingForDestination(base44, char, finalLocation.id, finalLocation.name, finalLocation.category, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key);
+        triggerSpendingForDestination(base44, char, finalLocation.id, arrivalName, arrivalCategory, `autonomous_needs: ${top.key}(${Math.round(top.value)})`, top.key, finalSpace ? { internalVenue: true } : {});
         totalMoved++;
         const urgentList = Object.entries(vals)
           .filter(([k, v]) => urgencyLevel(v, k) >= 2)

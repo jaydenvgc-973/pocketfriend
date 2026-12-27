@@ -306,6 +306,50 @@ function resolvePresenceStaleness(character, now) {
   return (now.getTime() - mostRecent) > STALE_PRESENCE_MS;
 }
 
+// ── AN ESTABLISHMENT INSIDE A PLACE ──────────────────────────────────────────
+// A World, a resort or a mixed-use property is ONE location record: its restaurant, its bar,
+// its gym, its clinic and its public spaces live in that record's own workplaces[] and
+// environments[], and every one of them shares the property's location id. The space id is
+// what identifies which one a person is actually standing in.
+const INTERNAL_KNOWN_CATEGORIES = new Set([
+  'food_drink', 'social', 'gym', 'medical', 'grocery', 'business', 'outdoor', 'community',
+  'education', 'workplace', 'hotel', 'public', 'transportation', 'shelter', 'religion',
+]);
+
+function internalSpaceAt(location, spaceId) {
+  const id = String(spaceId || '');
+  if (!location || !id) return null;
+  if (id.startsWith('workspace:')) {
+    const workplaceId = id.slice('workspace:'.length);
+    const w = (Array.isArray(location.workplaces) ? location.workplaces : [])
+      .find((x) => x?.workplace_id === workplaceId);
+    if (!w) return null;
+    const declared = String(w.business_category || '').toLowerCase();
+    const text = `${w.business_type || ''} ${w.name || ''}`.toLowerCase();
+    let category = 'generic';
+    if (/restaurant|cafe|café|bistro|diner|grill|kitchen|bakery|pizz|taqueria|coffee|juice|deli|eatery|steakhouse|sushi|noodle/.test(text)) category = 'food_drink';
+    else if (declared && INTERNAL_KNOWN_CATEGORIES.has(declared)) category = declared;
+    else if (/bar|lounge|pub|club|nightclub|tavern|arcade|karaoke|casino/.test(text)) category = 'social';
+    else if (/gym|fitness|yoga|pilates|pool|swim|tennis|court|recreation/.test(text)) category = 'gym';
+    else if (/clinic|hospital|medical|pharmacy|dental|doctor/.test(text)) category = 'medical';
+    else if (/store|shop|boutique|retail|mall|market/.test(text)) category = 'business';
+    else if (/park|beach|garden|trail|pier|promenade|plaza/.test(text)) category = 'outdoor';
+    return {
+      category,
+      name: w.name || null,
+      workerIds: Array.isArray(w.worker_character_ids) ? w.worker_character_ids : [],
+    };
+  }
+  if (id.startsWith('communal:')) {
+    const envId = id.slice('communal:'.length);
+    const env = (Array.isArray(location.environments) ? location.environments : [])
+      .find((e) => e?.id === envId);
+    if (!env) return null;
+    return { category: 'outdoor', name: env.name || null, workerIds: [] };
+  }
+  return null;
+}
+
 function getLocationContext(character, locationMap, now) {
   const activity = (character.current_activity || '').toLowerCase();
   const presenceStatus = character.resolved_presence_status || character.location_status;
@@ -382,6 +426,19 @@ function getLocationContext(character, locationMap, now) {
   }
 
   if (!loc) return 'default';
+
+  // ── THE SPACE DECIDES, NOT THE PROPERTY'S CATEGORY ────────────────────────
+  // Reading the property's own category said a person standing in a World's restaurant was
+  // sitting at home, so eating out inside a World produced no meal and no established rate at
+  // all. What they are actually in decides. Their own workplace keeps its own rule below.
+  const spaceHere = internalSpaceAt(loc, character.presence_space_id);
+  if (spaceHere && !presenceIsStale && !(spaceHere.workerIds || []).includes(character.id)) {
+    if (spaceHere.category === 'food_drink') return 'food_drink';
+    if (spaceHere.category === 'social') return 'bar_club';
+    if (spaceHere.category === 'gym') return 'gym';
+    if (spaceHere.category === 'medical') return 'hospital';
+    if (spaceHere.category === 'outdoor' || spaceHere.category === 'community') return 'social_out';
+  }
 
   // Being at one of their own workplaces is NOT by itself attendance. The established
   // shift schedule is the authority: a persisted at_work label must never extend a shift

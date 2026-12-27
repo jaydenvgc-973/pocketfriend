@@ -539,6 +539,9 @@ Deno.serve(async (req) => {
       destination_location_name,
       destination_category,
       home_location_id,
+      // An establishment inside a place (a restaurant in a World or a resort) — its venue name
+      // is the place the person actually went to, not the property they live in.
+      destination_internal_venue,
       // context fields for food-reason detection
       arrival_reason,
       presence_reason,
@@ -594,7 +597,10 @@ Deno.serve(async (req) => {
     // ── HOME FOOD CONSUMPTION ─────────────────────────────────────────────────
     // Only consume if: arriving home AND the arrival reason is food-related.
     // A character returning from work does NOT auto-consume food every arrival.
-    const isArrivingHome = home_location_id && destination_location_id === home_location_id;
+    // A meal eaten in an establishment inside the property is a meal OUT, even when that
+    // establishment shares the property's id with the person's own residence.
+    const isArrivingHome = !destination_internal_venue
+      && home_location_id && destination_location_id === home_location_id;
 
     if (isArrivingHome) {
       const isFoodRelated = isHomeFoodRelatedArrival(body);
@@ -655,7 +661,9 @@ Deno.serve(async (req) => {
       ...(char.additional_occupation_locations || []).map(l => l.location_id)
     ].filter(Boolean);
 
-    if (workLocIds.includes(destination_location_id)) {
+    // Being inside the property they work in is not being on shift at this venue: an
+    // autonomous arrival at a named establishment is a customer's visit.
+    if (!destination_internal_venue && workLocIds.includes(destination_location_id)) {
         return Response.json({ skipped: true, reason: 'worker_at_workplace', log });
     }
 

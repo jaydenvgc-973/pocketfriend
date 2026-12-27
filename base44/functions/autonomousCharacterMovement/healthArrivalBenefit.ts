@@ -46,7 +46,7 @@ function worksAt(character, locationId) {
  * Applies the arrival benefit when — and only when — this trip was made for Health.
  * Returns what was applied, or null when nothing was owed.
  */
-export async function applyHealthArrivalBenefit(base44, character, destination, topNeed) {
+export async function applyHealthArrivalBenefit(base44, character, destination, topNeed, { worksAtDestination = null } = {}) {
   if (!character || !destination) return null;
   if ((topNeed?.key || '') !== 'health') return null;
 
@@ -55,7 +55,11 @@ export async function applyHealthArrivalBenefit(base44, character, destination, 
 
   if (REST_STATES.includes(character.resolved_presence_status || '')) return null;
   if (character.resolved_presence_status === 'at_work' || character.resolved_presence_status === 'at_school') return null;
-  if (worksAt(character, destination.id)) return null;
+  // An establishment inside a place is judged by itself. Its parent property shares an id with
+  // the person's own home and workplace, so the id cannot answer this question for it — the
+  // caller that knows the establishment says whether this is where the person works.
+  const worksHere = worksAtDestination === null ? worksAt(character, destination.id) : worksAtDestination === true;
+  if (worksHere) return null;
 
   // Already credited: this is the same activity at the same place, so the visit has been
   // paid for. A genuinely new arrival carries a different activity, or a different place.
