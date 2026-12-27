@@ -1,31 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { buildRideNarrative, rideSeating, rideViewForAction, RIDE_STOPPED_ACTION_IDS, RIDE_SOLO_ACTION_IDS } from "@/lib/sceneRide";
-import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest, resolveArrivalFacility, transportOption } from "@/lib/sceneTransport";
+import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequest } from "@/lib/sceneTransport";
 import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
-
-/**
- * The journey a scene was opened into, read from the address the transition wrote. Absent
- * when this scene is not part of a transportation sequence.
- */
-function transportFromAddress() {
-  if (typeof window === "undefined") return null;
-  const params = new URLSearchParams(window.location.search);
-  const option = transportOption(params.get("transport"));
-  if (!option) return null;
-  const destinationId = params.get("destId");
-  return {
-    transport: option,
-    hubName: params.get("hubName") || null,
-    stages: Array.isArray(option.stages) ? option.stages : [],
-    stageIndex: Number(params.get("stage") || 0) || 0,
-    destination: destinationId ? { id: destinationId, name: params.get("destName") || "" } : null,
-    originName: params.get("from") || null,
-    riders: [],
-    travelerIds: [],
-    userInCar: false,
-  };
-}
+import { readCarriedJourney, buildArrivalPayload } from "@/lib/sceneCarriedJourney";
 
 /**
  * useSceneRide — Take a Ride as a scene that happens inside the car.
@@ -56,7 +34,7 @@ export function useSceneRide({
   // its own address, so the arrival scene continues the same journey instead of restarting
   // it or losing the destination the travellers set out for.
   const [ride, setRide] = useState(() => {
-    const carried = initialTransport || transportFromAddress();
+    const carried = initialTransport || readCarriedJourney();
     if (!carried) return null;
     return {
       ...carried,
@@ -228,27 +206,18 @@ export function useSceneRide({
 
   // Arriving is the ride's only ending: the same transition every scene uses, with the
   // destination already chosen, so nothing is asked for a second time.
-  const handleArriveAtDestination = () => {
+  const handleArriveAtDestination = async () => {
     if (!ride) return;
-    // An aircraft lands at the aviation facility the destination already has. It never
-    // delivers the travellers straight into the residence, hotel suite or room they meant
-    // to visit, and no airport is invented when none exists. Ground transport is unchanged.
-    const arrival = ride.transport
-      ? resolveArrivalFacility({ option: ride.transport, destination: ride.destination, locations })
-      : null;
-    const payload = {
-      destination: arrival ? { id: arrival.locationId, name: arrival.name } : ride.destination,
-      zoneName: arrival ? arrival.zoneName : ride.zoneName,
-      unitId: arrival ? arrival.unitId : ride.unitId,
-      environmentId: arrival ? "" : ride.environmentId,
-      spaceLabel: arrival ? arrival.spaceLabel : ride.spaceLabel,
-      travelerIds: ride.travelerIds,
-      // Only a ride the account holder was actually in takes them to the destination with
-      // the others; a ride they watched leaves them exactly where they are.
-      mode: ride.userInCar ? "go" : "send",
-    };
-    setRide(null);
-    return handleNextSceneConfirm(payload);
+    // The arrival completes the journey that was actually chosen: the destination, the
+    // internal business or residence inside it, its room, and the passengers who set out.
+    // An aircraft still lands at the aviation facility the destination already has.
+    const payload = buildArrivalPayload(ride, locations);
+    if (!payload) return;
+    // THE JOURNEY ENDS ONLY WHEN THE PASSENGERS ACTUALLY ARRIVED. A completion the
+    // authoritative movement refused leaves the journey on screen instead of clearing it and
+    // opening a scene nobody reached.
+    const proceeded = await handleNextSceneConfirm(payload);
+    if (proceeded !== false) setRide(null);
   };
 
   // Waiting or boarding, then travelling, then arriving. Each step shows the zone the riders

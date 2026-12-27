@@ -20,7 +20,8 @@
  * room never pulls the others into it.
  */
 import { getOccupiedSpace, getSharedZoneNames, matchZone } from '@/lib/sceneActivityZoneResolver';
-import { readZoneAssignment, sleepZoneKey } from '@/lib/zoneAssignments';
+import { readZoneAssignment, sleepZoneKey, zoneNamesOf } from '@/lib/zoneAssignments';
+import { getUnitForCharacter } from '@/lib/residentialUnits';
 
 const norm = (value) => String(value ?? '').trim().toLowerCase();
 
@@ -60,6 +61,18 @@ const PLACE_WORDS = [
 ];
 
 const SLEEPING_STATUSES = new Set(['sleeping', 'napping', 'passed_out']);
+
+/**
+ * The room kinds a person's OWN accommodation may offer them for sleep. These are search
+ * terms, never a catalogue of permitted sleeping arrangements: whatever their own space
+ * calls the place someone sleeps — a bedroom, a bunk, a cot, a tent, a dormitory, a sofa —
+ * is what they resolve to. A room belonging to another household of the same property is
+ * never among the candidates.
+ */
+const SLEEPING_SPACE_HINTS = [
+  'bedroom', 'bed room', 'bunk', 'cot', 'tent', 'dorm', 'sleeping', 'mattress',
+  'hammock', 'sofa', 'couch', 'crib', 'daybed',
+];
 
 /** The room kinds this established activity happens in, or null when it names none. */
 export function activitySpaceHints(activity) {
@@ -101,6 +114,31 @@ function candidateZones(location, spaceId) {
   const space = getOccupiedSpace(location, spaceId || null, null);
   const own = (space?.zoneNames || []).filter(Boolean);
   if (own.length === 0) return all;
+  const shared = getSharedZoneNames(location).filter((n) => !own.some((o) => norm(o) === norm(n)));
+  return [...own, ...shared];
+}
+
+/**
+ * THE ROOMS OF ONE PERSON'S OWN ACCOMMODATION.
+ *
+ * A person is inside a space that is theirs: the space the scene is already in, the space
+ * their own presence record names (an apartment, a tent, a cell, a hotel room), or the
+ * residence they live in. Their own rooms come first, then the property's SHARED facilities
+ * — a communal bathroom, a shared living room — and never a room another household owns.
+ *
+ * Sharing a parent property is not sharing a room: a World containing several residences,
+ * tents and encampments does not make every bedroom inside it available to everyone in it.
+ * Null when nothing establishes an accommodation of their own here, and the caller then
+ * keeps the property-level resolution.
+ */
+function personalZones(location, spaceId, person) {
+  const scene = spaceId ? getOccupiedSpace(location, spaceId, null) : null;
+  const recorded = !scene && person?.presence_space_id && person?.presence_space_location_id === location.id
+    ? getOccupiedSpace(location, person.presence_space_id, person.presence_space_name)
+    : null;
+  const unit = scene || recorded ? null : getUnitForCharacter(location, person?.id);
+  const own = (scene?.zoneNames || recorded?.zoneNames || (unit ? zoneNamesOf(unit) : [])).filter(Boolean);
+  if (own.length === 0) return null;
   const shared = getSharedZoneNames(location).filter((n) => !own.some((o) => norm(o) === norm(n)));
   return [...own, ...shared];
 }
@@ -149,6 +187,12 @@ export function resolvePersonSpace({ location, spaceId = null, person, zoneNames
   if (!location || !person?.id) return null;
   const zones = zoneNames || candidateZones(location, spaceId);
   if (zones.length === 0) return null;
+  // THE ROOMS THAT ARE ACTUALLY THEIRS. Their own accommodation's rooms and the property's
+  // shared facilities — never a room another household of the same property owns.
+  const shared = getSharedZoneNames(location);
+  const own = zoneNames
+    ? zones
+    : (personalZones(location, spaceId, person) || (shared.length > 0 ? shared : zones));
 
   const moved = moves && typeof moves.get === 'function' ? moves.get(person.id) : null;
   if (moved) {
@@ -156,22 +200,30 @@ export function resolvePersonSpace({ location, spaceId = null, person, zoneNames
     if (established) return established;
   }
 
-  const named = namedPlaceZone(zones, person.current_activity);
+  const named = namedPlaceZone(own, person.current_activity);
   if (named) return named;
 
   if (SLEEPING_STATUSES.has(norm(person.resolved_presence_status))) {
+    // ASLEEP IS A STATE, NOT A ROOM. Their own established sleeping space inside their own
+    // accommodation decides where they are sleeping — the bed, bunk, cot, tent, dormitory or
+    // sofa that space actually has. Sleeping never means "a bedroom", and never means
+    // somebody else's bedroom.
     const assigned = readZoneAssignment(location.resident_housing_context, sleepZoneKey(person.id));
-    const assignedZone = assigned ? zones.find((z) => norm(z) === norm(assigned)) : null;
+    const assignedZone = assigned ? own.find((z) => norm(z) === norm(assigned)) : null;
     if (assignedZone) return assignedZone;
-    return matchZone(zones, { suggested_zone: 'bedroom', zone_hints: ['bedroom', 'bed room'] });
+    const sleepingSpace = matchZone(own, { suggested_zone: 'bedroom', zone_hints: SLEEPING_SPACE_HINTS });
+    if (sleepingSpace) return sleepingSpace;
+    // Their accommodation has rooms, none of which reads as a sleeping space: the first of
+    // their OWN rooms is still theirs. Another household's bedroom is never offered.
+    return own[0] || null;
   }
 
   const hints = activitySpaceHints(person.current_activity);
   if (hints) {
-    const zone = matchZone(zones, { suggested_zone: hints[0], zone_hints: hints });
+    const zone = matchZone(own, { suggested_zone: hints[0], zone_hints: hints });
     if (zone) return zone;
   }
-  return recordedZone(location, person, zones);
+  return recordedZone(location, person, own);
 }
 
 /** The room a person's established activity happens in, or null. */

@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
+import { invalidateSceneCharacters } from "@/lib/sceneCharacterQueries";
 
 const SLEEP_STATES = new Set(["sleeping", "napping"]);
 
@@ -91,8 +92,9 @@ export function useScenePresenceAcknowledgment({
       // Who's Here and the scene's participation follow the committed presence either way,
       // so a departed person stops being listed, stops witnessing, and gains no memory of
       // anything that happens after they left.
-      queryClient?.invalidateQueries({ queryKey: ["characters"] });
-      queryClient?.invalidateQueries({ queryKey: ["activeCharacters"] });
+      // Every character source the page reads is refreshed together, so an open scene stops
+      // showing someone at a place they have already left.
+      invalidateSceneCharacters(queryClient);
 
       if (!line) return;
       setMessages?.((prev) => [...prev, {

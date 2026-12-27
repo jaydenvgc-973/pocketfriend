@@ -143,6 +143,7 @@ import useSceneLifeJournalCadence from "@/hooks/useSceneLifeJournalCadence";
 import useSceneTimeZone from "@/hooks/useSceneTimeZone";
 import { buildTemporalContext } from "@/lib/temporalContext";
 import { readSceneUrlState } from "@/lib/sceneUrlState";
+import { invalidateSceneCharacters } from "@/lib/sceneCharacterQueries";
 
 export default function Scene() {
   const navigate = useNavigate();
@@ -859,9 +860,7 @@ export default function Scene() {
         // The arrival is written. Presence must now be read from the characters as they
         // are — not from the records loaded before the trip, which would leave the page
         // showing only whoever was already here.
-        queryClient.invalidateQueries({ queryKey: ["characters"] });
-        queryClient.invalidateQueries({ queryKey: ["activeCharacters"] });
-        queryClient.invalidateQueries({ queryKey: ["npcCharacters"] });
+        invalidateSceneCharacters(queryClient);
         // An arrival the authoritative system refused is said out loud, never hidden.
         const refused = results.filter((r) => r.data?.disposition
           && !['accepted', 'no_change'].includes(r.data.disposition));
