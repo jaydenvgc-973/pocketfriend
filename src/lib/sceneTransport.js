@@ -10,7 +10,7 @@
 import { getEasternLightingDescriptor } from "@/lib/sceneImagePromptBuilder";
 import { rideImageRequest } from "@/lib/sceneRide";
 import { readAccessPoint } from "@/lib/spaceDesignations";
-import { destinationOf, DESTINATION_CROSSING_METHODS } from "@/lib/destinationTransport";
+import { destinationOf, worldOf, DESTINATION_CROSSING_METHODS } from "@/lib/destinationTransport";
 
 export const TRANSPORT_OPTIONS = [
   { id: "bus", label: "Bus", emoji: "🚌", hub: "VGC Central Transit Terminal", stages: ["Bus terminal", "Bus"], vehicleStage: "Bus" },
@@ -266,15 +266,20 @@ export function findTransportHub(locations = [], option, context = {}) {
   if (internalTransportWorkspace(context.location, option, context.spaceId)) return context.location;
 
   const here = context.location || null;
-  const hereCity = String(here?.city || "").trim().toLowerCase();
+  const hereWorld = worldOf(here, locations);
   const hereDestination = destinationOf(here, locations);
 
-  // A provider inside the same place the travellers are already in.
+  // A provider that belongs to the World the travellers are already in — by record
+  // identity, or by the id link the provider's own record already carries. One World may
+  // hold several cities and two Worlds may hold cities of the same name, so a name decides
+  // nothing here: the membership is read from the ids.
+  if (here && hereWorld) {
+    const inWorld = (locations || []).find((l) => l?.id && l.id !== here.id
+      && isConfiguredHub(l, option)
+      && (l.id === hereWorld.id || worldOf(l, locations)?.id === hereWorld.id));
+    if (inWorld) return inWorld;
+  }
   if (here) {
-    const contained = (locations || []).find((l) => l?.id && l.id !== here.id
-      && hereCity && String(l.city || "").trim().toLowerCase() === hereCity
-      && isConfiguredHub(l, option));
-    if (contained) return contained;
     if (hereDestination) {
       const inDestination = (locations || []).find((l) => l?.id && l.id !== here.id
         && isConfiguredHub(l, option)

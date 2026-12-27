@@ -92,7 +92,7 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
     // With no provider configured inside that World the service is unavailable here, and no
     // journey begins — nobody is carried to an external terminal for a trip that never leaves.
     if (!hub && isContainedJourney(locations, option, { location })) {
-      setMissing({ kind: "transport", optionName: option.label });
+      setMissing({ kind: "transport" });
       return;
     }
     setTransport({ ...option, hub, hubName: hub?.name || option.hub });
@@ -115,7 +115,6 @@ export default function SceneRideFlow({ open, onClose, currentUser, displayName,
         open={!!missing}
         kind={missing?.kind}
         ownerName={missing?.ownerName}
-        optionName={missing?.optionName}
         isUser={!!missing?.isUser}
         onClose={close}
       />
