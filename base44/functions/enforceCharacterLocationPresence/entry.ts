@@ -10,6 +10,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { resolveAssignedSleepZone, resolveAssignedWorkZone } from './zoneAssignments.ts';
 import { emitObligatedTransitionNarrative } from './transitionNarrative.ts';
 import { applyVacationResidenceAuthority, validateTransition } from './presenceGuards.ts';
+import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './presenceSpaceAuthority.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
 import { isUnhousedLivingSpace, isValidSleepLocation, resolveValidSleepLocationId } from './sleepResolution.ts';
@@ -1960,6 +1961,13 @@ function computeResolvedLocation(character, locationMap, etTime, activeStoryEven
     }
   }
 
+  // ── INSIDE THE LOCATION THEY LIVE IN, BUT NOT AT THEIR OWN RESIDENCE ───────
+  // A World resident standing in a clinic, restaurant or business inside that same World
+  // is visiting it — not home. The World stays the parent location, the internal space is
+  // where they physically are, and their own residence is simply where they are out from.
+  const _internalSpaceVisit = resolveInternalSpaceVisit({ character, locationMap });
+  if (_internalSpaceVisit) return _internalSpaceVisit;
+
   // ── RABBIT HOLE PRESERVATION (late) ────────────────────────────────────────
   // Runs after confinement, hospitalization, work, school, sleep and visits. A rabbit
   // hole is a valid canonical location. An active rabbit-hole shift wins over a stale
@@ -2293,6 +2301,17 @@ Deno.serve(async (req) => {
         if (_reachable) locationMap[_courtDestId] = destRow;
       } catch (_) { /* the request's own name is used as the fallback */ }
     }
+
+    // ── THE PLACE THE CHARACTER IS ALREADY IN ──────────────────────────────────
+    // A committed presence names its own location, and that place is loaded by ID when
+    // the lists above did not include it. An incomplete list is never evidence that a
+    // place does not exist: without this, a character standing somewhere outside the
+    // loaded page — a shared transportation terminal, a venue beyond the newest shared
+    // records — was re-resolved as though their location were unknown, and the default
+    // home base replaced a movement that had already been legitimately committed.
+    await loadCommittedPresenceLocations({
+      base44, character, locationMap, ownerEmail: effectiveOwnerEmail,
+    });
 
     // ── EASTERN TIME (authoritative — America/New_York) ───────────────────────
     // Intl.DateTimeFormat with timeZone: 'America/New_York' extracts the actual
