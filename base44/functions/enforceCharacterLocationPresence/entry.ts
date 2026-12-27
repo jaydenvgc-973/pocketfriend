@@ -16,7 +16,7 @@ import { resolveInternalResidenceCommit } from './residenceMove.ts';
 import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './schoolAuthority.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
-import { isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
+import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
 // SHIFT EVALUATION — the one rule for "is this assignment running right now".
 // A shift that records no working day records NO day restriction (it applies every day);
@@ -620,23 +620,23 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     // they live in. Sleep cannot be committed there, and releasing the workspace alone is
     // not an arrival — so the move resolves and commits their own accommodation inside the
     // same property first, and the sleep request is resubmitted against it.
-    if (_inWorkspaceSpace && currentLocId && resolveValidSleepLocationId(character, locationMap) === currentLocId) {
-      const _stepOut = resolveInternalResidenceCommit(locationMap[currentLocId], character, currentLocId) || {
-        // The property records no unit for this character, so the property itself is their
-        // residence: leaving the workspace IS their arrival at it. No finer space exists to
-        // commit, and none is invented.
-        resolved_current_location_id: currentLocId,
-        resolved_current_location_name: character.resolved_current_location_name || 'Home',
-        resolved_location_type: 'home',
-        resolved_presence_status: 'home',
-        resolved_source_reason: 'internal_movement_to_residence',
-        resolved_last_updated_at: new Date().toISOString(),
-        presence_space_id: null,
-        presence_space_name: null,
-        presence_space_location_id: null,
-        presence_stay_lock: false,
-        presence_stay_lock_reason: null,
-      };
+    // Only a property that actually holds residences has internal spaces to step out of. A
+    // plain house is its own single space, so there is nothing to move between and nothing
+    // to resolve — stepping out there would defer a legitimate sleep for no reason.
+    const _stepLoc = currentLocId ? locationMap[currentLocId] : null;
+    const _stepHoldsResidences = !!_stepLoc && (
+      (Array.isArray(_stepLoc.residential_units) && _stepLoc.residential_units.length > 0) ||
+      (Array.isArray(_stepLoc.environments) && _stepLoc.environments.some((e) => e?.type === 'residential'))
+    );
+    if (_stepHoldsResidences && currentLocId && !isInOwnLivingSpace(_stepLoc, character) &&
+        resolveValidSleepLocationId(character, locationMap) === currentLocId) {
+      // No residential assignment resolves here, so there is no destination to commit. The
+      // step out is deferred rather than fabricated — the workspace is never simply vacated
+      // and called an arrival, and no accommodation is invented.
+      const _stepOut = resolveInternalResidenceCommit(locationMap[currentLocId], character, currentLocId);
+      if (!_stepOut) {
+        return { disposition: 'deferred', canonicalFields: {}, reason: 'no_resolved_residential_space_in_property' };
+      }
       return {
         disposition: 'redirected',
         canonicalFields: _stepOut,

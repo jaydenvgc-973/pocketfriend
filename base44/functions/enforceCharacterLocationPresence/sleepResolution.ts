@@ -101,21 +101,7 @@ export function isValidSleepLocationForCharacter(location, character) {
   const units = Array.isArray(location.residential_units) ? location.residential_units : [];
   const envs = Array.isArray(location.environments) ? location.environments : [];
   const holdsResidences = units.length > 0 || envs.some((e) => e?.type === 'residential');
-  const ownIds = [
-    character.current_home_location_id,
-    character.home_location_id,
-    character.temporary_housing_location_id,
-  ].filter(Boolean);
-  if (holdsResidences) {
-    if (occupiesLivingSpaceAt(location, character)) return true;
-    // A character whose own record names this property as their residence, but whom the
-    // property lists in none of its units, has no finer record of where they live — the
-    // property IS their residence, and denying it would leave them with nowhere at all.
-    // This is the only accommodation the records hold for them, never a grant of the whole
-    // property: a character the property DOES house in a unit must be in that unit, and the
-    // shift and class obligations are enforced separately.
-    return ownIds.includes(location.id);
-  }
+  if (holdsResidences) return isInOwnLivingSpace(location, character);
 
   // A place that holds no residences is sleep-permitting by its own established character:
   // this person's own recorded residence, its category, an Unhoused Living Space, or a
@@ -159,6 +145,23 @@ export function ownLivingSpaceOf(location, character) {
     } catch (_) { /* a malformed registry never hides a stay */ }
   }
   return null;
+}
+
+/**
+ * IS THE PERSON STANDING IN THEIR OWN ACCOMMODATION RIGHT NOW?
+ *
+ * Living in a building does not make every room in it a bedroom. A classroom, a ward, a
+ * shop floor and another resident's unit all sit inside a property somebody lives in, and
+ * none of them is theirs to sleep in. Eligibility is therefore about the SPACE the person
+ * actually occupies, not the property that contains it: their own unit, or a zone of it.
+ * No space recorded means the property itself is their presence, which is their residence.
+ */
+export function isInOwnLivingSpace(location, character) {
+  const residence = ownLivingSpaceOf(location, character);
+  if (!residence) return false;
+  const occupied = character?.presence_space_id || null;
+  if (!occupied) return true;
+  return occupied === residence.space_id;
 }
 
 export function resolveValidSleepLocationId(character, locationMap) {

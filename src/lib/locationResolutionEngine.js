@@ -1136,9 +1136,7 @@ function isValidSleepCategory(location, character) {
   ].filter(Boolean) : [];
   if (holdsResidences && character) {
     if (units.some((u) => (u?.occupant_character_ids || []).includes(character.id))) return true;
-    if (envs.some((e) => (e?.occupant_character_ids || []).includes(character.id))) return true;
-    // Named as their residence, but listed in none of its units: no finer record exists.
-    return ownResidenceIds.includes(location.id);
+    return envs.some((e) => (e?.occupant_character_ids || []).includes(character.id));
   }
 
   if (character && ownResidenceIds.includes(location.id)) return true;
