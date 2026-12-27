@@ -294,10 +294,20 @@ const HOTEL_ACTIONS = classifyAll([
 ]);
 
 // ── SHELTER ───────────────────────────────────────────────────────────────────
+// A shelter is a TEMPORARY RESIDENCE, not a lobby. Alongside its own intake, meal and
+// staff activities it offers the residence care a home already offers — washing,
+// brushing teeth and keeping the shared space clean — using those same established
+// activities, so their effects, pictures and rules are unchanged.
 const SHELTER_ACTIONS = classifyAll([
   { id: "shelter_checkin", label: "Register / check in", emoji: "🚪", cost: 0, type: "functional", suggested_zone: "Reception", requires_staff: true },
   { id: "shelter_rest", label: "Rest", emoji: "🛌", cost: 0, type: "functional", suggested_zone: "Dormitory" },
   { id: "shelter_eat", label: "Get a meal", emoji: "🍽️", cost: 0, type: "functional", suggested_zone: "Dining Area" },
+  // Residence care — the established household activities, offered because people live
+  // here for a while. Most specific hint first: a shower room when there is one, the
+  // bathroom otherwise.
+  { id: "home_shower", label: "Shower", emoji: "🚿", cost: 0, type: "functional", zone_hints: ["shower room", "shower", "washroom", "bathroom", "bath"], requires_actor: true },
+  { id: "home_brush_teeth", label: "Brush Teeth", emoji: "🪥", cost: 0, type: "functional", zone_hints: ["bathroom", "washroom", "bath"], requires_actor: true },
+  { id: "home_clean_up", label: "Clean Up", emoji: "🧹", cost: 0, type: "functional", requires_actor: true },
   { id: "shelter_talk", label: "Talk to staff", emoji: "💬", cost: 0, type: "social", requires_staff: true },
   { id: "shelter_resources", label: "Access resources", emoji: "📋", cost: 0, type: "functional", requires_staff: true },
   { id: "shelter_quiet", label: "Find a quiet spot", emoji: "🤫", cost: 0, type: "observational" },

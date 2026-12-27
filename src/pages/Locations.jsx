@@ -1147,7 +1147,7 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
       {/* ── SHARED RESIDENCE ──
           A property that can house people across accounts (campus housing, a shared
           building). Stored on the location record itself, never per account. */}
-      {['school', 'generic', 'home', 'community'].includes(form.category) && (
+      {['school', 'generic', 'home', 'community', 'shelter'].includes(form.category) && (
         <SharedResidenceToggle
           venueTypes={form.venue_types}
           onChange={(next) => update("venue_types", next)}

@@ -45,6 +45,8 @@ const ACTION_STATEMENTS = {
   salon_color: "groomed their hair",
   salon_nails: "groomed their hair",
   nap: "took a nap",
+  // Resting in a shelter's dormitory is resting: it restores Energy like any other rest.
+  shelter_rest: "took a nap",
   sleep: "slept",
   unhoused_sleep: "slept",
   workout: "worked out",

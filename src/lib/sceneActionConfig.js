@@ -248,7 +248,7 @@ export function buildShowerStateRule() {
 // ── EATING / DRINKING ACTIVITIES ──────────────────────────────────────────────
 // One authority for which actions record an ordinary meal or drink against the
 // person who actually has it.
-export const EATING_ACTION_IDS = ['eat', 'drinks', 'char_pays', 'check', 'drink', 'buy_round', 'char_buy_round', 'order_breakfast', 'pie', 'milkshake', 'order_late_night', 'dessert', 'hotel_dining', 'school_lunch', 'sk_soup', 'sk_sandwich', 'sk_hot_meal', 'sk_pasta', 'sk_bread', 'sk_fruit', 'buffet_plate', 'bar_food_tacos', 'bar_food_sliders', 'bar_food_burger', 'bar_food_wings', 'bar_food_nachos', 'bar_food_pizza', 'bar_food_sandwich', 'bar_food_fries', 'bar_food_hotdog'];
+export const EATING_ACTION_IDS = ['eat', 'drinks', 'char_pays', 'check', 'drink', 'buy_round', 'char_buy_round', 'order_breakfast', 'pie', 'milkshake', 'order_late_night', 'dessert', 'hotel_dining', 'school_lunch', 'shelter_eat', 'sk_soup', 'sk_sandwich', 'sk_hot_meal', 'sk_pasta', 'sk_bread', 'sk_fruit', 'buffet_plate', 'bar_food_tacos', 'bar_food_sliders', 'bar_food_burger', 'bar_food_wings', 'bar_food_nachos', 'bar_food_pizza', 'bar_food_sandwich', 'bar_food_fries', 'bar_food_hotdog'];
 
 // ── FOOD OBTAINED BUT NOT YET EATEN ───────────────────────────────────────────
 // Ordering food, ordering takeout and cooking put food in front of the person. It is not
