@@ -1,5 +1,5 @@
 import { Home, Briefcase, GraduationCap, Dumbbell, ShoppingCart, Heart, User, Users, DollarSign, Clock, ArrowRight, Shirt, Building, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import ConfirmCharacterMoveModal from "./ConfirmCharacterMoveModal";
@@ -11,6 +11,7 @@ import { getUnitGroups } from "@/lib/unhousedLivingSpace";
 import { getLeadershipConfig } from "@/lib/locationLeadership";
 import { isWorldLocation } from "@/lib/worlds";
 import { worldSpaceCities } from "@/lib/residentialCity";
+import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
 const Church = Heart;
 
 function DetailRow({ label, value, highlight }) {
@@ -38,6 +39,31 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
   const [isMoving, setIsMoving] = useState(false);
   const [workerUpdateTick, setWorkerUpdateTick] = useState(0);
   const handleWorkerUpdated = () => { setWorkerUpdateTick(t => t + 1); onResidentsChanged?.(); };
+
+  // ── WHO THE PEOPLE ACTUALLY ARE ──────────────────────────────────────────────
+  // A shared place employs and houses people who belong to other accounts, and a Character
+  // read is owner-scoped, so the caller's own roster cannot name them. The place's existing
+  // assignments are the authorization, so the identities come from the established server
+  // resolver instead of from whatever this account happens to have loaded. The originating
+  // account of an employee or resident never invalidates their existing assignment.
+  const assignedPeopleIds = useMemo(() => {
+    const ids = new Set();
+    const add = (id) => { if (typeof id === "string" && id) ids.add(id); };
+    (location?.worker_character_ids || []).forEach(add);
+    Object.keys(location?.worker_job_titles || {}).forEach(add);
+    Object.keys(location?.worker_shifts || {}).forEach(add);
+    (location?.resident_character_ids || []).forEach(add);
+    (location?.residential_units || []).forEach(u => (u.occupant_character_ids || []).forEach(add));
+    (location?.environments || []).forEach(e => (e.occupant_character_ids || []).forEach(add));
+    (location?.workplaces || []).forEach(w => (w.worker_character_ids || []).forEach(add));
+    return [...ids];
+  }, [location]);
+  const assignedPeople = useLocationPeopleIdentities({ locationId: location?.id, ids: assignedPeopleIds });
+
+  // The name of an assigned person, whoever's account they belong to. This is a display name
+  // only — it never grants this account authority over that person.
+  const personName = (id) =>
+    characters.find(c => c.id === id)?.name || assignedPeople[id]?.name || "Unknown character";
 
   if (!location) return null;
 
@@ -68,7 +94,17 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
         initials: r.name?.[0]?.toUpperCase() || '?',
       }))
     : (location.resident_character_ids || [])
-      .map(id => hydrateCharacterReference(id, characters, currentUserId, currentUserEmail))
+      .map(id => hydrateCharacterReference(id, characters, currentUserId, currentUserEmail)
+        // A resident whose own record this account cannot read is still its assigned
+        // occupant, so the established resolver supplies their name instead of dropping them.
+        || (assignedPeople[id]
+          ? {
+              id,
+              name: assignedPeople[id].name,
+              avatarUrl: assignedPeople[id].avatar_url || null,
+              initials: assignedPeople[id].name?.[0]?.toUpperCase() || '?',
+            }
+          : null))
       .filter(Boolean);
   
   // Normalize NPC/family residents with avatar resolution
@@ -275,7 +311,10 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
                     const shared = sharedResidentById.get(id);
                     if (shared) return { id: shared.id, name: shared.name, avatar_url: shared.avatar_url };
                     const char = characters.find(c => c.id === id);
-                    return char ? { id: char.id, name: char.name, avatar_url: char.avatar_url } : null;
+                    if (char) return { id: char.id, name: char.name, avatar_url: char.avatar_url };
+                    // An occupant of another account is still this unit's assigned resident.
+                    const person = assignedPeople[id];
+                    return person ? { id, name: person.name, avatar_url: person.avatar_url } : null;
                   }).filter(Boolean);
                   const occupantCount = occupants.length;
                   return (
@@ -372,7 +411,10 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
                 {workerIds.map(id => {
                     const isUser = id === currentUserId;
                     const char = isUser ? null : characters.find(c => c.id === id);
-                    const displayName = isUser ? (currentUserEmail || 'You') : (char?.name || 'Unknown character');
+                    // Whoever is actually employed here — including an employee of another
+                    // account. A display name only: the employment controls further down stay
+                    // limited to this account's own characters.
+                    const displayName = isUser ? (currentUserEmail || 'You') : personName(id);
                     const jobTitle = location.worker_job_titles?.[id];
                     // A multi-purpose property employs people through the businesses inside it,
                     // so each worker names the workspace they actually work in.
@@ -504,11 +546,10 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
             <>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider mt-2 mb-1">Staff / Faculty</div>
               {workerIds.map(id => {
-                const char = characters.find(c => c.id === id);
                 return (
                   <div key={id} className="flex items-center gap-2 py-0.5">
                     <div className="w-1.5 h-1.5 rounded-full bg-blue-400 flex-shrink-0" />
-                    <span className="text-xs text-foreground">{char?.name || 'Unknown character'}</span>
+                    <span className="text-xs text-foreground">{personName(id)}</span>
                     {location.worker_job_titles?.[id] && (
                      <span className="text-[10px] text-muted-foreground ml-auto">{location.worker_job_titles[id]}</span>
                     )}
@@ -601,11 +642,10 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
             <>
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider mt-2 mb-1">Clergy / Staff / Volunteers</div>
               {workerIds.map(id => {
-                const char = characters.find(c => c.id === id);
                 return (
                   <div key={id} className="flex items-center gap-2 py-0.5">
                     <div className="w-1.5 h-1.5 rounded-full bg-blue-400 flex-shrink-0" />
-                    <span className="text-xs text-foreground">{char?.name || 'Unknown character'}</span>
+                    <span className="text-xs text-foreground">{personName(id)}</span>
                     {location.worker_job_titles?.[id] && (
                      <span className="text-[10px] text-muted-foreground ml-auto">{location.worker_job_titles[id]}</span>
                     )}

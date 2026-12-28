@@ -19,7 +19,7 @@ import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './scho
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
 import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
 // THE SHIFT RULE and the rabbit-hole job running right now live in rabbitHoleShift.ts.
-import { isOnShiftNow } from './rabbitHoleShift.ts';
+import { isOnShiftNow, findActiveRabbitHoleWorkShift as _findActiveRabbitHoleWorkShift } from './rabbitHoleShift.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
 // SHIFT EVALUATION — isOnShiftNow and the active rabbit-hole job — lives in rabbitHoleShift.ts.
 

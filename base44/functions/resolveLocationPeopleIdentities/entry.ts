@@ -54,12 +54,15 @@ Deno.serve(async (req) => {
     // The location must already be reachable by this account: its owner, the admin, or a
     // place shared across accounts.
     const isOwner = location.owner_email && location.owner_email === user.email;
+    // A place this account created is reachable by it under the same rule the location record
+    // itself uses, so its existing assignments resolve here too instead of being refused.
+    const isCreator = location.created_by && location.created_by === user.email;
     const isAdmin = user.role === 'admin';
     // A designated shared residence is cross-account by definition, so everyone who can
     // see it resolves the people it already lists.
     const isShared = location.scope === 'shared'
       || (location.venue_types || []).includes('shared_residence');
-    if (!isOwner && !isAdmin && !isShared) {
+    if (!isOwner && !isCreator && !isAdmin && !isShared) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
 
