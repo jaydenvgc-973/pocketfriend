@@ -85,6 +85,13 @@ export function isValidSleepLocationForCharacter(location, character) {
   if (!location) return false;
   if (!character) return isValidSleepLocation(location);
 
+  // AN ADMITTED PATIENT'S COMMITTED MEDICAL FACILITY IS THEIR ACCOMMODATION. Sleeping and
+  // recovering there is what an admission is for; it never discharges them, never releases
+  // the patient room and never changes their residence. A medical facility is not
+  // sleep-permitting for anyone else — staff, visitors and passers-by gain nothing here.
+  if (character.resolved_presence_status === 'hospitalized' &&
+      character.resolved_current_location_id === location.id) return true;
+
   // A PROPERTY THAT CONTAINS RESIDENCES IS A CONTAINER, NOT A BEDROOM.
   // Once a place holds its own residences — apartments, dorm rooms, patient rooms, tents —
   // the question is not what the building is, but which space inside it belongs to this
@@ -159,8 +166,24 @@ export function ownLivingSpaceOf(location, character) {
 export function isInOwnLivingSpace(location, character) {
   const residence = ownLivingSpaceOf(location, character);
   if (!residence) return false;
-  const occupied = character?.presence_space_id || null;
-  if (!occupied) return true;
+  // A COMMITTED ADMISSION IS ITS OWN ACCOMMODATION. A patient's presence at the medical
+  // facility they are admitted to is the patient accommodation that admission placed them
+  // in; the absence of a separately recorded space never means they are standing in a ward
+  // corridor. Admission is the presence authority here, and it is never discharged by this.
+  if (character?.resolved_presence_status === 'hospitalized' &&
+      character?.resolved_current_location_id === location.id) return true;
+  // THE SPACE ACTUALLY OCCUPIED DECIDES, AND ONLY A SPACE OF THIS PLACE COUNTS. A space
+  // left over from a previous location never claims presence in this one.
+  const spaceBelongsToThisPlace = character?.presence_space_location_id
+    ? character.presence_space_location_id === location.id
+    : true;
+  const occupied = spaceBelongsToThisPlace ? (character?.presence_space_id || null) : null;
+  // HAVING A RESIDENCE IS NOT OCCUPYING IT. Someone who lives in a studio inside a
+  // university is not thereby standing in that studio while attending a class or working at
+  // a business in the same building. An unrecorded space therefore grants nothing here: the
+  // existing internal-movement pathway resolves and commits their accommodation first, and
+  // the existing autonomous caller resubmits the sleep request against it.
+  if (!occupied) return false;
   return occupied === residence.space_id;
 }
 

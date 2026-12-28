@@ -505,6 +505,16 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     if (!_dischargeHome || String(_dischargeHome.category || '').toLowerCase() === 'medical' || _dischargeHomeId === currentLocId) {
       return { disposition: 'rejected', reason: 'hospitalized_discharge_no_valid_residence', canonicalFields: {} };
     }
+    // A DISCHARGE INTO A PROPERTY IS AN ARRIVAL AT THE RESIDENCE INSIDE IT. When the
+    // destination holds its own residences, the accommodation that property already assigns
+    // this person is the space the discharge arrives in, committed with the movement itself —
+    // so a patient is never released to stand in the building's hallway. Nothing is assigned
+    // or invented here: only an occupancy their own record already establishes is named.
+    const _dischargeResidence = ownLivingSpaceOf(_dischargeHome, character);
+    if (_dischargeResidence?.space_id) {
+      requested.requested_space_id = _dischargeResidence.space_id;
+      requested.requested_space_name = _dischargeResidence.space_name || null;
+    }
   }
 
   // ── SLEEP REQUESTED AT WORK — movement first, sleep after arrival ──────────
@@ -2362,10 +2372,14 @@ Deno.serve(async (req) => {
     // that knows the exact space (an arrival into a suite, a business, a communal space)
     // states it, and it is recorded as part of the movement.
     const _committedLocId = canonicalFields.resolved_current_location_id || null;
-    const _requestedSpaceId = payload.requested_space_id || null;
+    // A RESOLVER THAT NAMED THE SPACE HAS NAMED THE DESTINATION. An internal move into the
+    // residence inside a property, and a discharge into the accommodation the property
+    // assigns, both state the exact space in the fields they resolve — that space is part of
+    // the movement and must be committed with it, not discarded as if no space were known.
+    const _requestedSpaceId = payload.requested_space_id || canonicalFields.presence_space_id || null;
     if (_requestedSpaceId) {
       canonicalFields.presence_space_id = _requestedSpaceId;
-      canonicalFields.presence_space_name = payload.requested_space_name || null;
+      canonicalFields.presence_space_name = payload.requested_space_name || canonicalFields.presence_space_name || null;
       canonicalFields.presence_space_location_id = _committedLocId;
     } else if (payload.requested_clear_space === true || character.presence_space_location_id !== _committedLocId) {
       // Returning to their own residence inside the same World is still a move: the space
