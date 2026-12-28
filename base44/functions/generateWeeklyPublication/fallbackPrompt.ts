@@ -15,6 +15,7 @@ type FallbackContext = {
   places?: any[];
   established_names?: string[];
   previous_articles?: any[];
+  newsroom?: any[];
 };
 
 export function buildFallbackPrompt(
@@ -35,8 +36,16 @@ export function buildFallbackPrompt(
 ═══════════════════════════════════════════════════════════
 - Actual newspaper articles: headlines, decks, bylines, reported prose. Third person, past tense.
 - Never a script, episode summary, outline, pitch, character sheet, or story prompt. A reader must not be able to tell this edition apart from any other edition of this paper.
-- Length: headliner 2-3 short paragraphs (3-5 sentences each); sections 1-2 short paragraphs; around_town items one sentence each.
+- LENGTH IS EDITORIAL, NOT A CAP. Write each article to the depth its subject and the available factual material deserve. There is no paragraph quota and no word ceiling: a story with a real event behind it is reported in full, not condensed to a notice.
+  · A lead story — especially one about an actual event — is a developed piece of journalism: a lead paragraph that carries the news, then the body that develops what happened, who was involved, the setting and atmosphere, what was said or performed, and what it meant, then a closing paragraph. Expect many developed paragraphs, not two.
+  · A secondary story is still a complete article with a real opening, developed middle and a close.
+  · A brief belongs in around_town — one sentence — and only there.
+- What makes an article complete: the reader learns what happened, who was there, what it was like, and why it mattered. If the source material supports more detail, report it. If it does not, write a shorter piece rather than padding it — but never reduce a genuine event to a summary of its own listing.
 - Never use internal or meta language in an article: no "fictional", "generated", "imaginary", "simulated", "made-up", "temporary", "noncanonical", "article-only", "fallback", "no events available", "inspired by", or "based on". The paper is an in-world publication; write it as one.
+- NEVER WRITE FROM THE RECORDS. The material you are given is the reporting, not the story. Its own wording — "the event account said", "the participation account also listed", "an anytime game of pool available in an app drawer", "the classic connect-the-dots challenge in an app drawer", "the listing shows", "the profile records" — must never appear in the paper. Nobody reading The Weekly is being shown an administrative record, an application menu, an interface control or a database entry, and no reporter would describe their own reporting that way.
+  · Attribute in ordinary newspaper prose: "according to the organizers", "the venue confirmed", "those who attended said", "in a statement released this week" — but only where the source actually supports that attribution. Otherwise simply state what happened.
+  · Sponsorship is reported as sponsorship: name the sponsor and what they did. Never explain how a sponsor's offer is redeemed, what screen it appears on, or what a reader would tap.
+  · Never invent a spokesperson, interview, quotation or source identity in place of administrative language. If a line cannot be attributed, write the established fact plainly instead.
 
 ═══════════════════════════════════════════════════════════
 1B. THIS WEEK'S ELIGIBLE STORIES — REPORT THEM AS THEY ARE
@@ -142,6 +151,12 @@ ${hasActual ? `An article reporting an eligible story is the exception. Its phot
 11. BYLINES AND CATEGORIES
 ═══════════════════════════════════════════════════════════
 - Byline: a believable reporter name and role, different from the people named in the stories, and not reused across articles in this edition.
+- THE NEWSROOM. The staff listed under NEWSROOM below are this paper's own employees — real people who work at The Weekly. Credit them the way a newsroom credits its staff:
+  · A reporter or editor may take the byline on an article that suits their beat, with their own role as the credit.
+  · A photographer may take the photo_credit on an article that carries a photograph. A photographer does not take a writing byline unless their own role is also editorial, and a writer does not take a photo credit.
+  · Not every article needs a staff name, and never credit every article to the same person. Spread the work the way a real paper does, and leave some bylines to the paper's other reporters.
+  · When no staff member's role fits a piece, use a believable reporter name instead. Both are legitimate.
+  · A credit is only a name on a page. It never puts anyone at the event, never changes what they are doing, and never contradicts where they actually are.
 - Categories: community_spotlight (community participation, achievements, activism, charity, performances, culture), campaign_watch (business, commerce, marketing, industry, technology), neighborhood_news (local developments, institutions, public affairs, public services).
 - Write a subtitle for the headliner, and a pull_quote when the article naturally contains a quotable line; otherwise null.
 - Develop each story from the PREMISE COLLECTION below. A premise is a starting point, never an article to reproduce.
@@ -149,6 +164,9 @@ ${FALLBACK_THEME_GUIDE}
 
 SETTINGS — the only places this edition's stories may be set in. Use their real names; add no new geography:
 ${JSON.stringify(context?.places || [], null, 2)}
+
+NEWSROOM — The Weekly's own employees, by established role. Eligible for bylines and photo credits only:
+${JSON.stringify(context?.newsroom || [], null, 2)}
 
 ESTABLISHED NAMES — never use any of these for a person in an article:
 ${JSON.stringify(context?.established_names || [], null, 2)}
@@ -174,9 +192,10 @@ Return JSON with this exact structure:
   "headliner": {
     "title": "ALL-CAPS HEADLINE",
     "subtitle": "Subtitle sentence",
-    "body": "2-3 paragraphs separated by \\n\\n",
+    "body": "The complete article: a lead paragraph carrying the news, then the developed body, then a closing paragraph — separated by \\n\\n. As many paragraphs as the story needs.",
     "byline": "Reporter Name",
     "role": "Staff Writer",
+    "photo_credit": "Photographer name from NEWSROOM, or null",
     "pull_quote": "A quotable line or null",
     "image_prompt": "Environmental scene description — no identifiable named person.",
     "image_depicts_characters": false,
@@ -188,9 +207,10 @@ Return JSON with this exact structure:
     {
       "category": "community_spotlight|campaign_watch|neighborhood_news",
       "title": "Article headline",
-      "body": "1-2 paragraphs",
+      "body": "The complete article, separated by \\n\\n",
       "byline": "Reporter Name",
       "role": "Staff Writer",
+      "photo_credit": "Photographer name from NEWSROOM, or null",
       "image_prompt": "Environmental scene description." | null,
       "image_depicts_characters": false,
       "image_caption": "Caption or null",

@@ -35,6 +35,45 @@ function pickReporter() {
   return REPORTER_NAMES[Math.floor(Math.random() * REPORTER_NAMES.length)];
 }
 
+/**
+ * THE NEWSROOM — the paper's own employees, read from the workplace record that already
+ * employs them. A person's established job title decides what they may be credited with:
+ * editorial staff take bylines, photographers take photo credits. Nothing is assigned here
+ * and no contribution is invented — a credit is only a name on a page, and it never moves
+ * anyone, changes a shift or overrides where they actually are.
+ *
+ * Resolved dynamically, so a future hire at The Weekly is picked up with no change here.
+ */
+async function resolveNewsroom(base44, roster, places) {
+  try {
+    const list = places?.length
+      ? places
+      : (await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || []);
+    const weeklyPlace = (list || []).find((p) =>
+      String(p?.name || '').toLowerCase().includes('the weekly')
+      || (p?.workplaces || []).some((w) => String(w?.name || '').toLowerCase().includes('the weekly')));
+    if (!weeklyPlace) return [];
+    const weeklyWorkplace = (weeklyPlace.workplaces || [])
+      .find((w) => String(w?.name || '').toLowerCase().includes('the weekly'));
+    const staffIds = (weeklyWorkplace?.worker_character_ids?.length
+      ? weeklyWorkplace.worker_character_ids
+      : (weeklyPlace.worker_character_ids || []));
+    const titles = { ...(weeklyPlace.worker_job_titles || {}), ...(weeklyWorkplace?.worker_job_titles || {}) };
+    return staffIds.map((id) => {
+      const person = (roster || []).find((c) => c.id === id);
+      if (!person) return null;
+      const role = titles[id] || person.occupation || 'Staff';
+      const t = String(role).toLowerCase();
+      const creditAs = /photo/.test(t) ? 'photographer'
+        : /(editor|reporter|writer|journalist|columnist|correspondent)/.test(t) ? 'editorial'
+        : 'other';
+      return { name: person.name || person.display_name || null, role, credit_as: creditAs };
+    }).filter((s) => s && s.name && s.credit_as !== 'other');
+  } catch (_) {
+    return [];
+  }
+}
+
 // ── CDN URL UTILITIES (aligned with generateImageAsync proven pathway) ───────
 function toPublicCDN(url) {
   if (!url || typeof url !== 'string') return url;
@@ -484,6 +523,7 @@ Deno.serve(async (req) => {
         places: placeContext,
         established_names: establishedNames,
         previous_articles: fixture?.previous_articles || previousArticles.slice(0, 50),
+        newsroom: fixture?.newsroom || await resolveNewsroom(base44, roster, places),
       };
     }
 
@@ -516,6 +556,9 @@ Deno.serve(async (req) => {
               body: { type: "string" },
               byline: { type: "string" },
               role: { type: "string" },
+              // The paper's own photographer, when a staff photographer is credited for the
+              // photograph. A name on the page only — it never puts anyone at the event.
+              photo_credit: { type: ["string", "null"] },
               pull_quote: { type: "string" },
               image_prompt: { type: "string" },
               image_depicts_characters: { type: "boolean" },
@@ -536,6 +579,7 @@ Deno.serve(async (req) => {
                 body: { type: "string" },
                 byline: { type: "string" },
                 role: { type: "string" },
+                photo_credit: { type: ["string", "null"] },
                 image_prompt: { type: ["string", "null"] },
                 image_depicts_characters: { type: "boolean" },
                 image_caption: { type: ["string", "null"] },

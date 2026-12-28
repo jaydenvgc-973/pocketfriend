@@ -834,6 +834,22 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       presence_stay_lock_reason: keepOvernight ? character.presence_stay_lock_reason : null,
       presence_stay_lock_release_condition: keepOvernight ? 'sleep_complete' : null,
     };
+    // THE ACCOMMODATION IS PART OF THE ARRIVAL. This branch answers a wake AND a discharge —
+    // 'hospitalized' is one of its rest states — so it returns before the return-home branch
+    // below ever runs. The discharge gate had already resolved the residence; without naming
+    // it here the arrival committed the property and left the residence empty, which is why a
+    // patient reached the right building and stood in its hallway. The space comes from the
+    // occupancy the property already assigns; nothing is assigned or invented.
+    const _wakeSpace = ownLivingSpaceOf(wakeLocId ? locationMap[wakeLocId] : null, character);
+    if (_wakeSpace?.space_id) {
+      canonicalFields.presence_space_id = _wakeSpace.space_id;
+      canonicalFields.presence_space_name = _wakeSpace.space_name || null;
+      canonicalFields.presence_space_location_id = wakeLocId;
+    } else if (character.presence_space_location_id !== wakeLocId) {
+      canonicalFields.presence_space_id = null;
+      canonicalFields.presence_space_name = null;
+      canonicalFields.presence_space_location_id = null;
+    }
     // A completed discharge ends the stay as a state, so the activity describing it ends with it.
     if (currentStatus === 'hospitalized') canonicalFields.current_activity = '';
     if (wakeLocId && wakeLocId !== currentLocId) {
@@ -1648,6 +1664,11 @@ function evaluateLegacyRecompute(character, locationMap, etTime, activeStoryEven
     resolved_last_updated_at: new Date().toISOString(),
     story_event_venue_until: activeStoryEventVenue?.activeUntil || null,
   };
+  if (resolved.resolved_current_location_id && character.presence_space_location_id === resolved.resolved_current_location_id) { // this pass rewrites the descriptive presence and never moves anyone, so it must not strip the residence a movement committed
+    canonicalFields.presence_space_id = character.presence_space_id || null;
+    canonicalFields.presence_space_name = character.presence_space_name || null;
+    canonicalFields.presence_space_location_id = character.presence_space_location_id;
+  }
   if (_orphanedRestLock) Object.assign(canonicalFields, {
     presence_stay_lock: false, presence_stay_lock_reason: null, presence_stay_lock_authority: null,
     presence_stay_lock_location_id: null, presence_stay_lock_set_at: null,
