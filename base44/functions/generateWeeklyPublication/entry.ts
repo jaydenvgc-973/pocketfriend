@@ -49,16 +49,27 @@ async function resolveNewsroom(base44, roster, places) {
     const list = places?.length
       ? places
       : (await base44.asServiceRole.entities.LocationReference.list(null, 150).catch(() => []) || []);
-    const weeklyPlace = (list || []).find((p) =>
-      String(p?.name || '').toLowerCase().includes('the weekly')
-      || (p?.workplaces || []).some((w) => String(w?.name || '').toLowerCase().includes('the weekly')));
-    if (!weeklyPlace) return [];
-    const weeklyWorkplace = (weeklyPlace.workplaces || [])
-      .find((w) => String(w?.name || '').toLowerCase().includes('the weekly'));
-    const staffIds = (weeklyWorkplace?.worker_character_ids?.length
-      ? weeklyWorkplace.worker_character_ids
-      : (weeklyPlace.worker_character_ids || []));
-    const titles = { ...(weeklyPlace.worker_job_titles || {}), ...(weeklyWorkplace?.worker_job_titles || {}) };
+    // THE WORKPLACE IS IDENTIFIED BY ITS OWN NAME, EXACTLY. A substring match found a
+    // "Weekly Tribune" or a "Weekly Newsstand" and credited its staff as this paper's.
+    // The paper is a workplace inside a parent property — its own record is the authority,
+    // and the parent is only the property that contains it.
+    const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    let weeklyWorkplace = null;
+    let weeklyPlace = null;
+    for (const p of (list || [])) {
+      const w = (p?.workplaces || []).find((wp) => norm(wp?.name) === 'the weekly' && wp?.workplace_id);
+      if (w) { weeklyWorkplace = w; weeklyPlace = p; break; }
+    }
+    if (!weeklyWorkplace) return [];
+    // THE WORKPLACE'S OWN EMPLOYEES, AND NOBODY ELSE. The parent property's general roster
+    // is a different list: borrowing it would credit a fitness instructor or a coordinator
+    // as a reporter, and an empty newsroom roster never authorizes that substitution.
+    const staffIds = (weeklyWorkplace.worker_character_ids || []).filter(Boolean);
+    if (staffIds.length === 0) return [];
+    // A position is read only for the people this workplace actually employs — the parent's
+    // title map is keyed by character, so scoping by staffIds keeps unrelated property
+    // employment out of the paper entirely.
+    const titles = { ...(weeklyPlace.worker_job_titles || {}) };
     return staffIds.map((id) => {
       const person = (roster || []).find((c) => c.id === id);
       if (!person) return null;
@@ -488,8 +499,13 @@ Deno.serve(async (req) => {
     // created or changed. Established character names are read only so an invented name
     // can never collide with a real person — never as source material for an invented
     // experience involving them.
+    // THE EDITION'S WORLD CONTEXT IS ASSEMBLED FOR EVERY EDITION — the places, the
+    // established names and the paper's own newsroom. Attribution is not a fallback
+    // feature: a week with enough real news is reported by The Weekly's own staff exactly
+    // as a supplemented or autonomous week is. Only the rules governing invented content
+    // depend on how much real material there is.
     let fallbackContext = null;
-    if (useFallback || useSupplement) {
+    {
       // The edition's settings are the world's own listed places, resolved against the
       // records that exist: their real names, their own descriptions, the districts they
       // contain and the positions they already fill. Nothing is created or changed.
