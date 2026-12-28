@@ -1731,7 +1731,29 @@ Deno.serve(async (req) => {
             newNeeds.hunger, newNeeds.energy, newNeeds.social,
             newNeeds.health, newNeeds.mental, newNeeds.hygiene, newNeeds.comfort,
           ].every(v => v >= DISCHARGE_THRESHOLD);
-          if (_allRecovered) {
+          // A DISCHARGE NEEDS SOMEWHERE TO GO. Recovery alone is not a destination: without a
+          // qualifying residence the patient stays admitted, exactly as the discharge authority
+          // requires. Proposing it anyway produced a "sent home" discharge that could only end
+          // at the hospital itself, leaving a patient marked home inside a medical facility.
+          // The residence is read from the same sources the authority reads: the person's own
+          // recorded home, then the property that already assigns them a living space.
+          const _isMed = (id) => String((locationMap[id]?.category) || '').toLowerCase() === 'medical';
+          const _ownHomeId = char.temporary_housing_location_id || char.current_home_location_id || char.home_location_id || null;
+          let _dischargeResidenceId = (_ownHomeId && !_isMed(_ownHomeId) && _ownHomeId !== char.resolved_current_location_id)
+            ? _ownHomeId
+            : null;
+          if (!_dischargeResidenceId) {
+            const _assigned = Object.values(locationMap).find((l) => {
+              if (!l?.id || l.id === char.resolved_current_location_id) return false;
+              const cat = String(l.category || '').toLowerCase();
+              if (cat === 'medical' || cat === 'jail_prison' || l.is_confinement_facility === true) return false;
+              const inUnits = (l.residential_units || []).some((u) => (u.occupant_character_ids || []).includes(char.id));
+              const inEnvs = (l.environments || []).some((e) => (e.occupant_character_ids || []).includes(char.id));
+              return inUnits || inEnvs;
+            });
+            _dischargeResidenceId = _assigned?.id || null;
+          }
+          if (_allRecovered && _dischargeResidenceId) {
             transitionCandidates.push({
               priority: 1,
               payload: { resolved_presence_status: 'home', current_activity: '' },
