@@ -14,6 +14,12 @@ import { worldSpaceCities } from "@/lib/residentialCity";
 import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
 const Church = Heart;
 
+// A placeholder is not an identity. An assigned person's real resolved name must never be
+// displaced by "Unknown character" carried on a projection.
+const PLACEHOLDER_NAME = /^(unknown character|unknown|unnamed|n\/a)$/i;
+const usableName = (name) =>
+  (typeof name === "string" && name.trim() && !PLACEHOLDER_NAME.test(name.trim()) ? name : null);
+
 function DetailRow({ label, value, highlight }) {
   if (!value && value !== 0) return null;
   return (
@@ -63,7 +69,9 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
   // The name of an assigned person, whoever's account they belong to. This is a display name
   // only — it never grants this account authority over that person.
   const personName = (id) =>
-    characters.find(c => c.id === id)?.name || assignedPeople[id]?.name || "Unknown character";
+    usableName(characters.find(c => c.id === id)?.name)
+    || usableName(assignedPeople[id]?.name)
+    || "Unknown character";
 
   if (!location) return null;
 
@@ -92,7 +100,8 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
         // carries no name for a resident, the place's own assignment still identifies them,
         // so the established resolver supplies it rather than showing an anonymous occupant.
         const known = assignedPeople[r.id];
-        const name = r.name || known?.name || null;
+        // A placeholder in the projection never outranks a legitimate resolved identity.
+        const name = usableName(r.name) || usableName(known?.name) || null;
         return {
           id: r.id,
           name,

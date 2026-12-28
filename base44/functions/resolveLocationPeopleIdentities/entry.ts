@@ -100,6 +100,19 @@ Deno.serve(async (req) => {
             name: c.display_name || c.name || null,
             avatar_url: c.avatar_url || c.image_avatar_url || null,
             owner_email: c.owner_email || null,
+            // The character type and the established working/presence information this
+            // person's own record already carries, so the caller evaluates the existing
+            // employment and availability rules instead of guessing from a missing field.
+            character_type: c.character_type || null,
+            life_status: c.life_status || 'alive',
+            status: c.status || 'active',
+            is_jailed: c.is_jailed === true,
+            vacation_mode: c.vacation_mode === true,
+            resolved_presence_status: c.resolved_presence_status || null,
+            resolved_current_location_id: c.resolved_current_location_id || null,
+            work_start_time: c.work_start_time || null,
+            work_end_time: c.work_end_time || null,
+            work_days: Array.isArray(c.work_days) ? c.work_days : [],
           });
         });
       } catch (_) {

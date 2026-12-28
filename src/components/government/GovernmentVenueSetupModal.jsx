@@ -9,7 +9,7 @@ import {
   isOwnAccountCharacter,
 } from "@/lib/governmentCrossAccountCharacters";
 import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
-import { assignedJudge, courthouseStaff } from "@/lib/courtStaffSelection";
+import { assignedJudge, isCharacterRecordId, judges } from "@/lib/courtStaffSelection";
 
 // Character types that are real records and may take a courtroom role. npc_regular is
 // the world's regular NPCs; the others are the account's own NPC records.
@@ -105,10 +105,15 @@ export default function GovernmentVenueSetupModal({
   // The courthouse's own employees, resolved through the place's existing assignments, so
   // its Judge and officials are offered and displayed by their real identity even when
   // they belong to another account. Nothing is offered that the place does not employ.
-  const staffIds = useMemo(
-    () => (isCourthouse && location?.id ? courthouseStaff(location).map((s) => s.id) : []),
-    [isCourthouse, location]
-  );
+  // Every employed person on the courthouse roster — on duty or not. An off-duty employee
+  // remains identifiable; their working status is a separate question from who they are.
+  const staffIds = useMemo(() => {
+    if (!isCourthouse || !location?.id) return [];
+    const ids = new Set();
+    (location.worker_character_ids || []).forEach((id) => ids.add(id));
+    (location.workplaces || []).forEach((w) => (w.worker_character_ids || []).forEach((id) => ids.add(id)));
+    return [...ids].filter(isCharacterRecordId);
+  }, [isCourthouse, location]);
   const staffPeople = useLocationPeopleIdentities({ locationId: location?.id, ids: staffIds });
   const staffPool = useMemo(
     () => staffIds
@@ -128,6 +133,17 @@ export default function GovernmentVenueSetupModal({
       .filter(Boolean),
     [staffIds, staffPeople, eligible]
   );
+
+  // PROFESSIONAL QUALIFICATION. Only a person the courthouse itself has assigned as a Judge
+  // may be offered or auto-selected as the Judge. Courthouse employment, presence, account
+  // ownership or roster membership never qualifies anyone, so an Official is never treated
+  // as interchangeable with a Judge. Availability is evaluated from the existing employment
+  // and presence information supplied above, never from a missing field.
+  const courtJudges = useMemo(
+    () => (isCourthouse && location?.id ? judges(location, staffPeople) : []),
+    [isCourthouse, location, staffPeople]
+  );
+  const judgeIds = useMemo(() => new Set(courtJudges.map((j) => j.id)), [courtJudges]);
 
   // Group 2 — cross-account characters this account already knows, resolved through the
   // existing contact graph. Nothing outside it is offered.
@@ -157,7 +173,9 @@ export default function GovernmentVenueSetupModal({
 
   /** The two groups a role may draw from, after that role's own eligibility rules. */
   const poolFor = (role) => {
-    const keep = (c) => roleAcceptsCharacter(role, c);
+    const keep = (c) => roleAcceptsCharacter(role, c)
+      // The Judge control offers the court's professionally designated Judges only.
+      && (role?.key !== "judge" || judgeIds.has(c.id));
     return {
       own: ownCharacters.filter(keep),
       cross: role?.ownAccountOnly ? [] : crossPool.filter(keep),
@@ -172,8 +190,8 @@ export default function GovernmentVenueSetupModal({
   // made is never overwritten, and a Judge who is off duty leaves the role to the court's
   // existing temporary personnel.
   const judgeCandidate = useMemo(
-    () => (isCourthouse && location?.id ? assignedJudge(location) : null),
-    [isCourthouse, location]
+    () => (isCourthouse && location?.id ? assignedJudge(location, staffPeople) : null),
+    [isCourthouse, location, staffPeople]
   );
 
   useEffect(() => {

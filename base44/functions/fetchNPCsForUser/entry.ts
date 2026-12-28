@@ -132,13 +132,40 @@ Deno.serve(async (req) => {
       }
 
       if (workerIds.size > 0) {
-        const workerChars = (await Promise.all(
-          [...workerIds].map(id =>
-            base44.asServiceRole.entities.Character.filter({ id }, null, 1)
-              .then(res => res[0] || null)
-              .catch(() => null)
-          )
-        )).filter(c =>
+        // AN ASSIGNMENT REFERENCE IS NOT ALWAYS A CHARACTER RECORD.
+        // Some employment assignments store a local placeholder reference instead of a
+        // character record id. Querying `{ id }` with one of those throws
+        // "Invalid query: id is not a valid record ID", and the per-id catch below then
+        // dropped that employee from the shared location with no signal at all. Record-shaped
+        // ids are queried together; anything else cannot be a character and is reported
+        // instead of being silently discarded. One bad reference can no longer hide the rest.
+        const recordWorkerIds = [...workerIds].filter(
+          id => typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)
+        );
+        const nonRecordWorkerRefs = [...workerIds].filter(
+          id => !(typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id))
+        );
+        if (nonRecordWorkerRefs.length > 0) {
+          console.log('[fetchNPCsForUser] non-record employment references on shared locations:', nonRecordWorkerRefs);
+        }
+
+        let workerChars = [];
+        for (let i = 0; i < recordWorkerIds.length; i += 50) {
+          const chunk = recordWorkerIds.slice(i, i + 50);
+          try {
+            const res = await base44.asServiceRole.entities.Character.filter(
+              { id: { $in: chunk } },
+              null,
+              chunk.length
+            );
+            const items = Array.isArray(res) ? res : (res?.items || []);
+            items.forEach(c => { if (c) workerChars.push(c); });
+          } catch (err) {
+            // A failed batch is reported; it never removes the employees it covered.
+            console.log('[fetchNPCsForUser] worker batch failed:', err?.message, chunk);
+          }
+        }
+        workerChars = workerChars.filter(c =>
           c &&
           c.status !== 'deleted' &&
           c.status !== 'soft_deleted' &&
