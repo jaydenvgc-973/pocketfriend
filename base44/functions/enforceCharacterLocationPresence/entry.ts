@@ -892,6 +892,21 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       traveling_to_location_id: null,
       traveling_to_location_name: null,
     };
+    // THE ACCOMMODATION IS PART OF THE ARRIVAL. Coming home into a property lands in the
+    // residence that property already assigns this person — never in its hallway, and never
+    // with the residence silently dropped. The space is read from the occupancy their own
+    // record establishes; nothing is assigned or invented, and a place that assigns them no
+    // residence is left exactly as it was.
+    const _homeSpace = ownLivingSpaceOf(homeLoc, character);
+    if (_homeSpace?.space_id) {
+      canonicalFields.presence_space_id = _homeSpace.space_id;
+      canonicalFields.presence_space_name = _homeSpace.space_name || null;
+      canonicalFields.presence_space_location_id = homeLocId;
+    } else if (character.presence_space_location_id !== homeLocId) {
+      canonicalFields.presence_space_id = null;
+      canonicalFields.presence_space_name = null;
+      canonicalFields.presence_space_location_id = null;
+    }
     if (wasHospitalized) canonicalFields.current_activity = '';
     if (wasSleeping) {
       canonicalFields.last_wake_time = etTime.toISOString();

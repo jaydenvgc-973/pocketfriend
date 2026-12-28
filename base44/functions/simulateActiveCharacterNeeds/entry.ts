@@ -1983,7 +1983,12 @@ Deno.serve(async (req) => {
               // The record states what actually happened — the trigger that was met and the
               // needs as they stood — instead of an assumed threshold.
               const _why = c.reason || `health ${c.healthValue}`;
-              await base44.entities.ScheduledEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_emergency', title: 'Emergency hospitalization', description: `${charName} was hospitalized — ${_why}`, scheduled_time: nowIso, status: 'active', owner_email: ownerEmail });
+              // THE RECORD THIS PATHWAY ACTUALLY KEEPS. The previous payload used fields this
+              // entity does not have — character_id, character_name, event_type, title,
+              // scheduled_time, owner_email, and a status value 'active' that is not one of its
+              // states — so the create was rejected and the LifeEvent beneath it never ran. The
+              // escalation then reported its own failure and left no consequence at all.
+              await base44.entities.ScheduledEvent.create({ character_ids: [char.id], character_names: [charName], type: 'internal', status: 'pending', trigger_time: nowIso, description: `${charName} was hospitalized — ${_why}` });
               await base44.entities.LifeEvent.create({ character_id: char.id, character_name: charName, event_type: 'medical_event', valence: 'negative', severity: 'major', title: 'Emergency hospitalization', description: `${charName} was rushed to the hospital — ${_why}`, emotional_impact: 'critical medical event', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['er_escalation', 'hospitalized'] });
             } else if (c.type === 'hospital_discharge') {
               await base44.entities.LifeEvent.create({ character_id: char.id, character_name: charName, event_type: 'recovery_event', valence: 'positive', severity: 'moderate', title: 'Discharged from hospital', description: `${charName} recovered enough to leave the hospital and was sent home.`, emotional_impact: 'relieved', triggered_by: 'life_simulation', timestamp: nowIso, context_tags: ['hospitalized_end', 'discharge', 'sent_home'] });
