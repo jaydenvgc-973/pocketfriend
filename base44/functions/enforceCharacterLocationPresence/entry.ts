@@ -18,29 +18,10 @@ import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './scho
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
 import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
+// THE SHIFT RULE and the rabbit-hole job running right now live in rabbitHoleShift.ts.
+import { isOnShiftNow } from './rabbitHoleShift.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
-// SHIFT EVALUATION — the one rule for "is this assignment running right now".
-// A shift that records no working day records NO day restriction (it applies every day);
-// an overnight shift belongs to the day it starts. Every schedule source and every caller
-// uses this same rule, so no two pathways can disagree about the same assignment.
-function isOnShiftNow(shift, etTime, fallbackDays = null) {
-  if (!shift?.start || !shift?.end) return false;
-  const days = (Array.isArray(shift.days) && shift.days.length > 0) ? shift.days
-    : (Array.isArray(fallbackDays) && fallbackDays.length > 0 ? fallbackDays : null);
-  const today = etTime.getDay();
-  const dayMatches = (d) => !days || days.includes(d);
-  const nowMin = etTime.getHours() * 60 + etTime.getMinutes();
-  const [sh, sm] = String(shift.start).split(':').map(Number);
-  const [eh, em] = String(shift.end).split(':').map(Number);
-  const startMin = sh * 60 + (sm || 0);
-  const endMin = eh * 60 + (em || 0);
-  if (endMin < startMin) {
-    if (nowMin >= startMin && dayMatches(today)) return true;
-    if (nowMin < endMin && dayMatches((today + 6) % 7)) return true;
-    return false;
-  }
-  return dayMatches(today) && nowMin >= startMin && nowMin < endMin;
-}
+// SHIFT EVALUATION — isOnShiftNow and the active rabbit-hole job — lives in rabbitHoleShift.ts.
 
 // The character-level schedule (their own established shift fields) — same day rule and
 // the same overnight rule as every other schedule source.
@@ -144,44 +125,6 @@ function isOnShiftAtThisPlace(character, locationMap, locationId, etTime) {
     }, etTime);
   }
   return false;
-}
-
-function _findActiveRabbitHoleWorkShift(character, etTime) {
-  // Vacation Mode — temporary exemption from work attendance. Existing
-  // work schedule and employment records remain intact; only enforcement
-  // is skipped. This guard covers the rabbit-hole preservation path in
-  // computeResolvedLocation, which bypasses the main work-schedule guard
-  // (line 1277) and was the demonstrated Vacation Mode bypass path.
-  if (character.vacation_mode === true) return null;
-  // Callout check — if the character called out today, no work shift is active
-  const todayET = etTime.toISOString().slice(0, 10);
-  const hasValidCallout =
-    character.work_exception_status === 'called_out' &&
-    character.work_exception_date === todayET;
-  if (hasValidCallout) return null;
-
-  // Primary rabbit hole job
-  const _isPrimaryRH = character.work_details?.is_rabbit_hole === true;
-  if (_isPrimaryRH && character.work_start_time && character.work_end_time && Array.isArray(character.work_days)) {
-    const shift = { start: character.work_start_time, end: character.work_end_time, days: character.work_days };
-    if (isOnShiftNow(shift, etTime)) {
-      return character.occupation_location_name || 'Work';
-    }
-  }
-  // Additional rabbit hole jobs
-  if (Array.isArray(character.additional_occupation_locations)) {
-    for (const entry of character.additional_occupation_locations) {
-      if (entry.location_id) continue;
-      const isRH = entry.is_rabbit_hole === true;
-      if (isRH && entry.shift_start && entry.shift_end) {
-        const shift = { start: entry.shift_start, end: entry.shift_end, days: entry.work_days || null };
-        if (isOnShiftNow(shift, etTime)) {
-          return entry.location_name || 'Work';
-        }
-      }
-    }
-  }
-  return null;
 }
 
 // School enrollment and class-hour authority live in schoolAuthority.ts, imported above.
@@ -924,6 +867,24 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
       canonicalFields.presence_space_location_id = null;
     }
     if (wasHospitalized) canonicalFields.current_activity = '';
+    // ── A DISCHARGED PATIENT'S RESIDENTIAL STATUS FOLLOWS THE DISCHARGE ────────
+    // The stay ends as a state, so the residential record must stop describing them as an
+    // inpatient. The home they were discharged to is recorded only when they had none, or
+    // when the stored home was the medical facility they are leaving — an established
+    // different residence is never replaced, and no residence is invented. Housing status is
+    // read from the place they actually arrived at, never assumed to be stable housing.
+    if (wasHospitalized) {
+      const _ownHomeId = character.current_home_location_id || character.home_location_id || null;
+      if (!_ownHomeId || _ownHomeId === currentLocId) {
+        canonicalFields.current_home_location_id = homeLocId;
+      }
+      const _destUnhoused = isUnhousedLivingSpace(homeLoc);
+      const _destCategory = String(homeLoc?.category || '').toLowerCase();
+      canonicalFields.housing_context = _destUnhoused
+        ? 'homeless_unsheltered'
+        : (_destCategory === 'shelter' ? 'temporary_shelter' : 'stable_home');
+      canonicalFields.is_homeless = _destUnhoused === true;
+    }
     if (wasSleeping) {
       canonicalFields.last_wake_time = etTime.toISOString();
     }
