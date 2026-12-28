@@ -87,12 +87,19 @@ export default function LocationDetailPanel({ location, characters = [], allLoca
 
   // Hydrate resident character IDs to full character objects with names and avatars
   const activeResidents = hasSharedResidents
-    ? sharedResidents.map(r => ({
-        id: r.id,
-        name: r.name,
-        avatarUrl: r.avatar_url || null,
-        initials: r.name?.[0]?.toUpperCase() || '?',
-      }))
+    ? sharedResidents.map(r => {
+        // The shared-residence projection is the authority for who lives here. When it
+        // carries no name for a resident, the place's own assignment still identifies them,
+        // so the established resolver supplies it rather than showing an anonymous occupant.
+        const known = assignedPeople[r.id];
+        const name = r.name || known?.name || null;
+        return {
+          id: r.id,
+          name,
+          avatarUrl: r.avatar_url || known?.avatar_url || null,
+          initials: name?.[0]?.toUpperCase() || '?',
+        };
+      })
     : (location.resident_character_ids || [])
       .map(id => hydrateCharacterReference(id, characters, currentUserId, currentUserEmail)
         // A resident whose own record this account cannot read is still its assigned

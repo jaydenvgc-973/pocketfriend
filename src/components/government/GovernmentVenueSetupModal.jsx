@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import GovernmentModalShell from "./GovernmentModalShell";
 import GovernmentCharacterPicker from "./GovernmentCharacterPicker";
@@ -8,6 +8,8 @@ import {
   resolveGovernmentCrossAccountCharacters,
   isOwnAccountCharacter,
 } from "@/lib/governmentCrossAccountCharacters";
+import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
+import { assignedJudge, courthouseStaff } from "@/lib/courtStaffSelection";
 
 // Character types that are real records and may take a courtroom role. npc_regular is
 // the world's regular NPCs; the others are the account's own NPC records.
@@ -54,8 +56,12 @@ export default function GovernmentVenueSetupModal({
 
   const [crossAccount, setCrossAccount] = useState([]);
 
+  // Roles this user chose themselves. An automatic selection never replaces one of these.
+  const manualRolesRef = useRef(new Set());
+
   useEffect(() => {
     if (!open) return;
+    manualRolesRef.current = new Set();
     setPurpose("general_visit");
     setSpouseA("");
     setSpouseB("");
@@ -96,6 +102,33 @@ export default function GovernmentVenueSetupModal({
 
   const eligibleKey = eligible.map((c) => c.id).sort().join(",");
 
+  // The courthouse's own employees, resolved through the place's existing assignments, so
+  // its Judge and officials are offered and displayed by their real identity even when
+  // they belong to another account. Nothing is offered that the place does not employ.
+  const staffIds = useMemo(
+    () => (isCourthouse && location?.id ? courthouseStaff(location).map((s) => s.id) : []),
+    [isCourthouse, location]
+  );
+  const staffPeople = useLocationPeopleIdentities({ locationId: location?.id, ids: staffIds });
+  const staffPool = useMemo(
+    () => staffIds
+      .filter((id) => !eligible.some((c) => c.id === id))
+      .map((id) => {
+        const person = staffPeople[id];
+        if (!person?.name) return null;
+        return {
+          id,
+          name: person.name,
+          avatar_url: person.avatar_url || null,
+          owner_email: person.owner_email || null,
+          account_email: person.owner_email || null,
+          is_cross_account: true,
+        };
+      })
+      .filter(Boolean),
+    [staffIds, staffPeople, eligible]
+  );
+
   // Group 2 — cross-account characters this account already knows, resolved through the
   // existing contact graph. Nothing outside it is offered.
   useEffect(() => {
@@ -111,7 +144,7 @@ export default function GovernmentVenueSetupModal({
   const crossPool = useMemo(() => {
     const seen = new Set();
     const list = [];
-    [...crossAccount, ...otherOwnedCharacters].forEach((c) => {
+    [...crossAccount, ...otherOwnedCharacters, ...staffPool].forEach((c) => {
       if (!c?.id || seen.has(c.id)) return;
       seen.add(c.id);
       list.push(c.is_cross_account ? c : { ...c, is_cross_account: true, account_email: c.owner_email });
@@ -120,7 +153,7 @@ export default function GovernmentVenueSetupModal({
       (a.owner_email || "").localeCompare(b.owner_email || "") ||
       (a.name || "").localeCompare(b.name || "")
     );
-  }, [crossAccount, otherOwnedCharacters]);
+  }, [crossAccount, otherOwnedCharacters, staffPool]);
 
   /** The two groups a role may draw from, after that role's own eligibility rules. */
   const poolFor = (role) => {
@@ -133,11 +166,42 @@ export default function GovernmentVenueSetupModal({
 
   const courtRoles = getCourtRolesForCaseType(caseType);
 
-  const setRole = (key, value) => setRoles((prev) => ({ ...prev, [key]: value }));
-  const toggleMulti = (key, id) => setRoles((prev) => {
-    const current = Array.isArray(prev[key]) ? prev[key] : [];
-    return { ...prev, [key]: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] };
-  });
+  // THE COURT'S OWN JUDGE HEARS ITS CASES.
+  // The Judge this courthouse has assigned and who is available now fills the role as the
+  // setup opens — the account the Judge belongs to is never a condition. A choice the user
+  // made is never overwritten, and a Judge who is off duty leaves the role to the court's
+  // existing temporary personnel.
+  const judgeCandidate = useMemo(
+    () => (isCourthouse && location?.id ? assignedJudge(location) : null),
+    [isCourthouse, location]
+  );
+
+  useEffect(() => {
+    if (!open || !isCourthouse) return;
+    if (manualRolesRef.current.has("judge")) return;
+    if (roles.judge) return;
+    const id = judgeCandidate?.id;
+    if (!id) return;
+    // The Judge's identity must be known before they are shown as selected, so the role
+    // never reads as filled by someone the control cannot name.
+    const identityKnown = eligible.some((c) => c.id === id)
+      || crossPool.some((c) => c.id === id)
+      || !!staffPeople[id];
+    if (!identityKnown) return;
+    setRoles((prev) => (prev.judge ? prev : { ...prev, judge: id }));
+  }, [open, isCourthouse, judgeCandidate, roles.judge, eligible, crossPool, staffPeople]);
+
+  const setRole = (key, value) => {
+    manualRolesRef.current.add(key);
+    setRoles((prev) => ({ ...prev, [key]: value }));
+  };
+  const toggleMulti = (key, id) => {
+    manualRolesRef.current.add(key);
+    setRoles((prev) => {
+      const current = Array.isArray(prev[key]) ? prev[key] : [];
+      return { ...prev, [key]: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] };
+    });
+  };
 
   // A person holds one role. Anyone already committed elsewhere is offered disabled
   // instead of being duplicated into a conflicting role.
@@ -273,7 +337,7 @@ export default function GovernmentVenueSetupModal({
         <>
           <div className="space-y-2">
             <label className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Case type</label>
-            <select value={caseType} onChange={(e) => { setCaseType(e.target.value); setRoles({}); }} className="w-full h-9 rounded-xl bg-secondary border border-border px-3 text-sm text-foreground">
+            <select value={caseType} onChange={(e) => { setCaseType(e.target.value); setRoles({}); manualRolesRef.current = new Set(); }} className="w-full h-9 rounded-xl bg-secondary border border-border px-3 text-sm text-foreground">
               {COURT_CASE_TYPES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
           </div>

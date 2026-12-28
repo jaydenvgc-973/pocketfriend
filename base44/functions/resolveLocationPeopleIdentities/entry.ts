@@ -34,6 +34,11 @@ function associatedIds(location) {
   return ids;
 }
 
+/** A character record id, as opposed to a local placeholder key an assignment may store. */
+function isRecordId(id) {
+  return typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id);
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -70,21 +75,39 @@ Deno.serve(async (req) => {
     const ids = [...new Set(requestedIds)].filter((id) => allowed.has(id));
     if (ids.length === 0) return Response.json({ people: [] });
 
-    const { items } = await base44.asServiceRole.entities.Character.filter(
-      { id: { $in: ids } },
-      { limit: ids.length }
-    );
+    // AN ASSIGNMENT REFERENCE IS NOT ALWAYS A CHARACTER RECORD.
+    // Some employment and staff assignments store a local placeholder key instead of a
+    // character record id. Handing those to a record query makes the whole lookup fail
+    // with "id is not a valid record ID" — which is how real employees of another account
+    // silently vanished from a shared place. Record-shaped ids are queried; the rest are
+    // reported back as unresolved references, never discarded and never merged together.
+    const recordIds = ids.filter(isRecordId);
+    const unresolved = ids.filter((id) => !isRecordId(id));
 
-    const people = (items || [])
-      .filter((c) => c && !['deleted', 'soft_deleted', 'merged'].includes(c.status))
-      .map((c) => ({
-        id: c.id,
-        name: c.display_name || c.name || null,
-        avatar_url: c.avatar_url || c.image_avatar_url || null,
-        owner_email: c.owner_email || null,
-      }));
+    const people = [];
+    // Batched so one rejected batch cannot hide every other person the place lists.
+    for (let i = 0; i < recordIds.length; i += 50) {
+      const chunk = recordIds.slice(i, i + 50);
+      try {
+        const { items } = await base44.asServiceRole.entities.Character.filter(
+          { id: { $in: chunk } },
+          { limit: chunk.length }
+        );
+        (items || []).forEach((c) => {
+          if (!c || ['deleted', 'soft_deleted', 'merged'].includes(c.status)) return;
+          people.push({
+            id: c.id,
+            name: c.display_name || c.name || null,
+            avatar_url: c.avatar_url || c.image_avatar_url || null,
+            owner_email: c.owner_email || null,
+          });
+        });
+      } catch (_) {
+        chunk.forEach((id) => unresolved.push(id));
+      }
+    }
 
-    return Response.json({ people });
+    return Response.json({ people, unresolved });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
