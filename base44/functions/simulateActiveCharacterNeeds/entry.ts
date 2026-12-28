@@ -351,6 +351,27 @@ function internalSpaceAt(location, spaceId) {
   return null;
 }
 
+/**
+ * THE PATIENT ACCOMMODATION THIS ADMISSION ASSIGNED — read from the medical facility's own
+ * existing room occupancy, never invented. A hospital is not one large bed: a ward corridor,
+ * a treatment room or another patient's room is not this person's accommodation, so a
+ * patient with a recorded space that is not their own room is not resting in it. Mirrors
+ * inPatientAccommodation in the presence authority, which this function cannot import.
+ */
+function patientAccommodation(location, character) {
+  if (!location || !character?.id) return null;
+  if (String(location.category || '').toLowerCase() !== 'medical') return null;
+  const units = Array.isArray(location.residential_units) ? location.residential_units : [];
+  const mine = units.find((u) => (u?.occupant_character_ids || []).includes(character.id));
+  if (!mine?.unit_id) return null;
+  const recordedHere = character.presence_space_location_id
+    ? character.presence_space_location_id === location.id
+    : true;
+  const occupied = recordedHere ? (character.presence_space_id || null) : null;
+  if (occupied && occupied !== mine.unit_id) return null;
+  return mine;
+}
+
 function getLocationContext(character, locationMap, now) {
   const activity = (character.current_activity || '').toLowerCase();
   const presenceStatus = character.resolved_presence_status || character.location_status;
@@ -364,13 +385,15 @@ function getLocationContext(character, locationMap, now) {
     if (activity.includes('sleep') || activity.includes('asleep')) return 'sleeping';
     if (activity.includes('rest') || activity.includes('relax') || activity.includes('recover')) return 'resting';
     if (activity.includes('eat') || activity.includes('food') || activity.includes('meal')) return 'eating';
-    // Hospitalized characters with no explicit recovery activity are recovering
-    // through sleep — the medical emergency requires rest. The existing 'sleeping'
-    // context rate applies (+12.5 energy, +0.5 health, +3 mental, +4 comfort per
-    // hour). The 8h sleep cap explicitly excludes hospitalized characters, so the
-    // rate applies without being capped. 'default' (decay) must never apply to a
-    // hospitalized character — that traps them in a non-recovery loop.
-    return 'sleeping';
+    // AN AWAKE PATIENT IS AWAKE. Hospitalization is not proof of being asleep, so an admitted
+    // character with no sleep activity rests at the neutral resting rate — energy neither
+    // restored nor drained — while health, mental and comfort still recover under care.
+    // Actual sleep is the patient's own recorded sleep lifecycle ('sleeping in patient
+    // accommodation'), and that is what earns the sleeping rate. Treating hospitalization
+    // itself as sleep was why a patient could never become tired enough to sleep at all;
+    // 'default' decay is still never used here, because it would trap them below the
+    // discharge gate instead of letting care bring them back up.
+    return 'resting';
   }
   if (presenceStatus === 'passed_out') return 'passed_out';
   if (presenceStatus === 'sleeping' || presenceStatus === 'napping') return 'sleeping';
@@ -863,6 +886,14 @@ function computeCorrectiveState(needs, character, locationMap) {
           return { resolved_presence_status: 'sleeping', current_activity: 'sleeping — energy critically low', last_sleep_start: new Date().toISOString() };
         }
         return { resolved_presence_status: 'napping', current_activity: 'napping — energy critically low recovery', last_nap_time: new Date().toISOString() };
+      }
+      // AN OBLIGATION KEEPS THEM AWAKE — IT DOES NOT KEEP THEM ALIVE. A person who cannot
+      // rest because a shift or a class is running, and whose energy has collapsed to the
+      // medical threshold, is admitted instead of being left standing at zero. This is the
+      // established medical pathway; returning null here made it unreachable precisely in the
+      // circumstance it exists for.
+      if (needs.energy <= T.ENERGY_MEDICAL) {
+        return { resolved_presence_status: 'hospitalized', current_activity: 'hospitalized — energy collapse while an obligation kept them awake' };
       }
       return null;
     }
@@ -1549,6 +1580,55 @@ Deno.serve(async (req) => {
 
         const transitionCandidates = [];
 
+        // ── A PATIENT STILL SLEEPS ─────────────────────────────────────────────
+        // Admission is neither a reason to stay awake nor proof that someone is already
+        // asleep. A patient uses the SAME energy thresholds as anyone else, and sleeps in
+        // the accommodation their admission placed them in. The admission itself is never
+        // touched: the canonical presence stays 'hospitalized', the patient room stays
+        // theirs and the discharge gate keeps its requirements — so sleep can never become
+        // a quiet way out of hospital, and waking leaves them admitted and under care.
+        // Sleep is recorded as its own lifecycle (activity, start, transition records), and
+        // the established recovery rate for a resting patient does the recovering.
+        if (char.resolved_presence_status === 'hospitalized') {
+          const _asleepInCare = /sleep/i.test(char.current_activity || '');
+          const _careStartMs = char.last_sleep_start ? new Date(char.last_sleep_start).getTime() : null;
+          const _careHours = _careStartMs ? (Date.now() - _careStartMs) / 3_600_000 : 0;
+          const _careRounded = Math.round(_careHours * 100) / 100;
+          if (_asleepInCare) {
+            if (Math.round(newNeeds.energy) >= 90 || _careHours >= 8) {
+              updatePayload.current_activity = 'awake in patient accommodation — recovering';
+              updatePayload.last_sleep_start = null;
+              updatePayload.last_wake_time = nowIso;
+              try {
+                await base44.entities.SleepTransition.create({ character_id: char.id, character_name: charName, owner_email: ownerEmail, transition_type: 'sleep_end', from_status: 'hospitalized', to_status: 'hospitalized', authority: 'simulateActiveCharacterNeeds', reason: `Woke in the assigned patient accommodation after ${_careRounded}h; admission and room retained.`, timestamp: nowIso, state_start_ref: char.last_sleep_start || null, elapsed_hours: _careRounded });
+              } catch (careErr) { results.push({ character: charName, event: 'transition_write_failed', error: careErr.message }); }
+              results.push({ character: charName, context, event: 'hospitalized_wake', sleep_hours: _careRounded, energy: Math.round(newNeeds.energy), admission_retained: true });
+            }
+          } else if (char.sleep_lock !== true && Math.round(newNeeds.energy) <= T.ENERGY_NAP_PRESSURE) {
+            // Rest happens in the room this admission assigned. A patient recorded somewhere
+            // else in the facility does not sleep in a corridor, and no room is invented for
+            // them — their own occupancy of the facility is what names the accommodation.
+            const _careRoom = patientAccommodation(locationMap[char.resolved_current_location_id], char);
+            if (!_careRoom) {
+              results.push({ character: charName, context, event: 'hospitalized_sleep_blocked', reason: 'not_in_patient_accommodation' });
+            } else {
+              // Name the assigned room when no space was ever recorded — the admission's own
+              // assignment, never a replacement for a space a movement recorded.
+              if (!char.presence_space_id) {
+                updatePayload.presence_space_id = _careRoom.unit_id;
+                updatePayload.presence_space_name = _careRoom.unit_name || null;
+                updatePayload.presence_space_location_id = char.resolved_current_location_id;
+              }
+              updatePayload.current_activity = 'sleeping in patient accommodation — recovering';
+              updatePayload.last_sleep_start = nowIso;
+              try {
+                await base44.entities.SleepTransition.create({ character_id: char.id, character_name: charName, owner_email: ownerEmail, transition_type: 'sleep_start', from_status: 'hospitalized', to_status: 'hospitalized', authority: 'simulateActiveCharacterNeeds', reason: `Energy ${Math.round(newNeeds.energy)} — slept in ${_careRoom.unit_name || 'the assigned patient accommodation'}; admission and room retained.`, timestamp: nowIso });
+              } catch (careErr) { results.push({ character: charName, event: 'transition_write_failed', error: careErr.message }); }
+              results.push({ character: charName, context, event: 'hospitalized_sleep_start', room: _careRoom.unit_id, energy: Math.round(newNeeds.energy), admission_retained: true });
+            }
+          }
+        }
+
         // RC1: corrective activity writer (sleep/nap/pass_out from pressure pipeline)
         const corrective = computeCorrectiveState(newNeeds, char, locationMap);
         if (corrective) {
@@ -1566,6 +1646,17 @@ Deno.serve(async (req) => {
               payload: { ...corrective, last_nap_time: nowIso, presence_stay_lock: true, presence_stay_lock_reason: 'nap_state', presence_stay_lock_authority: 'simulateActiveCharacterNeeds', presence_stay_lock_set_at: nowIso, presence_stay_lock_created_by: 'system_automation', resolved_current_location_id: char.resolved_current_location_id, resolved_current_location_name: char.resolved_current_location_name || (locationMap[char.resolved_current_location_id]?.name) || 'Home', resolved_location_type: 'home', resolved_source_reason: 'nap_state', resolved_last_updated_at: nowIso },
               transition: { transition_type: 'nap_start', from_status: char.resolved_presence_status || 'unknown', to_status: 'napping', authority: 'wake_time_boundary', reason: 'Corrective state: energy pressure triggered nap decision.' },
               consequence: { type: 'nap_start', energyValue: Math.round(newNeeds.energy) },
+            });
+          } else if (cs === 'hospitalized') {
+            // The established medical pathway: energy collapsed while a live obligation kept
+            // the character awake. Routed through the same authority as every other admission,
+            // so the hospital, the patient room and the care are the existing ones.
+            const _energyMedicalReason = describeHospitalizationTrigger(newNeeds);
+            transitionCandidates.push({
+              priority: 1,
+              payload: { resolved_presence_status: 'hospitalized', current_activity: corrective.current_activity || 'hospitalized — energy collapse' },
+              transition: { transition_type: 'hospitalized_start', from_status: char.resolved_presence_status || 'unknown', to_status: 'hospitalized', authority: 'energy_medical', reason: _energyMedicalReason, verified_higher_priority_interrupt: true, interrupt_reason: 'energy_medical_collapse' },
+              consequence: { type: 'er_escalation', healthValue: Math.round(newNeeds.health), reason: _energyMedicalReason },
             });
           } else if (cs === 'passed_out') {
             // This branch is only reachable for COMPOUND CRISIS pass-out (exhaustion is blocked above).

@@ -85,12 +85,12 @@ export function isValidSleepLocationForCharacter(location, character) {
   if (!location) return false;
   if (!character) return isValidSleepLocation(location);
 
-  // AN ADMITTED PATIENT'S COMMITTED MEDICAL FACILITY IS THEIR ACCOMMODATION. Sleeping and
-  // recovering there is what an admission is for; it never discharges them, never releases
-  // the patient room and never changes their residence. A medical facility is not
-  // sleep-permitting for anyone else — staff, visitors and passers-by gain nothing here.
-  if (character.resolved_presence_status === 'hospitalized' &&
-      character.resolved_current_location_id === location.id) return true;
+  // AN ADMITTED PATIENT SLEEPS IN THEIR OWN PATIENT ACCOMMODATION, NOT ANYWHERE IN THE
+  // BUILDING. Admission establishes that they are a patient; the room their admission
+  // assigned establishes where they are accommodated. A ward corridor, a treatment room,
+  // an office or another patient's room is not theirs to sleep in, exactly as a classroom
+  // is not a resident student's bedroom.
+  if (inPatientAccommodation(location, character)) return true;
 
   // A PROPERTY THAT CONTAINS RESIDENCES IS A CONTAINER, NOT A BEDROOM.
   // Once a place holds its own residences — apartments, dorm rooms, patient rooms, tents —
@@ -155,6 +155,31 @@ export function ownLivingSpaceOf(location, character) {
 }
 
 /**
+ * IS THIS PATIENT IN THE PATIENT ACCOMMODATION THEIR ADMISSION ASSIGNED?
+ *
+ * A medical facility is not one large bed. Admission establishes that the person is a
+ * patient; the room the facility assigned them establishes where they are accommodated, and
+ * that room is read from the facility's own existing records (the patient-room occupancy or
+ * a registered stay). When a movement has recorded which space they are actually in, that
+ * space must be the room itself. Nothing is assigned, created or converted into a bedroom.
+ */
+export function inPatientAccommodation(location, character) {
+  if (!location || !character?.id) return false;
+  if (character.resolved_presence_status !== 'hospitalized') return false;
+  if (character.resolved_current_location_id !== location.id) return false;
+  if (String(location.category || '').toLowerCase() !== 'medical') return false;
+  const residence = ownLivingSpaceOf(location, character);
+  if (!residence) return false;
+  const spaceBelongsToThisPlace = character.presence_space_location_id
+    ? character.presence_space_location_id === location.id
+    : true;
+  const occupied = spaceBelongsToThisPlace ? (character.presence_space_id || null) : null;
+  // No recorded space: the room the admission assigned IS where they are accommodated.
+  if (!occupied) return true;
+  return occupied === residence.space_id;
+}
+
+/**
  * IS THE PERSON STANDING IN THEIR OWN ACCOMMODATION RIGHT NOW?
  *
  * Living in a building does not make every room in it a bedroom. A classroom, a ward, a
@@ -166,12 +191,10 @@ export function ownLivingSpaceOf(location, character) {
 export function isInOwnLivingSpace(location, character) {
   const residence = ownLivingSpaceOf(location, character);
   if (!residence) return false;
-  // A COMMITTED ADMISSION IS ITS OWN ACCOMMODATION. A patient's presence at the medical
-  // facility they are admitted to is the patient accommodation that admission placed them
-  // in; the absence of a separately recorded space never means they are standing in a ward
-  // corridor. Admission is the presence authority here, and it is never discharged by this.
-  if (character?.resolved_presence_status === 'hospitalized' &&
-      character?.resolved_current_location_id === location.id) return true;
+  // A PATIENT'S ACCOMMODATION IS THE ROOM THEIR ADMISSION ASSIGNED, never the facility as a
+  // whole. Their presence is judged against that room exactly as a resident's is judged
+  // against their unit, so a ward corridor is not a bedroom here either.
+  if (inPatientAccommodation(location, character)) return true;
   // THE SPACE ACTUALLY OCCUPIED DECIDES, AND ONLY A SPACE OF THIS PLACE COUNTS. A space
   // left over from a previous location never claims presence in this one.
   const spaceBelongsToThisPlace = character?.presence_space_location_id

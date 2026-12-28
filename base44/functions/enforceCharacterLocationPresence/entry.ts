@@ -13,6 +13,7 @@ import { applyVacationResidenceAuthority, validateTransition } from './presenceG
 import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './presenceSpaceAuthority.ts';
 import { commitCourtAttendance } from './courtAttendance.ts';
 import { resolveInternalResidenceCommit } from './residenceMove.ts';
+import { releaseFormerPatientRoom } from './releasePatientRoom.ts';
 import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './schoolAuthority.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
@@ -2405,6 +2406,20 @@ Deno.serve(async (req) => {
       } catch (unitErr) {
         console.warn(`[enforceCharacterLocationPresence] room/cell assignment failed (non-blocking): ${unitErr.message}`);
       }
+    }
+
+    // A DISCHARGED PATIENT IS NO LONGER IN THAT ROOM. The commit above placed them at their
+    // residence, so the patient accommodation their admission held is released here — one
+    // person is never at once an active occupant of a hospital room and at home. Only their
+    // own occupancy is removed; the room, its other occupants and every residence stay as
+    // they were. A rejected discharge never reaches this point. Non-blocking.
+    try {
+      const _releasedRoom = await releaseFormerPatientRoom(base44, character, updatePayload);
+      if (_releasedRoom) {
+        console.log(`[enforceCharacterLocationPresence] former patient room released: ${_releasedRoom.unit_ids.join(', ')}`);
+      }
+    } catch (releaseErr) {
+      console.warn(`[enforceCharacterLocationPresence] patient room release failed (non-blocking): ${releaseErr.message}`);
     }
 
     // ── OBLIGATED TRANSITION NARRATIVE EMISSION ────────────────────────────────
