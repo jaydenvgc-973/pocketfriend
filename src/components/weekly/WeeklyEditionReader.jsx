@@ -138,9 +138,36 @@ export default function WeeklyEditionReader({ edition, compact = false, emptyNot
                 alt={edition.headliner.image_caption || edition.headliner.title}
                 className="w-full h-auto object-cover"
               />
-              {edition.headliner.image_caption && (
+              {(edition.headliner.image_caption || edition.headliner.photo_credit) && (
                 <figcaption className="text-center text-xs text-gray-600 italic mt-2" style={{ fontFamily: SERIF }}>
                   {edition.headliner.image_caption}
+                  {edition.headliner.photo_credit && (
+                    <span className="not-italic tracking-wide" style={{ fontFamily: SANS }}>
+                      {edition.headliner.image_caption ? ' ' : ''}— Photograph by {edition.headliner.photo_credit}
+                    </span>
+                  )}
+                </figcaption>
+              )}
+            </figure>
+          )}
+
+          {/* The supporting photograph runs inside the same coverage: the lead photograph
+              shows the story's subject in the act being reported, this one the scene. */}
+          {edition.headliner.secondary_image_url && (
+            <figure className="mb-4">
+              <img
+                src={edition.headliner.secondary_image_url}
+                alt={edition.headliner.secondary_image_caption || edition.headliner.title}
+                className="w-full h-auto object-cover"
+              />
+              {(edition.headliner.secondary_image_caption || edition.headliner.secondary_photo_credit) && (
+                <figcaption className="text-center text-xs text-gray-600 italic mt-2" style={{ fontFamily: SERIF }}>
+                  {edition.headliner.secondary_image_caption}
+                  {edition.headliner.secondary_photo_credit && (
+                    <span className="not-italic tracking-wide" style={{ fontFamily: SANS }}>
+                      {edition.headliner.secondary_image_caption ? ' ' : ''}— Photograph by {edition.headliner.secondary_photo_credit}
+                    </span>
+                  )}
                 </figcaption>
               )}
             </figure>
@@ -179,9 +206,34 @@ export default function WeeklyEditionReader({ edition, compact = false, emptyNot
                       alt={section.image_caption || section.title}
                       className="w-full h-auto object-cover"
                     />
-                    {section.image_caption && (
+                    {(section.image_caption || section.photo_credit) && (
                       <figcaption className="text-center text-xs text-gray-600 italic mt-1.5" style={{ fontFamily: SERIF }}>
                         {section.image_caption}
+                        {section.photo_credit && (
+                          <span className="not-italic tracking-wide" style={{ fontFamily: SANS }}>
+                            {section.image_caption ? ' ' : ''}— Photograph by {section.photo_credit}
+                          </span>
+                        )}
+                      </figcaption>
+                    )}
+                  </figure>
+                )}
+
+                {section.secondary_image_url && (
+                  <figure className="mb-3">
+                    <img
+                      src={section.secondary_image_url}
+                      alt={section.secondary_image_caption || section.title}
+                      className="w-full h-auto object-cover"
+                    />
+                    {(section.secondary_image_caption || section.secondary_photo_credit) && (
+                      <figcaption className="text-center text-xs text-gray-600 italic mt-1.5" style={{ fontFamily: SERIF }}>
+                        {section.secondary_image_caption}
+                        {section.secondary_photo_credit && (
+                          <span className="not-italic tracking-wide" style={{ fontFamily: SANS }}>
+                            {section.secondary_image_caption ? ' ' : ''}— Photograph by {section.secondary_photo_credit}
+                          </span>
+                        )}
                       </figcaption>
                     )}
                   </figure>

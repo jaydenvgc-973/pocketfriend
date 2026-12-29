@@ -70,16 +70,26 @@ async function resolveNewsroom(base44, roster, places) {
     // title map is keyed by character, so scoping by staffIds keeps unrelated property
     // employment out of the paper entirely.
     const titles = { ...(weeklyPlace.worker_job_titles || {}) };
-    return staffIds.map((id) => {
-      const person = (roster || []).find((c) => c.id === id);
-      if (!person) return null;
-      const role = titles[id] || person.occupation || 'Staff';
-      const t = String(role).toLowerCase();
+    const byId = new Map((roster || []).map((c) => [c?.id, c]));
+    const staff = [];
+    for (const id of staffIds) {
+      // The roster handed in is one page of the world, not the whole of it. An employee who
+      // is not on that page is still this paper's employee, so they are read directly by the
+      // id their own workplace already lists — never dropped, and never replaced by someone
+      // else who happens to work in the same parent property.
+      let person = byId.get(id);
+      if (!person) person = await base44.asServiceRole.entities.Character.get(id).catch(() => null);
+      if (!person) continue;
+      const role = String(titles[id] || person.occupation || 'Staff').trim();
+      const t = role.toLowerCase();
       const creditAs = /photo/.test(t) ? 'photographer'
         : /(editor|reporter|writer|journalist|columnist|correspondent)/.test(t) ? 'editorial'
         : 'other';
-      return { name: person.name || person.display_name || null, role, credit_as: creditAs };
-    }).filter((s) => s && s.name && s.credit_as !== 'other');
+      const name = person.name || person.display_name || null;
+      if (!name || creditAs === 'other') continue;
+      staff.push({ name, role, credit_as: creditAs });
+    }
+    return staff;
   } catch (_) {
     return [];
   }
@@ -241,14 +251,40 @@ Deno.serve(async (req) => {
       editionDate = thisSunday.toISOString().slice(0, 10);
     }
 
-    const weekStartStr = weekStart.toISOString().slice(0, 10);
-    const weekEndStr = weekEnd.toISOString().slice(0, 10);
-    const weekStartMs = weekStart.getTime();
-    const weekEndMs = weekEnd.getTime();
+    // ── REGENERATING ONE EXISTING EDITION ─────────────────────────────────
+    // A correction run rebuilds the edition that already exists, from the period that
+    // edition actually covered. Its own record is the authority for its number, its
+    // reporting window, its publication date and its type — so a correction can never
+    // become a new edition, a duplicate, or a differently-dated one, and no other edition
+    // is touched.
+    const regenerateId = typeof payload.regenerate_edition_id === 'string' ? payload.regenerate_edition_id.trim() : '';
+    let targetEdition: any = null;
+    if (regenerateId && !dryRun) {
+      if (user && user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
+      targetEdition = await base44.asServiceRole.entities.WeeklyPublication.get(regenerateId).catch(() => null);
+      if (!targetEdition) return Response.json({ error: 'Edition not found' }, { status: 404 });
+      if (!targetEdition.week_start || !targetEdition.week_end) {
+        return Response.json({ error: 'This edition carries no reporting period to regenerate' }, { status: 400 });
+      }
+    }
+
+    let weekStartStr, weekEndStr, weekStartMs, weekEndMs;
+    if (targetEdition) {
+      weekStartStr = targetEdition.week_start;
+      weekEndStr = targetEdition.week_end;
+      weekStartMs = new Date(`${targetEdition.week_start}T00:00:00`).getTime();
+      weekEndMs = new Date(`${targetEdition.week_end}T23:59:59.999`).getTime();
+      editionDate = targetEdition.edition_date || weekEndStr;
+    } else {
+      weekStartStr = weekStart.toISOString().slice(0, 10);
+      weekEndStr = weekEnd.toISOString().slice(0, 10);
+      weekStartMs = weekStart.getTime();
+      weekEndMs = weekEnd.getTime();
+    }
     const nowIso = new Date().toISOString();
 
     // ── CHECK FOR EXISTING EDITION ────────────────────────────────────────
-    if (mode === 'official' && !dryRun) {
+    if (mode === 'official' && !dryRun && !targetEdition) {
       // Don't create duplicate official editions for the same week
       const existing = await base44.asServiceRole.entities.WeeklyPublication.filter(
         { week_start: weekStartStr, publication_type: 'official' }, null, 1
@@ -272,8 +308,17 @@ Deno.serve(async (req) => {
       allStoryEvents.filter(e => e.is_public === false).map(e => e.id)
     );
 
+    // ── AN EVENT THAT ACTUALLY HAPPENED IS ELIGIBLE NEWS ──────────────────
+    // `status` is the record's own generation state, not a statement that the event did not
+    // take place. An event that carries its recorded account and the people who took part in
+    // it plainly happened, and the paper reporting it is not a substitution for reporting —
+    // it IS the reporting. A stuck 'generating' flag therefore no longer hides a real event
+    // from the newsroom.
+    const actuallyHappened = (e) => e.status === 'complete'
+      || (!!e.generated_narrative && (e.participant_character_ids || []).length > 0);
+
     const qualifyingStoryEvents = allStoryEvents.filter(e => {
-      if (e.status !== 'complete') return false;
+      if (!actuallyHappened(e)) return false;
       // Private Story Events are never reported in the newsletter.
       if (e.is_public === false) return false;
       if (!e.event_date) return false;
@@ -394,7 +439,12 @@ Deno.serve(async (req) => {
         event_date: e.event_date,
         venue: e.venue_name || e.rabbit_hole_venue_name,
         plot: e.plot,
-        narrative_preview: e.narrative_preview || (e.generated_narrative || '').slice(0, 500),
+        narrative_preview: e.narrative_preview || null,
+        // The event's own recorded account is the reporting, not a caption for it. The writer
+        // gets it in full (bounded only to keep the request a sane size), so an article can be
+        // developed from what happened instead of from the event's own listing.
+        narrative: String(e.generated_narrative || '').slice(0, 4000),
+        notes: e.additional_notes || null,
         participants,
         focus_characters,
         previously_reported: previouslyReportedIds.has(e.id),
@@ -411,6 +461,17 @@ Deno.serve(async (req) => {
         description: e.description,
         event_type: e.event_type,
         vibe: e.vibe,
+        // WHAT ACTUALLY HAPPENED THERE. The event's own recorded outcome — who hosted it, who
+        // performed, what each act was and how it went — is the material a report is written
+        // from. Without it the newsroom could only repeat the event's own listing.
+        outcome_summary: e.outcome?.summary || null,
+        host: e.outcome?.host_character_name || null,
+        performances: (e.outcome?.performances || []).map((p) => ({
+          character_id: p?.character_id || null,
+          character_name: p?.character_name || null,
+          act: p?.act || null,
+          note: p?.note || null,
+        })),
       });
     }
 
@@ -445,7 +506,10 @@ Deno.serve(async (req) => {
 
     // ── DETERMINE EDITION NUMBER ──────────────────────────────────────────
     let editionNumber;
-    if (mode === 'manual_refresh') {
+    if (targetEdition) {
+      // A correction keeps the edition's own number. It never becomes the next edition.
+      editionNumber = targetEdition.edition_number;
+    } else if (mode === 'manual_refresh') {
       // Reuse the latest official edition number — don't increment
       const latestOfficial = allEditions.find(e => e.publication_type === 'official' || !e.publication_type);
       editionNumber = latestOfficial?.edition_number || 1;
@@ -557,6 +621,8 @@ Deno.serve(async (req) => {
     // something, so there is nothing for the writer to reconcile.
     const llmPrompt = buildFallbackPrompt(fallbackContext, {
       actualStories: hasMaterial ? plan.developments : null,
+      // A correction of a published edition keeps that edition's own lead story as its lead.
+      establishedLead: payload.established_lead || targetEdition?.headliner?.title || null,
     });
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
@@ -579,6 +645,7 @@ Deno.serve(async (req) => {
               image_prompt: { type: "string" },
               image_depicts_characters: { type: "boolean" },
               image_caption: { type: "string" },
+              secondary_image_caption: { type: ["string", "null"] },
               category: { type: "string" },
               // The one piece of provenance the writer may return. The newsroom attaches the
               // real ids and people from its own plan — the writer never supplies them.
@@ -744,6 +811,19 @@ Deno.serve(async (req) => {
       // How this event is read — added to the image request whether or not the article
       // names anyone, so a generic crowd is still the right kind of crowd.
       const cultureGuide = cultureSceneGuide(article);
+      // ── A PHOTOGRAPH HAS TO BE PHYSICALLY POSSIBLE ────────────────────
+      // The staging rules belong to the photograph itself, whether or not anyone in it is an
+      // established character: who faces what, where the microphone and instruments are, where
+      // the audience stands, and one consistent camera position. Nothing legible is printed in
+      // the frame, so no photograph can carry a wrong date, sign or venue name.
+      const photographRules = [
+        '',
+        'PHOTOGRAPHIC INTEGRITY:',
+        '- The frame contains no legible writing of any kind: no signage, posters, banners, tickets, screens, captions, watermarks or printed dates anywhere in the image.',
+        '- Staging is physically coherent for the moment depicted. A performer on a stage faces the audience; a microphone stands or is held in front of the person using it; instruments are held and positioned the way they are actually played; the audience is in front of the stage, facing it.',
+        '- One real camera position only — front of house, side stage, backstage, or over the crowd — and every person and object in the frame is oriented consistently with that single viewpoint.',
+        '- The venue is the place named in the scene and looks like an ordinary venue of that kind.',
+      ].join('\n');
       // The depicted people are the article's authoritative participants — resolved
       // by ID from the source records, including characters owned by other accounts.
       const depictedIds = articleDepictedIds(article);
@@ -842,11 +922,11 @@ ${sceneDesc}${depictedLine}${cultureGuide}
 
 Photorealistic newspaper photograph, photojournalism style. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.
 
-⛔ The visible person(s) MUST match the reference photo identity. GENERATION INVALID if the face could be mistaken for a different person.`;
+⛔ The visible person(s) MUST match the reference photo identity. GENERATION INVALID if the face could be mistaken for a different person.${photographRules}`;
         existingImageUrls = allRefUrls.slice(0, 6);
       } else {
         // ── GENERAL EVENT IMAGE: no character identity references ──
-        prompt = `Realistic newspaper photograph, photojournalism style: ${sceneDesc}. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.${cultureGuide}`;
+        prompt = `Realistic newspaper photograph, photojournalism style: ${sceneDesc}. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.${cultureGuide}${photographRules}`;
         existingImageUrls = undefined;
       }
 
@@ -872,6 +952,13 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
           ...(existingImageUrls && existingImageUrls.length > 0 ? { existing_image_urls: existingImageUrls } : {}),
         });
         article.image_url = imgResult?.url || null;
+        // EVERY PHOTOGRAPH IS CREDITED. The newsroom's own photographer takes the credit the
+        // paper's photographs carry; a writer is never credited for one. Resolved from the
+        // workplace, so a future hire is picked up with no change here.
+        if (article.image_url && !article.photo_credit) {
+          const photographer = (fallbackContext?.newsroom || []).find((s) => s.credit_as === 'photographer');
+          if (photographer?.name) article.photo_credit = photographer.name;
+        }
       } catch (imgErr) {
         console.warn('[generateWeeklyPublication] Image generation failed:', imgErr.message);
         article.image_url = null;
@@ -888,6 +975,20 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
       if (section.image_prompt) {
         await generateArticleImage(section);
       }
+    }
+
+    // ── THE PAPER KEEPS THE PHOTOGRAPH IT ALREADY PRINTED ────────────────
+    // A correction replaces the lead photograph, never the picture itself. When the edition
+    // already carried a photograph and a new lead photograph has been generated, the existing
+    // one stays in the same coverage as its supporting photograph.
+    // A placeholder file is not a photograph and is never carried forward as one.
+    const isRealPhoto = (url) => typeof url === 'string' && url.startsWith('https://') && !/placeholder/i.test(url);
+    const previousPhoto = isRealPhoto(targetEdition?.headliner?.image_url)
+      ? targetEdition.headliner.image_url
+      : (isRealPhoto(targetEdition?.headliner?.secondary_image_url) ? targetEdition.headliner.secondary_image_url : null);
+    if (previousPhoto && editionData?.headliner?.image_url
+      && previousPhoto !== editionData.headliner.image_url) {
+      editionData.headliner.secondary_image_url = previousPhoto;
     }
 
     // ── VERIFICATION RUN: REPORT, WRITE NOTHING ───────────────────────────
@@ -955,7 +1056,28 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
     };
 
     let edition;
-    if (mode === 'manual_refresh') {
+    if (targetEdition) {
+      // THE SAME EDITION, REBUILT. Its number, reporting period, publication date, type and
+      // original creation stay exactly as they were — only its content is replaced. No
+      // second record is created, so the archive can never hold two Edition #20s.
+      await base44.asServiceRole.entities.WeeklyPublication.update(targetEdition.id, {
+        headliner: editionPayload.headliner,
+        sections: editionPayload.sections,
+        around_town: editionPayload.around_town,
+        status: 'published',
+        has_sufficient_material: true,
+        published_at: nowIso,
+        refreshed_at: nowIso,
+      });
+      edition = {
+        ...targetEdition,
+        headliner: editionPayload.headliner,
+        sections: editionPayload.sections,
+        around_town: editionPayload.around_town,
+        published_at: nowIso,
+        refreshed_at: nowIso,
+      };
+    } else if (mode === 'manual_refresh') {
       // Update existing manual_refresh for this week, or create new
       const existingRefresh = await base44.asServiceRole.entities.WeeklyPublication.filter(
         { week_start: weekStartStr, publication_type: 'manual_refresh' }, null, 1
@@ -974,7 +1096,13 @@ Photorealistic newspaper photograph, photojournalism style. Natural lighting, ca
       edition = await base44.asServiceRole.entities.WeeklyPublication.create(editionPayload);
     }
 
-    return Response.json({ success: true, edition, created: true, has_material: true });
+    return Response.json({
+      success: true,
+      edition,
+      created: !targetEdition,
+      regenerated: !!targetEdition,
+      has_material: true,
+    });
   } catch (error) {
     console.error('generateWeeklyPublication error:', error);
     return Response.json({ error: error.message }, { status: 500 });

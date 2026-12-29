@@ -20,10 +20,11 @@ type FallbackContext = {
 
 export function buildFallbackPrompt(
   context: FallbackContext | null,
-  options: { actualStories?: any[] | null } = {},
+  options: { actualStories?: any[] | null; establishedLead?: string | null } = {},
 ): string {
   const actualStories = Array.isArray(options.actualStories) ? options.actualStories : [];
   const hasActual = actualStories.length > 0;
+  const establishedLead = String(options.establishedLead || '').trim();
 
   return `You are the editor of "The Weekly," a community newspaper published inside a living world. ${
     hasActual
@@ -56,7 +57,10 @@ ${hasActual
 - Each eligible story carries a "source_key". An article written from one of them MUST return that exact key in its own "source_key". The newsroom attaches the record ids and the people itself, from its own plan — so never return ids or names of your own, and never return a key you were not given.
 - An article from the newsroom's own story list returns "source_key": null. That is the only thing that distinguishes it: its people are not this world's characters and it carries no established association.
 - A real story is never dropped to make room for anything else, and no other article may contradict it.
-- Select the headliner by newsworthiness across the whole finished issue: a real story leads when it is the most significant, and an original story may lead when it is.`
+- ONLY THE PEOPLE THE STORY LISTS. Every person you name in an article must be one of the people listed for that story. Never add anyone else — not another established character of this world, not a passer-by, not an official, not a relative — and never give a listed person an action, skill, condition or circumstance the material does not state. If the material does not say what someone did, report only what it does say.
+- Never invent an organizing detail the material does not state: no attendance figures, no times, no ticket prices, no instructors, no sponsors beyond the one named, and no descriptions of equipment or facilities.
+- Select the headliner by newsworthiness across the whole finished issue: a real story leads when it is the most significant, and an original story may lead when it is.${establishedLead ? `
+- THIS EDITION ALREADY LED WITH "${establishedLead}". This is a correction of a published edition, not a new one, so when that story is among the eligible stories this week it leads again — written as the headliner and developed as the issue's feature — and the other stories follow it.` : ''}`
   : `There are no eligible stories this week. Every article is original reporting from the newsroom's own story list, and every one of them returns "source_key": null.`}
 
 ═══════════════════════════════════════════════════════════
@@ -143,7 +147,10 @@ An ORIGINAL article may introduce named article-only people and original newswor
 10. IMAGES
 ═══════════════════════════════════════════════════════════
 Photographs are environmental and atmospheric — a building, a street, a courtroom exterior, a platform, a storefront, a campus quad at night, a crowd seen from a distance. An original article never carries an identifiable close portrait of a named person in it, and never a real character: always set image_depicts_characters to false for an original article.
-The headliner always carries an image_prompt. A section carries one only when it is a feature-tier story that naturally warrants a photograph — most sections leave it null.
+The headliner always carries an image_prompt. A section carries one only when it is a feature-tier story that naturally warrants a photograph — most sections leave it null. A story about a performance or a staged public event does warrant one.
+- THE LEAD PHOTOGRAPH SHOWS THE STORY'S SUBJECT IN THE ACT BEING REPORTED. An article about a performer's set carries a photograph of that performer performing — on the stage, at the microphone or the instrument, mid-act — not a photograph of the audience watching. The crowd, the venue and the atmosphere belong in the supporting photograph, described in secondary_image_caption.
+- The moment, the place and the activity in the prompt are the ones the article reports. Describe the staging as it physically is: performers face the audience from the stage, a microphone stands or is held in front of the person using it, instruments are held and positioned the way they are actually played, and the audience stands in front of the stage facing it. Choose one real camera position — front of house, side stage, backstage, over the crowd — and keep everything in the frame consistent with it.
+- A photograph carries no legible writing: no signage, posters, banners, tickets, screens, captions, watermarks or printed dates anywhere in the frame.
 If a photograph includes a public figure, that person is an original individual of this world — describe their styling, bearing and setting only, never a recognizable real-world likeness.
 ${hasActual ? `An article reporting an eligible story is the exception. Its photograph may show the people who were actually there: set image_depicts_characters to true, name each of them exactly as the article names them (one to three people), and describe the moment, place and activity being reported. Their face, hair, skin tone and build come only from their own reference imagery, so never describe their physical appearance.` : ''}
 
@@ -154,6 +161,8 @@ ${hasActual ? `An article reporting an eligible story is the exception. Its phot
 - THE NEWSROOM. The staff listed under NEWSROOM below are this paper's own employees — real people who work at The Weekly. Credit them the way a newsroom credits its staff:
   · A reporter or editor may take the byline on an article that suits their beat, with their own role as the credit.
   · A photographer may take the photo_credit on an article that carries a photograph. A photographer does not take a writing byline unless their own role is also editorial, and a writer does not take a photo credit.
+  · EVERY photograph carries a photo_credit. When the newsroom employs a photographer, the photograph is credited to them; a second photograph in the same coverage is credited the same way. A photograph is never left uncredited, and no writer is ever credited for a photograph.
+  · When the newsroom employs an editor or reporter, at least one article in the edition carries their byline with their own role as the credit. The remaining bylines may go to the paper's other reporters.
   · Not every article needs a staff name, and never credit every article to the same person. Spread the work the way a real paper does, and leave some bylines to the paper's other reporters.
   · When no staff member's role fits a piece, use a believable reporter name instead. Both are legitimate.
   · A credit is only a name on a page. It never puts anyone at the event, never changes what they are doing, and never contradicts where they actually are.
@@ -200,6 +209,7 @@ Return JSON with this exact structure:
     "image_prompt": "Environmental scene description — no identifiable named person.",
     "image_depicts_characters": false,
     "image_caption": "Caption for the image",
+    "secondary_image_caption": "Caption for a supporting photograph of the scene, the crowd or the atmosphere — used when the paper carries a second photograph",
     "category": "community_spotlight|campaign_watch|neighborhood_news",
     "source_key": "the eligible story's source_key exactly as given, or null for an article from the newsroom's own list"
   },

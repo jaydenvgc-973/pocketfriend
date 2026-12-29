@@ -39,6 +39,13 @@ export type Development = {
   event_date: string | null;
   venue: string | null;
   summary: string;
+  /**
+   * The substance of what happened, record by record: the event's own recorded account, its
+   * description, how the evening actually went, what each act performed and what the people
+   * who were there said about it. This is the reporting the writer works from — without it an
+   * article could only restate the event's listing.
+   */
+  details: string;
   people: PlannedPerson[];
   character_ids: string[];
   character_names: string[];
@@ -79,6 +86,7 @@ export function buildEditionPlan(material: any[] = []): EditionPlan {
     let venue: string | null = null;
     let summary = '';
     let previously_reported = false;
+    const detailParts: string[] = [];
 
     for (const record of records) {
       if (record?.id) source_ids.push(record.id);
@@ -96,6 +104,25 @@ export function buildEditionPlan(material: any[] = []): EditionPlan {
         record?.role_description,
       ].filter(Boolean).join(' ');
       if (text.length > summary.length) summary = text;
+
+      // The reporting itself, kept apart from the one-line summary so nothing the newsroom
+      // already holds is thrown away before the writer sees it.
+      if (record?.plot) detailParts.push(`WHAT HAPPENED: ${record.plot}`);
+      if (record?.narrative) detailParts.push(`RECORDED ACCOUNT: ${record.narrative}`);
+      if (record?.description) detailParts.push(`THE EVENT: ${record.description}`);
+      if (record?.outcome_summary) detailParts.push(`HOW THE EVENING WENT: ${record.outcome_summary}`);
+      for (const performance of record?.performances || []) {
+        if (!performance) continue;
+        const who = performance.character_name || 'An act';
+        const what = performance.act ? ` — ${performance.act}` : '';
+        const how = performance.note ? ` ${performance.note}` : '';
+        detailParts.push(`PERFORMANCE: ${who}${what}.${how}`);
+      }
+      if (record?.notes) {
+        detailParts.push(record?.character_name
+          ? `ACCOUNT — ${record.character_name} (${record.participation_type || 'took part'}): ${record.notes}`
+          : `NOTES: ${record.notes}`);
+      }
 
       const rememberPerson = (id: any, name: any) => {
         if (!id || typeof id !== 'string' || character_ids.includes(id)) return;
@@ -117,6 +144,7 @@ export function buildEditionPlan(material: any[] = []): EditionPlan {
       event_date,
       venue,
       summary: summary.slice(0, 900),
+      details: detailParts.join('\n').slice(0, 9000),
       people,
       character_ids,
       character_names,

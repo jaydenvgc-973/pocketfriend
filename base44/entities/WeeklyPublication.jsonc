@@ -93,6 +93,22 @@
           "type": "string",
           "description": "Caption for the lead image"
         },
+        "photo_credit": {
+          "type": "string",
+          "description": "Who took the lead photograph, as the newsroom credits its photographers. A name on the page only \u2014 it never puts anyone at the event."
+        },
+        "secondary_image_url": {
+          "type": "string",
+          "description": "The supporting photograph that runs with the lead image inside this coverage \u2014 the crowd, the venue, the atmosphere."
+        },
+        "secondary_image_caption": {
+          "type": "string",
+          "description": "Caption for the supporting photograph."
+        },
+        "secondary_photo_credit": {
+          "type": "string",
+          "description": "Who took the supporting photograph."
+        },
         "category": {
           "type": "string",
           "enum": [
@@ -161,6 +177,22 @@
           "image_caption": {
             "type": "string",
             "description": "Caption for the image"
+          },
+          "photo_credit": {
+            "type": "string",
+            "description": "Who took this article's photograph, as the newsroom credits its photographers."
+          },
+          "secondary_image_url": {
+            "type": "string",
+            "description": "A supporting photograph that runs with this article's lead image."
+          },
+          "secondary_image_caption": {
+            "type": "string",
+            "description": "Caption for the supporting photograph."
+          },
+          "secondary_photo_credit": {
+            "type": "string",
+            "description": "Who took the supporting photograph."
           },
           "character_ids": {
             "type": "array",

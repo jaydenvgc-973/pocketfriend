@@ -10,10 +10,23 @@ import {
 } from "@/lib/governmentCrossAccountCharacters";
 import useLocationPeopleIdentities from "@/hooks/useLocationPeopleIdentities";
 import { assignedJudge, isCharacterRecordId, judges } from "@/lib/courtStaffSelection";
+import uniqueById from "@/lib/uniqueById";
 
 // Character types that are real records and may take a courtroom role. npc_regular is
 // the world's regular NPCs; the others are the account's own NPC records.
 const NPC_COURT_TYPES = ["npc_regular", "npc_fictitious", "npc_family_member", "npc_world_service"];
+
+/**
+ * THE SAME PERSON APPEARS ONCE IN A ROLE LIST.
+ *
+ * The modal is fed by several established sources, and one character can legitimately be
+ * returned by more than one of them: the Scenes roster already carries the regular NPCs that
+ * the courthouse roster appends again, and a courthouse employee also resolves through the
+ * place's own assignments. Every list is therefore assembled by the character's own id
+ * (uniqueById) — the first resolved record is kept and each later reference to that same id is
+ * dropped, so the resolved identity, photograph, ownership and professional assignment survive
+ * untouched. The name is never the key: two different people may share one.
+ */
 
 /**
  * GovernmentVenueSetupModal — establishes what a City Hall or Courthouse visit is
@@ -77,12 +90,12 @@ export default function GovernmentVenueSetupModal({
   // an active character. Only the synthetic stand-ins (npc_-prefixed ids with no record)
   // stay out, because they cannot hold a role or testify.
   const eligible = useMemo(
-    () => (characters || []).filter((c) =>
+    () => uniqueById((characters || []).filter((c) =>
       c?.id && !String(c.id).startsWith("npc_")
       && (c.isNpc !== true || NPC_COURT_TYPES.includes(c.character_type))
       && !["deleted", "soft_deleted", "merged", "deceased"].includes(c.status)
       && c.life_status !== "deceased"
-    ),
+    )),
     [characters]
   );
 
@@ -176,10 +189,15 @@ export default function GovernmentVenueSetupModal({
     const keep = (c) => roleAcceptsCharacter(role, c)
       // The Judge control offers the court's professionally designated Judges only.
       && (role?.key !== "judge" || judgeIds.has(c.id));
-    return {
-      own: ownCharacters.filter(keep),
-      cross: role?.ownAccountOnly ? [] : crossPool.filter(keep),
-    };
+    // One row per person in THIS role's list. The account's own roster and the cross-account
+    // pool are assembled together here, so a character returned by both is offered once, by
+    // the record this account resolved first — never twice, and never merged with anyone else.
+    const own = uniqueById(ownCharacters.filter(keep));
+    const offered = new Set(own.map((c) => c.id));
+    const cross = role?.ownAccountOnly
+      ? []
+      : uniqueById(crossPool.filter(keep)).filter((c) => !offered.has(c.id));
+    return { own, cross };
   };
 
   const courtRoles = getCourtRolesForCaseType(caseType);
