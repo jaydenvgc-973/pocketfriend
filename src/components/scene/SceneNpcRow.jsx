@@ -1,3 +1,4 @@
+import { Footprints } from "lucide-react";
 import { isCharacterAsleep } from "@/lib/sleepUtils";
 import { resolveAvatar } from "@/lib/avatarRegistry";
 
@@ -11,7 +12,7 @@ import { resolveAvatar } from "@/lib/avatarRegistry";
  * actually elsewhere. Their avatar and name are greyed out, the row cannot be tapped, and
  * tapping it can never put them in the scene.
  */
-export default function SceneNpcRow({ npc, isSelected, onToggle, status = null, disabled = false }) {
+export default function SceneNpcRow({ npc, isSelected, onToggle, status = null, disabled = false, followable = false, isFollowing = false, onToggleFollow = null }) {
   // Someone who is asleep is still here — they are simply asleep. The row says so with
   // the existing sleep state, so the room reads correctly without hiding anyone.
   const asleep = isCharacterAsleep(npc) || ['sleeping', 'napping', 'passed_out'].includes(npc?.resolved_presence_status);
@@ -46,6 +47,22 @@ export default function SceneNpcRow({ npc, isSelected, onToggle, status = null, 
           </p>
         )}
       </div>
+      {/* FOLLOW — a choice of its own, made on this person's row. It never selects or
+          deselects anyone, and tapping it never closes the list. */}
+      {followable && !disabled && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleFollow?.(npc.id); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
+          aria-pressed={isFollowing}
+          aria-label={isFollowing ? `Stop following ${npc.name}` : `Follow ${npc.name}`}
+          title={isFollowing ? `${npc.name} comes with you — tap to stop` : `Follow ${npc.name} as you move`}
+          className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-medium flex-shrink-0 transition-colors ${isFollowing ? "bg-primary/15 border-primary/50 text-primary" : "bg-secondary border-border text-muted-foreground hover:text-foreground"}`}
+        >
+          <Footprints className="w-3 h-3" />
+          {isFollowing ? "Following" : "Follow"}
+        </button>
+      )}
       {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
     </div>
   );

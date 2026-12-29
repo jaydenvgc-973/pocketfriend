@@ -2300,7 +2300,7 @@ export default function Scene() {
     return npc.awayResident ? { state: 'out', label: 'Out', detail: status?.detail || null } : status;
   };
   const renderNpc = (npc) => (
-    <SceneNpcRow npc={npc} status={npcStatus(npc)} disabled={!!npc.awayResident} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
+    <SceneNpcRow npc={npc} status={npcStatus(npc)} disabled={!!npc.awayResident} followable={!!npc.id && !npc.isUser && !String(npc.id).startsWith("npc_")} isFollowing={followIds.includes(npc.id)} onToggleFollow={toggleFollow} isSelected={selectedNpcIdList.includes(npc.id)} onToggle={() => { const isSelected = selectedNpcIdList.includes(npc.id); if (isSelected) unitManualDeselectRef.current.add(npc.id); else unitManualDeselectRef.current.delete(npc.id); setSelectedNpcIds((prev) => { const current = prev || []; return isSelected ? current.filter((id) => id !== npc.id) : [...current, npc.id]; }); setShowNpcDropdown(false); }} />
   );
 
   if (!location) {
