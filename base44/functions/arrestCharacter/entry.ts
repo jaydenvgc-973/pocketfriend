@@ -162,6 +162,7 @@ Deno.serve(async (req) => {
       character_id: character.id,
       institution_location_id: facility.id,
       occurrence_type: 'incarceration',
+      stay_started_at: nowISO,
     }).catch((noticeErr) => {
       console.warn(`[arrestCharacter] institutional notification failed (non-blocking): ${noticeErr.message}`);
     });

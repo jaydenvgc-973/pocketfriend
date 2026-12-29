@@ -30,8 +30,6 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock, familyDesignationPhrase } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { hotelAccommodationBlock } from './hotelAccommodation.ts';
-import { professionalKnowledgeBlock, resolvePlaceNames } from './professionalKnowledge.ts';
-import { institutionalKnowledgeBlock } from './institutionalKnowledge.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildHospitalizationAwarenessLines, loadRecordedAdmission } from './hospitalAwareness.ts';
@@ -2184,14 +2182,7 @@ If an entry records a responsibility you accepted — a message to relay, a hell
       (character.primary_name && character.primary_name.toLowerCase().includes('vick servicio'));
 
     // The hotel's real rooms and who is staying in them, so its staff never invent a room.
-    // The same established capability for every professional environment: a hospital's
-    // patients and rooms, a jail's inmates and cells, and the people employed at a workplace
-    // with the position actually recorded for them.
-    const placeNames = await resolvePlaceNames(base44, character.current_place);
     let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place)
-      + professionalKnowledgeBlock(character.current_place, placeNames)
-      // Only what this person was actually told — never a scan of who is in care.
-      + await institutionalKnowledgeBlock(base44, character)
       + relationshipAndResidencyBlock(character, await resolveViewerContext(base44, character, resolvedEmail));
 
     // ── MARKETING / PROMOTION CAPABILITY INJECTION ──────────────────────────

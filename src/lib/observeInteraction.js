@@ -16,6 +16,7 @@
 import { base44 } from '@/api/base44Client';
 import { filterDashes } from '@/lib/dashFilter';
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from '@/lib/sceneBackgroundResponse';
+import { buildServiceKnowledgeBlock } from '@/lib/sceneServiceKnowledge';
 import { buildSceneCircumstances, describeSceneEnvironmentLine } from '@/lib/sceneCircumstances';
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
@@ -137,6 +138,9 @@ export async function generateObserveBeat({ participants, responders, location, 
   const addressedBackground = findAddressedBackgroundPeople(lastLine?.content, selectedBackground);
   addressedBackground.forEach((n) => { if (!bgSpeaking.some((s) => s.id === n.id)) bgSpeaking.push(n); });
   const backgroundRule = buildBackgroundResponderRule({ addressed: addressedBackground, selected: selectedBackground });
+  // The service staff answering here answer from this place's own records — the assigned room,
+  // the assigned cell, the people this workplace employs. Visitors receive none of it.
+  const serviceKnowledge = buildServiceKnowledgeBlock({ location, nameOf: (id) => ([...cast, ...(participants || [])].find((c) => c.id === id)?.name || null), staffPresent: selectedBackground.length > 0 });
   if (speaking.length === 0 && bgSpeaking.length === 0) return [];
 
   const canonicalCtx = {};
@@ -326,7 +330,7 @@ ${placeBlock}
 ${unitBlock}
 ${circumstancesBlock ? `\n${circumstancesBlock}\n` : ''}
 ${venueContext ? `\n${venueContext}\n` : ''}
-${backgroundRule}
+${backgroundRule}${serviceKnowledge}
 
 ${canonicalSection ? `=== ESTABLISHED IDENTITIES ===\nThese records describe who these people are. Some wording in them was written for conversations with a person who is NOT here now. Nothing in them overrides the rule above: nobody here treats that person as present, addresses them as though they were standing there, or plays to anyone outside this scene. Mentioning them as someone elsewhere is allowed; placing them in this room is not.${unitScope ? ` These records were written for the whole ${unitScope.facilityNoun}: anyone named in them as living, staying or being kept elsewhere in it is not in this ${unitScope.unitNoun} right now. Everything in them that actually happened still happened — a visit someone made to this ${unitScope.unitNoun}, a conversation, time spent together — and is remembered and spoken about normally.` : ''}\n${canonicalSection}\n===` : ''}
 ${namesRule}

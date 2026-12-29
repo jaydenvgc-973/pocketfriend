@@ -6,39 +6,41 @@
  * employee has to be on duty, and no artificial character is created to stand in for it.
  *
  * WHAT THIS IS NOT
- *   • not a conversation: the message is one-way and has no reply capability, and it starts
- *     no conversational beat and consumes none
+ *   • not a conversation: the message is one-way, it starts no conversational beat and
+ *     consumes none, and nothing generates a reply
  *   • not a relationship: no personal contact connection is created between anyone
- *   • not an awareness system: exactly one person is told, and only that person acquires the
- *     information. Nobody else learns anything from this record existing.
+ *   • not an awareness system: exactly one person is told, and only that person learns it
  *
- * The occurrence is verified against the character's own authoritative state before anything
- * is sent: a message is only ever sent about a stay that is actually in force at the
- * institution named. Nothing is fabricated — no diagnosis, charge, circumstance or sentence.
+ * ONE MESSAGE PER OCCURRENCE — AND ONLY PER OCCURRENCE.
+ * The caller states which stay the message belongs to (`stay_started_at`, the moment the
+ * admission or custody began). A repeat processing of that same stay carries the same value
+ * and finds the delivery that already happened, so no second message is sent. A genuinely
+ * new admission or custody — including a later one at the same institution — carries a new
+ * value and is eligible for its own message.
  *
- * Idempotent per stay. A second call for the same stay returns the delivery that already
- * happened instead of sending again; a genuinely new stay (after discharge or release) is a
- * new occurrence and may produce its own message.
- *
- * Called by the presence authority at the moment a stay is committed, and by the custody
- * pathway at the moment a person is taken into custody. It carries no user session there, so
- * the character's own state and the institution's own record are the authorization.
+ * The stay is verified against the character's own authoritative state before anything is
+ * sent: a message is only ever sent about a stay that is actually in force at the institution
+ * named. Nothing is fabricated — no diagnosis, charge, circumstance or sentence.
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 
-const CHILD_RELATIONSHIP = /\b(son|daughter|child|children|kid|baby|infant|toddler|minor|stepson|stepdaughter|grandson|granddaughter)\b/i;
-
 const norm = (v) => String(v || '').trim().toLowerCase();
 
-/** An adult is someone whose age is known to be 18 or over, or whose relationship is not a
- *  child's and whose age simply is not recorded. A known minor is never selected. */
-function isAdult(member, record, thisYear) {
-  if (CHILD_RELATIONSHIP.test(member?.relationship_type || '')) return false;
-  const age = member?.age ?? record?.age ?? null;
-  if (typeof age === 'number' && age > 0) return age >= 18;
-  const birthYear = member?.birth_year ?? record?.birth_year ?? null;
-  if (typeof birthYear === 'number' && birthYear > 1900) return thisYear - birthYear >= 18;
-  return true;
+/**
+ * ADULT, BY BIRTH DATE ONLY.
+ * A character with no birth date recorded is an adult. When a birth date exists, the actual
+ * birth date decides it. A relationship title has nothing to do with anyone's age.
+ */
+function isAdult(record) {
+  const birthday = record?.birthday;
+  if (!birthday) return true;
+  const born = new Date(`${String(birthday).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(born.getTime())) return true;
+  const now = new Date();
+  let age = now.getFullYear() - born.getFullYear();
+  const monthDiff = now.getMonth() - born.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < born.getDate())) age -= 1;
+  return age >= 18;
 }
 
 /** The established character a family entry actually refers to. A name alone is never an
@@ -68,16 +70,13 @@ Deno.serve(async (req) => {
     if (!institution) return Response.json({ success: false, reason: 'institution_not_found' }, { status: 404 });
 
     // ── THE STAY MUST ACTUALLY BE IN FORCE HERE ───────────────────────────────
-    // Nothing is sent about a stay that is not happening, and never about a different
-    // institution than the one actually holding the person.
-    const atThisPlace = character.resolved_current_location_id === institution.id;
     if (occurrenceType === 'hospitalization') {
       if (character.resolved_presence_status !== 'hospitalized') {
         return Response.json({ success: false, reason: 'not_currently_hospitalized' });
       }
-      if (!atThisPlace && norm(character.resolved_current_location_name) !== norm(institution.name)) {
-        return Response.json({ success: false, reason: 'not_at_this_institution' });
-      }
+      const atThisPlace = character.resolved_current_location_id === institution.id
+        || norm(character.resolved_current_location_name) === norm(institution.name);
+      if (!atThisPlace) return Response.json({ success: false, reason: 'not_at_this_institution' });
     } else {
       if (character.is_jailed !== true) return Response.json({ success: false, reason: 'not_currently_incarcerated' });
       const facilityId = character.incarceration_facility_id || character.resolved_current_location_id;
@@ -86,54 +85,51 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── THE STAY THIS MESSAGE BELONGS TO ──────────────────────────────────────
-    // Custody states when it began. For a hospitalization the admission transition is the
-    // established record of the stay's beginning; when none is recorded, the stay is treated
-    // as one continuous occurrence, which can never produce a second message.
-    let stayStartedAt = null;
-    if (occurrenceType === 'incarceration') {
-      stayStartedAt = character.jailed_at || character.resolved_last_updated_at || null;
-    } else {
-      const transitions = await base44.asServiceRole.entities.SleepTransition
-        .filter({ character_id: character.id, to_status: 'hospitalized' }, '-created_date', 5)
-        .catch(() => []);
-      stayStartedAt = transitions?.[0]?.created_date || null;
-    }
+    // ── WHICH OCCURRENCE THIS MESSAGE BELONGS TO ──────────────────────────────
+    // The caller knows when the stay began, because it is the caller that commits it. Custody
+    // also records its own start on the character, which is used when the caller states none.
+    const stayStartedAt = body.stay_started_at
+      || (occurrenceType === 'incarceration' ? character.jailed_at : null)
+      || null;
 
-    // ── ONE MESSAGE PER STAY ──────────────────────────────────────────────────
-    // A duplicate can never be sent. The check reads this person's own delivery ledger by
-    // their id alone — the simplest, always-current index — and matches the institution and
-    // occurrence type in code, so a repeated invocation (a retry, a second presence pass, or
-    // two callers in the same second) always finds the delivery that already happened.
+    // ── ONE MESSAGE FOR THAT OCCURRENCE, AND NO SECOND ONE ────────────────────
+    // Matched on the stay itself: the same admission or custody can never be announced
+    // twice, while a later, separate stay is a different occurrence and stays eligible.
     const ledger = await base44.asServiceRole.entities.InstitutionalNotification
-      .filter({ character_id: character.id }, '-delivered_at', 20)
+      .filter({ character_id: character.id }, '-delivered_at', 50)
       .catch(() => []);
-    const alreadySent = (ledger || []).find(
-      (n) => n.institution_location_id === institution.id && n.occurrence_type === occurrenceType,
-    );
+    const alreadySent = (ledger || []).find((n) => n.institution_location_id === institution.id
+      && n.occurrence_type === occurrenceType
+      && (stayStartedAt
+        ? String(n.stay_started_at || '') === String(stayStartedAt)
+        // No stated start: the continuous stay that is already recorded is the same occurrence.
+        : true));
     if (alreadySent) {
       return Response.json({ success: true, already_delivered: true, notification: alreadySent });
     }
 
     // ── WHO IS TOLD: THE FIRST ADULT FAMILY MEMBER, OTHERWISE THE HIGHEST EXISTING LEVEL ──
-    const thisYear = new Date().getFullYear();
     let recipient = null;
     let basis = null;
 
+    // The existing family list, in its own order. The first adult found is the recipient and
+    // the search stops there — no closeness, title, level or suitability is weighed.
     const family = Array.isArray(character.family_members) ? character.family_members : [];
     for (const member of family) {
       const id = familyCharacterId(member);
       if (!id || id === character.id) continue;
       const record = await base44.asServiceRole.entities.Character.get(id).catch(() => null);
       if (!record || record.life_status === 'deceased') continue;
-      if (!isAdult(member, record, thisYear)) continue;
+      if (!isAdult(record)) continue;
       recipient = record;
       basis = 'family_member';
       break;
     }
 
     if (!recipient) {
-      // The established relationship level the app already keeps — no new scoring.
+      // The relationship levels the app already keeps for this character — cross-account
+      // people included, since the relationship itself points at their real record. No
+      // minimum: whatever is highest is the highest that exists.
       const relationships = (Array.isArray(character.fictional_relationships) ? character.fictional_relationships : [])
         .filter((r) => r?.related_character_id && r.related_character_id !== character.id)
         .sort((a, b) => (b.friendship_level ?? -1) - (a.friendship_level ?? -1));
@@ -187,12 +183,11 @@ Deno.serve(async (req) => {
       participant_character_ids: [recipient.id],
       shared_conversation_key: sharedKey,
       content,
-      message_type: 'text',
       is_read: false,
       owner_email: recipientOwner,
     });
 
-    // The record of who was actually told — and the guard against a second message.
+    // The record of who was actually told, and of which stay it belongs to.
     const notification = await base44.asServiceRole.entities.InstitutionalNotification.create({
       character_id: character.id,
       character_name: personName,

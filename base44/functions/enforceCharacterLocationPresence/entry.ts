@@ -2409,9 +2409,13 @@ Deno.serve(async (req) => {
     // A stay that has just been committed is the institution's own event, so the hospital,
     // jail or prison sends its one informational World Phone message here — through the
     // existing World Phone, with the institution itself as the sender and no employee
-    // involved. Non-blocking, and idempotent per stay: a further pass for the same stay
-    // sends nothing. Whether the person in care can communicate is irrelevant to this.
-    if (['hospitalized', 'incarcerated'].includes(updatePayload.resolved_presence_status)) {
+    // involved. Non-blocking. It fires on ENTERING care only, and it states which stay it
+    // belongs to, so repeated processing of that same stay announces nothing again while a
+    // later, separate admission is its own occurrence. Whether the person in care can
+    // communicate is irrelevant to this.
+    const _enteringCare = ['hospitalized', 'incarcerated'].includes(updatePayload.resolved_presence_status)
+      && character.resolved_presence_status !== updatePayload.resolved_presence_status;
+    if (_enteringCare) {
       try {
         await base44.asServiceRole.functions.invoke('sendInstitutionalNotification', {
           character_id,
@@ -2419,6 +2423,9 @@ Deno.serve(async (req) => {
             || character.incarceration_facility_id
             || character.resolved_current_location_id,
           occurrence_type: updatePayload.resolved_presence_status === 'hospitalized' ? 'hospitalization' : 'incarceration',
+          stay_started_at: updatePayload.resolved_presence_status === 'incarcerated'
+            ? (updatePayload.jailed_at || character.jailed_at || new Date().toISOString())
+            : new Date().toISOString(),
         });
       } catch (noticeErr) {
         console.warn(`[enforceCharacterLocationPresence] institutional notification failed (non-blocking): ${noticeErr.message}`);
