@@ -121,7 +121,7 @@ import StayOvernightModal from "@/components/scene/StayOvernightModal";
 import HotelCheckInModal from "@/components/scene/HotelCheckInModal";
 import HotelCheckoutModal from "@/components/scene/HotelCheckoutModal";
 import useSceneHotelCheckIn from "@/hooks/useSceneHotelCheckIn";
-import SceneRideFlow from "@/components/scene/SceneRideFlow";
+import SceneRideFlow from "@/components/scene/SceneRideFlow"; import FollowDepartureWatcher from "@/components/scene/FollowDepartureWatcher";
 import MissingBelongingModal from "@/components/scene/MissingBelongingModal";
 import { runNextSceneTransition } from "@/lib/sceneNextScene";
 import { loadBelongings, hasPet, buildWalkPetPrompt, petActivityPrompt, petMatchesSpecies, petLabel } from "@/lib/ownerBelongings";
@@ -406,7 +406,7 @@ export default function Scene() {
   const unitPresentOccupantIds = locationUnits.length > 0 ? getUnitPresentOccupantIds(location, activeUnitId, characters) : [];
   const unitAutoSelectedIdsRef = useRef([]);
   const unitManualDeselectRef = useRef(new Set());
-  const previousUnitIdRef = useRef(initialUnitId); const { followIds, toggleFollow, moveFollowedToSpace } = useSceneFollow({ locationId: location?.id || null });
+  const previousUnitIdRef = useRef(initialUnitId); const { followIds, toggleFollow, moveFollowedToSpace } = useSceneFollow({ locationId: location?.id || null, characters });
 
   // ── WHOLE FACILITY IS NOT ONE ROOM ──
   // Opened with no specific space chosen, a property of separate occupied spaces is at
@@ -2459,7 +2459,7 @@ export default function Scene() {
       <AnimatePresence>{moneyMode && <SceneMoneyModal mode={moneyMode} actors={activityActors} userBalance={settings.user_balance ?? 0} currentUser={currentUser} onClose={() => setMoneyMode(null)} onCompleted={(line) => { setMessages((prev) => [...prev, { id: `${Date.now()}_money`, sender: "narrative", content: line, timestamp: new Date().toISOString() }]); queryClient.invalidateQueries({ queryKey: ["userSettings"] }); }} />}</AnimatePresence>
       {/* Take a Ride answers every time: the owner selector, then either the ride or the
           reason it cannot happen. Cancelling changes nothing about the scene. */}
-      <SceneRideFlow open={showRidePicker} onClose={() => setShowRidePicker(false)} currentUser={currentUser} displayName={displayName} userPresent={!observeMode} participants={nextSceneParticipants} locations={locationsData} location={location} activeUnitId={activeUnitId} onConfirm={handleRideConfirm} />
+      <SceneRideFlow open={showRidePicker} onClose={() => setShowRidePicker(false)} currentUser={currentUser} displayName={displayName} userPresent={!observeMode} participants={nextSceneParticipants} locations={locationsData} location={location} activeUnitId={activeUnitId} onConfirm={handleRideConfirm} /><FollowDepartureWatcher v={{ location, characters, followIds, observeMode, locationsData, handleNextSceneConfirm }} />
       <MissingBelongingModal open={!!missingBelonging} kind={missingBelonging?.kind} ownerName={missingBelonging?.ownerName} isUser={!!missingBelonging?.isUser} onClose={() => setMissingBelonging(null)} />
       {/* The phone's Map is the Travel page's own map, fed the same account-wide data: the
           same authoritative locations, the same resolved presence, and the same characters.

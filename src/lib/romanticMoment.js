@@ -153,9 +153,19 @@ export async function resolveRomanticMoment({ action, actor, target, location, c
     loadFeelings({ from: actorRecord, to: targetIsUser ? { id: "user" } : targetRecord, toIsUser: targetIsUser }).catch(() => null),
   ]);
 
+  // THE USER'S OWN WILLINGNESS IS NOT UP FOR INTERPRETATION. When the user asked for this
+  // moment and named themselves as the one receiving it, that request IS their consent for
+  // this specific interaction — the narrative never invents a refusal on their behalf. What
+  // remains the character's own is whether THEY take part, exactly as for anyone else.
+  const decisionRules = targetIsUser
+    ? `Decide ONLY what ${actorName} does now. ${targetName} asked for this moment and named themselves as the one receiving it, so ${targetName}'s willingness is already given for this specific interaction and is never part of the decision.
+- Never write ${targetName} refusing, rejecting, resisting, pulling away, pushing ${actorName} away, objecting, or being unwilling, and never describe the moment as unwanted or unwelcome on ${targetName}'s part. Their reaction may be warm, surprised, flustered, playful or delighted — never a refusal.
+- Whether ${actorName} takes part is still ${actorName}'s own decision, read from ${actorName}'s own record, exactly as it would be for anyone else.`
+    : `Decide ONLY what ${targetName} actually does, from who ${targetName} actually is. This is not a score, a roll, or a threshold: read the record below and answer as that person would, in this moment.`;
+
   const prompt = `Two people are in a scene together at ${location?.name || "a place"}. ${actorName} has just offered ${inWoname(actionId)} to ${targetName}.
 
-Decide ONLY what ${targetName} actually does, from who ${targetName} actually is. This is not a score, a roll, or a threshold: read the record below and answer as that person would, in this moment.
+${decisionRules}
 
 === ${targetName.toUpperCase()} — THEIR OWN ESTABLISHED RECORD ===
 ${describePerson(targetRecord, targetFeelings)}
@@ -163,7 +173,7 @@ ${describePerson(targetRecord, targetFeelings)}
 === ${actorName.toUpperCase()} — WHO IS OFFERING IT ===
 ${describePerson(actorRecord, actorFeelings)}
 
-HOW TO DECIDE (all of these matter, none of them decides alone):
+${targetIsUser ? `HOW ${actorName.toUpperCase()} DECIDES WHETHER TO TAKE PART — read ${actorName}'s own record above; ${targetName} has already asked for this and wants it (all of these matter, none of them decides alone):` : "HOW TO DECIDE (all of these matter, none of them decides alone):"}
 - Their sexual orientation is real. A gay man is gay; discretion is not a different orientation, and being discreet does not make him less gay. A gay man may still enjoy attention from a woman without wanting her. Never treat an orientation as automatic attraction toward anyone, and never change it.
 - Social Pull is how drawn they are to this person as a person, socially and personally. It is not romantic interest. Physical attraction can be one part of it, but Social Pull also exists between people who feel none at all, so a high value never means they want to be kissed. Friendship is not romance, trust is not consent to intimacy, and a compatible orientation is not individual attraction.
 - Their actual traits and quirks matter, individually: a flirtatious person may reciprocate playfully with no romantic feeling; a reserved person may be flustered despite real attraction; a rude or bold person may be blunt; someone who loves attention may enjoy it and still feel nothing romantic.
@@ -174,8 +184,8 @@ HOW TO DECIDE (all of these matter, none of them decides alone):
 - Intoxication or impaired judgment is NEVER consent.
 
 RULES FOR WHAT YOU RETURN:
-- "what_happened" is one short third-person past-tense sentence naming the people, in plain in-world language. If it was accepted, say what they did. If it was declined, say so plainly. Never use the word "Moonwink" or any interface label.
-- "response_direction" tells the scene how ${targetName} answers right now, in one sentence: their actual reaction, in their own voice and body.
+- "what_happened" is one short third-person past-tense sentence naming the people, in plain in-world language. If it was accepted, say what they did. If it was declined, say so plainly.${targetIsUser ? ` A decline here is ${actorName} not taking part — never ${targetName} refusing.` : ""} Never use the word "Moonwink" or any interface label.
+- "response_direction" tells the scene how ${targetIsUser ? `${actorName} answers and carries it out right now, in one sentence, in ${actorName}'s own voice and body` : `${targetName} answers right now, in one sentence: their actual reaction, in their own voice and body`}.
 - "image_direction" describes ONLY what the picture must show: facial expressions, posture, body language, physical spacing between them, and atmosphere. If it was declined, the picture shows the refusal, the distance, the reaction. If accepted but awkward, the picture shows awkward. Never describe explicit content, never undress anyone, and keep their clothing and the place as they are.
 - "relationship_note" is one sentence on what this did to how they stand, or "nothing changed" when nothing did. A warm exchange may move a non-romantic dimension; a playful kiss does not create love; a declined kiss does not automatically damage friendship; respecting a boundary may help.
 
