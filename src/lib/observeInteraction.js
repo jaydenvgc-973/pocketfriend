@@ -17,6 +17,8 @@ import { base44 } from '@/api/base44Client';
 import { filterDashes } from '@/lib/dashFilter';
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from '@/lib/sceneBackgroundResponse';
 import { buildServiceKnowledgeBlock } from '@/lib/sceneServiceKnowledge';
+import { isEmployedAtLocation } from '@/lib/sceneRoleResolver';
+import { isCharacterAtWork } from '@/lib/workScheduleUtils';
 import { buildSceneCircumstances, describeSceneEnvironmentLine } from '@/lib/sceneCircumstances';
 import { isInfantCharacter, childSpeechLimit } from '@/lib/characterAgeStage';
 import { scopeCanonicalContext, buildUnitBoundaryBlock, applyObserverAbsence } from '@/lib/sceneUnitScope';
@@ -140,7 +142,7 @@ export async function generateObserveBeat({ participants, responders, location, 
   const backgroundRule = buildBackgroundResponderRule({ addressed: addressedBackground, selected: selectedBackground });
   // The service staff answering here answer from this place's own records — the assigned room,
   // the assigned cell, the people this workplace employs. Visitors receive none of it.
-  const serviceKnowledge = buildServiceKnowledgeBlock({ location, nameOf: (id) => ([...cast, ...(participants || [])].find((c) => c.id === id)?.name || null), staff: [...selectedBackground, ...(cast || []).filter((c) => c.isNpc === true)] });
+  const serviceKnowledge = await buildServiceKnowledgeBlock({ location, nameOf: (id) => ([...cast, ...(participants || [])].find((c) => c.id === id)?.name || null), staff: [...selectedBackground, ...(cast || []).filter((c) => isEmployedAtLocation(c, location) && isCharacterAtWork(c, location))] });
   if (speaking.length === 0 && bgSpeaking.length === 0) return [];
 
   const canonicalCtx = {};

@@ -1598,7 +1598,7 @@ export default function Scene() {
       const selectedBackground = speakingEligible.filter((c) => c.isNpc === true);
       const addressedBackground = findAddressedBackgroundPeople(text, selectedBackground);
       const backgroundRule = buildBackgroundResponderRule({ addressed: addressedBackground, selected: selectedBackground });
-      const serviceKnowledge = buildServiceKnowledgeBlock({ location, nameOf: (id) => characters.find((c) => c.id === id)?.name || null, onDutyIds: onShiftIds, staff: [...selectedBackground, ...speakingEligible.filter((c) => onShiftIds.has(c.id))] });
+      const serviceKnowledge = await buildServiceKnowledgeBlock({ location, nameOf: (id) => characters.find((c) => c.id === id)?.name || null, onDutyIds: onShiftIds, staff: [...selectedBackground, ...speakingEligible.filter((c) => onShiftIds.has(c.id))] });
       // Inside one apartment / patient room / cell, the property-wide co-presence roster in
       // the canonical context is corrected: it says the whole building is in this space.
       const canonicalSection = eligibleKnownChars.filter((c) => canonicalCtx[c.id]).map((c) => `=== ${c.name} — FULL CANONICAL IDENTITY ===\n${scopeCanonicalContext(canonicalCtx[c.id], sceneUnitScope)}\n=== END ${c.name} ===`).join('\n\n');
