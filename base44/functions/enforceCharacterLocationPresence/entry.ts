@@ -14,6 +14,7 @@ import { loadCommittedPresenceLocations, resolveInternalSpaceVisit } from './pre
 import { commitCourtAttendance } from './courtAttendance.ts';
 import { resolveInternalResidenceCommit } from './residenceMove.ts';
 import { releaseFormerPatientRoom } from './releasePatientRoom.ts';
+import { resolveNoHomeFallback } from './noHomeFallback.ts';
 import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './schoolAuthority.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
@@ -2035,13 +2036,9 @@ function computeResolvedLocation(character, locationMap, etTime, activeStoryEven
     };
   }
 
-  return {
-    resolved_current_location_id: character.resolved_current_location_id || null,
-    resolved_current_location_name: character.resolved_current_location_name || 'Off-screen',
-    resolved_location_type: character.resolved_location_type || 'home',
-    resolved_presence_status: character.resolved_presence_status || 'home',
-    resolved_source_reason: 'no_mapped_home_valid_state',
-  };
+  // NO RESIDENCE RESOLVED. A patient standing in the facility treating them stays a patient —
+  // a medical facility is nobody's home. See noHomeFallback.ts.
+  return resolveNoHomeFallback(character, locationMap);
 }
 
 function buildStoredState(character) {
