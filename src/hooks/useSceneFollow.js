@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
+import { useToast } from "@/components/ui/use-toast";
 
 /**
  * useSceneFollow — FOLLOW (replaces Stay With Me).
  *
- * Follow is a per-character choice made on the Scenes page: this person comes with me as I
- * move between rooms and spaces. It is not a second travel system — the person's real
- * presence is written by the app's authoritative movement writer
- * (updateCharacterLocation), exactly as every other scene movement is written, and their
- * selection is kept while they are followed.
+ * Follow is an individual character toggle on the existing Scenes page. It gives movement and
+ * selection continuity INSIDE the current location — its rooms, spaces and zones. It adds no
+ * selection rule, no eligibility rule and no second travel system.
  *
- * WHAT FOLLOW DOES NOT DO:
- *   • it does not change automatic selection — the destination's own automatic selection
- *     still runs, and Follow only ADDS the followed person to what is selected; it never
- *     removes anyone, suppresses anyone, or changes who a space selects;
- *   • it does not make selecting someone for conversation mean following them;
- *   • it does not bind anyone: toggling it off leaves the person wherever they now are, with
- *     their own autonomy, schedules and movement untouched.
+ * WHEN ENABLED:
+ *   • the followed character accompanies user-directed movement between applicable spaces,
+ *     written by the app's existing movement writer (updateCharacterLocation), which owns every
+ *     movement rule, restriction and presence classification;
+ *   • while Watching, the same user-directed navigation moves the followed character without
+ *     making the user physically present;
+ *   • when a followed character moves on their own while being observed, the observer's VIEW
+ *     moves to where they actually are — no second physical movement is initiated;
+ *   • Follow stays enabled through these internal transitions until it is toggled off.
+ *
+ * WHEN DISABLED: the character is no longer required to accompany navigation and keeps their
+ * existing autonomy. Selecting someone for conversation never enables Follow.
+ *
+ * Nothing here reads or changes automatic selection: the destination's own automatic selection
+ * runs exactly as before, with its own eligibility rules, and manual deselection stays the
+ * user's decision. Follow only keeps its own designated character selected.
  */
 export function useSceneFollow({ locationId = null }) {
+  const { toast } = useToast();
   const [followIds, setFollowIds] = useState([]);
   // The latest choice, readable from handlers without waiting for a re-render.
   const followRef = useRef([]);
@@ -27,26 +36,46 @@ export function useSceneFollow({ locationId = null }) {
   const isFollowing = useCallback((id) => followIds.includes(id), [followIds]);
 
   const toggleFollow = useCallback((id) => {
-    if (!id || String(id).startsWith("npc_")) return;
+    if (!id) return;
     setFollowIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }, []);
 
   /**
-   * The followed people physically enter the space the user moved into. One write per person
-   * through the existing movement writer, which owns every movement rule and restriction.
+   * The followed people accompany a user-directed move into the space the user chose.
+   *
+   * The write goes through the existing movement writer with no presence classification of our
+   * own: it decides the classification from the records it already owns. An outcome that is not
+   * a move is reported, never accepted as one — only the people who actually moved are returned,
+   * so Follow never claims someone accompanied when they did not.
    */
   const moveFollowedToSpace = useCallback(async (spaceId) => {
     const ids = followRef.current.filter(Boolean);
-    if (!locationId || ids.length === 0) return;
-    await Promise.all(ids.map((id) => base44.functions.invoke("updateCharacterLocation", {
-      characterId: id,
-      locationId,
-      presenceStatus: "visiting",
-      locationType: "visit",
-      sourceReason: "follow",
-      spaceId: spaceId || null,
-    }).catch(() => {})));
-  }, [locationId]);
+    if (!locationId || ids.length === 0) return [];
+    const moved = [];
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        const res = await base44.functions.invoke("updateCharacterLocation", {
+          characterId: id,
+          locationId,
+          sourceReason: "follow",
+          spaceId: spaceId || null,
+        });
+        const data = res?.data || {};
+        if (data.error) failed += 1; else moved.push(id);
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    if (failed > 0) {
+      toast({
+        title: "That move did not go through",
+        description: "The character's presence was not changed, so they were not brought along.",
+        variant: "destructive",
+      });
+    }
+    return moved;
+  }, [locationId, toast]);
 
   return { followIds, followRef, isFollowing, toggleFollow, moveFollowedToSpace };
 }
@@ -54,8 +83,9 @@ export function useSceneFollow({ locationId = null }) {
 /**
  * useObservedFollowNavigation — WATCHING MODE's view follows the person being watched.
  *
- * When a followed character is in another space of this place, the scene shows where they
- * actually are. Nobody is moved and nobody is made present by this: watching stays watching.
+ * When a followed character is in another applicable space of this place, the scene shows where
+ * they actually are. This is the observer's view only: nobody is moved and nobody is made
+ * present by it, and no movement is initiated.
  */
 export function useObservedFollowNavigation({ enabled = false, locationId = null, followIds = [], candidates = [], activeUnitId = null, onSpaceChange = null }) {
   const lastNavigationRef = useRef(null);

@@ -55,8 +55,9 @@ export default function ScenePresenceStrip({
         </div>
       )}
       {present.map((char) => {
-        // Follow belongs to real characters — never to a venue's background placeholder.
-        const followable = !!onToggleFollow && !!char.id && !char.isNpc && !String(char.id).startsWith("npc_");
+        // Who may be followed is decided by the existing character eligibility of this strip;
+        // Follow itself adds no restriction of its own.
+        const followable = !!onToggleFollow && !!char.id;
         const following = followable && followIds.includes(char.id);
         return (
           <div key={char.id} className="flex flex-col items-center gap-0.5 flex-shrink-0">

@@ -26,10 +26,6 @@ export function useSceneSpacePresence({
   unitAutoSelectedIdsRef,
   unitManualDeselectRef,
   previousUnitIdRef,
-  // FOLLOW. The people the user chose to bring along are kept selected through every space
-  // change. This only ADDS them — the space's own automatic selection still runs exactly as
-  // before, and nothing is ever removed because of it.
-  alwaysSelectedIds = [],
 }) {
   const presenceById = useMemo(
     () => new Map((unifiedPresenceEntities || []).filter((e) => e?.id).map((e) => [e.id, e])),
@@ -82,11 +78,7 @@ export function useSceneSpacePresence({
       previousUnitIdRef.current = activeUnitId;
       unitManualDeselectRef.current = new Set();
     }
-    // Followed people are part of what is selected here. They are only added: the space's own
-    // automatic selection below is unchanged, and no one is removed on their account.
-    const followed = (alwaysSelectedIds || []).filter(Boolean);
-    const nextAuto = [...new Set([...presentHereIds, ...followed])]
-      .filter((id) => !unitManualDeselectRef.current.has(id) || followed.includes(id));
+    const nextAuto = [...new Set(presentHereIds)].filter((id) => !unitManualDeselectRef.current.has(id));
     const previousAuto = unitAutoSelectedIdsRef.current;
     unitAutoSelectedIdsRef.current = nextAuto;
     setSelectedNpcIds((prev) => {
@@ -96,7 +88,7 @@ export function useSceneSpacePresence({
       if (merged.length === current.length && merged.every((id) => current.includes(id))) return prev;
       return merged;
     });
-  }, [activeUnitId, location?.id, presentHereIds.join(','), (alwaysSelectedIds || []).join(',')]);
+  }, [activeUnitId, location?.id, presentHereIds.join(',')]);
 
   return { presenceById, presentHereIds };
 }

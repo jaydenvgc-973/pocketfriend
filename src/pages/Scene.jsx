@@ -406,7 +406,7 @@ export default function Scene() {
   const unitPresentOccupantIds = locationUnits.length > 0 ? getUnitPresentOccupantIds(location, activeUnitId, characters) : [];
   const unitAutoSelectedIdsRef = useRef([]);
   const unitManualDeselectRef = useRef(new Set());
-  const previousUnitIdRef = useRef(initialUnitId); const { followIds, followRef, toggleFollow, moveFollowedToSpace } = useSceneFollow({ locationId: location?.id || null });
+  const previousUnitIdRef = useRef(initialUnitId); const { followIds, toggleFollow, moveFollowedToSpace } = useSceneFollow({ locationId: location?.id || null });
 
   // ── WHOLE FACILITY IS NOT ONE ROOM ──
   // Opened with no specific space chosen, a property of separate occupied spaces is at
@@ -431,7 +431,6 @@ export default function Scene() {
     characterIds,
     isResidentialSpace,
     privateSpaceOccupantIds,
-    alwaysSelectedIds: followIds,
     setSelectedNpcIds,
     unitAutoSelectedIdsRef,
     unitManualDeselectRef,
@@ -441,7 +440,7 @@ export default function Scene() {
   // Choosing an apartment is a move between units, not a change of zone: the property's
   // zone references and images stay exactly as they are.
   const handleUnitChange = (unitId) => {
-    setActiveUnitId(unitId); moveFollowedToSpace(unitId);
+    setActiveUnitId(unitId);
     const unit = getUnitById(location, unitId);
     const workspace = getWorkplaceById(location, unitId);
     // A workplace shows itself through one of its OWN zones — never an apartment or
@@ -463,10 +462,13 @@ export default function Scene() {
     // drawn. Choosing the space already on screen changes nothing and draws nothing.
     if (unitId !== activeUnitId) requestSpaceImage();
     if (observeMode) {
-      // The space's own automatic selection is unchanged. The people being followed are ADDED
-      // to it, so the observed character stays in the moment while the view moves with them.
-      const autoCast = workspace ? [...onShiftIds].filter((id) => workspaceEmployeeIds.has(id)) : unitId ? getUnitPresentOccupantIds(location, unitId, characters) : null;
-      setObserveCastIds(autoCast === null ? (followRef.current.length ? [...new Set([...observeDefaultIds, ...followRef.current])] : null) : [...new Set([...autoCast, ...followRef.current])]);
+      // Choosing the whole facility releases the unit cast back to the default selection.
+      // Inside one workplace, the people working there now are the ones offered.
+      setObserveCastIds(
+        workspace
+          ? [...onShiftIds].filter((id) => workspaceEmployeeIds.has(id))
+          : unitId ? getUnitPresentOccupantIds(location, unitId, characters) : null
+      );
       return;
     }
     if (!unit && !workspace) return;
@@ -2349,7 +2351,7 @@ export default function Scene() {
         {...createWatchPartyHandlers({ setWatchContext, setMessages, displayName, observeMode, observeCast })}
       />
 
-      {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={handleUnitChange} onCharacterClick={openCharacterNeeds} followIds={followIds} onToggleFollow={toggleFollow} />
+      {/* Character presence strip */}<ScenePresenceStrip observeMode={observeMode} displayName={displayName} currentUser={currentUser} observeCast={observeCast} traveledWithChars={traveledWithChars} selectedNpcs={selectedNpcs} extraNpcs={extraNpcs} location={location} locationUnits={locationUnits} locationWorkplaces={locationWorkplaces} activeUnitId={activeUnitId} onSelectUnit={(unitId) => { handleUnitChange(unitId); moveFollowedToSpace(unitId).then((moved) => { if (moved.length === 0) return; setSelectedNpcIds((prev) => [...new Set([...(prev || []), ...moved])]); setObserveCastIds((prev) => (prev ? [...new Set([...prev, ...moved])] : prev)); }); }} onCharacterClick={openCharacterNeeds} followIds={followIds} onToggleFollow={toggleFollow} />
 
       {/* Chat area */}
       <SceneChatFeed messages={messages} observeMode={observeMode} observeCast={observeCast} activeWorkspace={activeWorkspace} location={location} activeZone={activeZone} traveledWithChars={traveledWithChars} isWorkspaceScene={isWorkspaceScene} homeResidentsPresent={homeResidentsPresent} familyMemberNpcsPresent={familyMemberNpcsPresent} homeResidentsAway={homeResidentsAway} familyMemberNpcsAway={familyMemberNpcsAway} workerCharacters={workerCharacters} unifiedPresenceEntities={unifiedPresenceEntities} characterIds={characterIds} isTyping={isTyping} isObservingTurn={isObservingTurn} settings={settings} timeZone={sceneTimeZone} currentUser={currentUser} queryClient={queryClient} base44={base44} setPendingPurchase={setPendingPurchase} setMessages={setMessages} onTryOn={handleTryOn} onPlayWith={handlePlayWith} onTestVehicle={handleTestVehicle} bottomRef={bottomRef} />
