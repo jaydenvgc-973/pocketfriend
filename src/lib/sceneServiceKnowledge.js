@@ -18,16 +18,18 @@
  * conversation: if the facility has Billy in room 101, its staff can say so, whoever owns him.
  *
  * Everything is read from the place's existing records, including its internal workplaces — the
- * parent property's employment never stands in for the workplace inside it. Duty status comes
- * from the app's existing on-shift authority; no second schedule is calculated here. Nothing is
- * truncated: a room, a cell or an employee that is on record is listed.
+ * parent property's employment never stands in for the workplace inside it, and each person's
+ * recorded position is attributed to the workplace that actually claims them. Duty status comes
+ * from the app's existing on-shift authority, in interactive and observed scenes alike; no
+ * second schedule is calculated here. Nothing is truncated: a room, a cell or an employee that
+ * is on record is listed.
  *
  * An assignment is a record, not presence: nothing here claims a person is standing in the
  * building. And staff simply answer when asked — there is no permission to weigh.
  */
 import { base44 } from '@/api/base44Client';
-
-const norm = (v) => String(v || '').trim().toLowerCase();
+import { workplaceClaimingCharacter } from '@/lib/employmentAuthority';
+import { isCharacterAtWork } from '@/lib/workScheduleUtils';
 
 /** Every person the place already assigns — the same associations the place itself records. */
 function assignedIds(location) {
@@ -51,14 +53,14 @@ function assignedIds(location) {
  * by id — cross-account included. The place's own assignment is the authorization, and nobody
  * has to be in the scene for their name to resolve.
  */
-async function resolveAssignedNames(location) {
+async function resolveAssignedPeople(location) {
   const ids = assignedIds(location);
   if (ids.length === 0) return {};
   const res = await base44.functions
     .invoke('resolveLocationPeopleIdentities', { location_id: location.id, ids })
     .catch(() => null);
   const map = {};
-  (res?.data?.people || []).forEach((p) => { if (p?.id && p?.name) map[p.id] = p.name; });
+  (res?.data?.people || []).forEach((p) => { if (p?.id && p?.name) map[p.id] = p; });
   return map;
 }
 
@@ -67,8 +69,8 @@ export async function buildServiceKnowledgeBlock({ location, nameOf = () => null
   const staffList = (staff || []).filter((s) => s?.name);
   if (staffList.length === 0) return '';
 
-  const resolvedNames = await resolveAssignedNames(location);
-  const name = (id) => resolvedNames[id] || nameOf(id) || null;
+  const people = await resolveAssignedPeople(location);
+  const name = (id) => people[id]?.name || nameOf(id) || null;
   const onDuty = onDutyIds ? new Set(onDutyIds) : null;
   const sections = [];
 
@@ -97,25 +99,33 @@ export async function buildServiceKnowledgeBlock({ location, nameOf = () => null
 
   // ── WHO WORKS HERE, IN THE POSITION ACTUALLY RECORDED ──────────────────────
   const titles = location.worker_job_titles || {};
-  const blocks = [];
 
-  const mainStaff = [...new Set([...(location.worker_character_ids || []), ...Object.keys(titles)])].filter(Boolean);
-  if (mainStaff.length > 0) blocks.push({ name: location.name, ids: mainStaff });
-
-  (location.workplaces || []).forEach((w) => {
-    const ids = [...new Set([...(w.worker_character_ids || []), ...Object.keys(titles).filter((id) => (w.worker_character_ids || []).includes(id))])].filter(Boolean);
-    if (ids.length > 0) blocks.push({ name: w.name, ids });
-  });
+  // Every person this place records as an employee — its own roster, each internal
+  // workplace's roster, and anyone carrying a recorded position.
+  const rosterIds = [...new Set([
+    ...(location.worker_character_ids || []),
+    ...(location.workplaces || []).flatMap((w) => w.worker_character_ids || []),
+    ...Object.keys(titles),
+  ])].filter(Boolean);
 
   const staffLines = [];
-  blocks.forEach((b) => {
-    b.ids.forEach((id) => {
-      const who = name(id);
-      if (!who) return;
-      const title = titles[id] || null;
-      const duty = onDuty ? (onDuty.has(id) ? 'on duty now' : 'not on duty now') : null;
-      staffLines.push(`- ${who}${title ? ` — ${title}` : ''}${b.name && norm(b.name) !== norm(location.name) ? ` at ${b.name}` : ''}${duty ? ` · ${duty}` : ''}`);
-    });
+  rosterIds.forEach((id) => {
+    const who = name(id);
+    if (!who) return;
+    // The workplace that actually claims this person, through the existing employment
+    // authority. Only someone no workplace claims belongs to the place itself, so an
+    // employee of an internal workplace is never attributed to the parent property.
+    const workplace = Array.isArray(location.workplaces)
+      ? workplaceClaimingCharacter(location, id)
+      : null;
+    const title = titles[id] || null;
+    // DUTY, FROM THE EXISTING SHIFT AUTHORITY. An interactive scene supplies the place's own
+    // on-duty set; an observed scene evaluates the person's own recorded schedule and the
+    // shift recorded for them here — the same authority, never a second calculation.
+    const working = onDuty
+      ? onDuty.has(id)
+      : (people[id] ? isCharacterAtWork(people[id], workplace || location) : false);
+    staffLines.push(`- ${who}${title ? ` — ${title}` : ''}${workplace?.name ? ` at ${workplace.name}` : ''} · ${working ? 'on duty now' : 'not on duty now'}`);
   });
 
   if (staffLines.length > 0) {
