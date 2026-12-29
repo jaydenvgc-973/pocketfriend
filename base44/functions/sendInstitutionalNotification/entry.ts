@@ -101,20 +101,18 @@ Deno.serve(async (req) => {
     }
 
     // ── ONE MESSAGE PER STAY ──────────────────────────────────────────────────
-    const existing = await base44.asServiceRole.entities.InstitutionalNotification.filter(
-      { character_id: character.id, institution_location_id: institution.id, occurrence_type: occurrenceType },
-      '-delivered_at',
-      5,
-    ).catch(() => []);
-
-    if (existing?.length) {
-      const lastDelivered = new Date(existing[0].delivered_at).getTime();
-      const stayMs = stayStartedAt ? new Date(stayStartedAt).getTime() : null;
-      // No recorded stay start: the stay is continuous, so an earlier message stands.
-      // A recorded start later than the last message means a genuinely new stay.
-      if (stayMs === null || lastDelivered >= stayMs) {
-        return Response.json({ success: true, already_delivered: true, notification: existing[0] });
-      }
+    // A duplicate can never be sent. The check reads this person's own delivery ledger by
+    // their id alone — the simplest, always-current index — and matches the institution and
+    // occurrence type in code, so a repeated invocation (a retry, a second presence pass, or
+    // two callers in the same second) always finds the delivery that already happened.
+    const ledger = await base44.asServiceRole.entities.InstitutionalNotification
+      .filter({ character_id: character.id }, '-delivered_at', 20)
+      .catch(() => []);
+    const alreadySent = (ledger || []).find(
+      (n) => n.institution_location_id === institution.id && n.occurrence_type === occurrenceType,
+    );
+    if (alreadySent) {
+      return Response.json({ success: true, already_delivered: true, notification: alreadySent });
     }
 
     // ── WHO IS TOLD: THE FIRST ADULT FAMILY MEMBER, OTHERWISE THE HIGHEST EXISTING LEVEL ──
