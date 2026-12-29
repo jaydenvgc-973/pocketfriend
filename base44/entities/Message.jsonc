@@ -10,9 +10,10 @@
       "type": "string",
       "enum": [
         "user",
-        "character"
+        "character",
+        "institution"
       ],
-      "description": "Who sent this message"
+      "description": "Who sent this message. institution = a hospital, jail or prison sending its one informational message about a person in its care. It is a location, never an artificial character, and an institutional message has no reply capability."
     },
     "character_id": {
       "type": "string",
@@ -29,6 +30,24 @@
     "receiver_character_id": {
       "type": "string",
       "description": "For bilateral world phone: the character receiving this message"
+    },
+    "institution_location_id": {
+      "type": "string",
+      "description": "Institutional messages only: the hospital, jail or prison that is the sender \u2014 the actual location of the stay."
+    },
+    "institution_name": {
+      "type": "string",
+      "description": "Institutional messages only: the institution's own name, displayed as the sender."
+    },
+    "is_institutional_notification": {
+      "type": "boolean",
+      "default": false,
+      "description": "True only on the one informational message an institution sends about a person in its care. It carries no conversational beat and never expects a reply."
+    },
+    "reply_not_permitted": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when this message has no reply capability. The institution is a location and does not participate in character conversations."
     },
     "participant_character_ids": {
       "type": "array",
@@ -76,7 +95,7 @@
     "description_last_edited_by_user": {
       "type": "boolean",
       "default": false,
-      "description": "True if user has manually edited the image description."
+      "description": "True if the user has manually edited the image description."
     },
     "description_edit_timestamp": {
       "type": "string",

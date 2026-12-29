@@ -1,0 +1,111 @@
+{
+  "name": "InstitutionalNotification",
+  "type": "object",
+  "description": "The record of ONE institutional World Phone message a hospital, jail or prison actually sent about a person in its care. It exists for two reasons only: it prevents a second message for the same stay, and it is the evidence that a particular person was actually told \u2014 so nobody else can acquire that knowledge from a record. It is not a notification centre, not an awareness system and not a conversation: the message itself lives in the recipient's World Phone history, and this record never creates, implies or extend a relationship between anyone.",
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.recipient_owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  },
+  "properties": {
+    "character_id": {
+      "type": "string",
+      "description": "The person actually in the institution's care. A canonical character ID, never a name."
+    },
+    "character_name": {
+      "type": "string",
+      "description": "That person's name as the message named them."
+    },
+    "institution_location_id": {
+      "type": "string",
+      "description": "The hospital, jail or prison that sent the message \u2014 the actual location of the stay, not a stand-in."
+    },
+    "institution_name": {
+      "type": "string",
+      "description": "The institution's own name, exactly as the message displayed it as the sender."
+    },
+    "occurrence_type": {
+      "type": "string",
+      "enum": [
+        "hospitalization",
+        "incarceration"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow"
+      ],
+      "description": "Which stay this message belongs to."
+    },
+    "stay_started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the stay this message belongs to began, as the character's own custody or admission record established it. A later stay is a separate occurrence and may legitimately produce its own message."
+    },
+    "recipient_character_id": {
+      "type": "string",
+      "description": "The one person who received the message. Canonical character ID."
+    },
+    "recipient_character_name": {
+      "type": "string"
+    },
+    "recipient_owner_email": {
+      "type": "string",
+      "description": "The account that owns the recipient, so the recipient's account can read the record and nobody else can."
+    },
+    "recipient_basis": {
+      "type": "string",
+      "enum": [
+        "family_member",
+        "highest_relationship"
+      ],
+      "enumColors": [
+        "purple",
+        "green"
+      ],
+      "description": "How the recipient was selected: the first adult family member found, or the highest existing relationship level when no adult family member exists."
+    },
+    "message_id": {
+      "type": "string",
+      "description": "The World Phone message that was actually delivered."
+    },
+    "conversation_id": {
+      "type": "string"
+    },
+    "delivered_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the message was actually delivered."
+    }
+  },
+  "required": [
+    "character_id",
+    "institution_location_id",
+    "occurrence_type",
+    "recipient_character_id",
+    "delivered_at"
+  ]
+}

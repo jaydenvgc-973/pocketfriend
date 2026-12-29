@@ -2405,6 +2405,26 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── THE INSTITUTION TELLS ONE PERSON ──────────────────────────────────────
+    // A stay that has just been committed is the institution's own event, so the hospital,
+    // jail or prison sends its one informational World Phone message here — through the
+    // existing World Phone, with the institution itself as the sender and no employee
+    // involved. Non-blocking, and idempotent per stay: a further pass for the same stay
+    // sends nothing. Whether the person in care can communicate is irrelevant to this.
+    if (['hospitalized', 'incarcerated'].includes(updatePayload.resolved_presence_status)) {
+      try {
+        await base44.asServiceRole.functions.invoke('sendInstitutionalNotification', {
+          character_id,
+          institution_location_id: updatePayload.resolved_current_location_id
+            || character.incarceration_facility_id
+            || character.resolved_current_location_id,
+          occurrence_type: updatePayload.resolved_presence_status === 'hospitalized' ? 'hospitalization' : 'incarceration',
+        });
+      } catch (noticeErr) {
+        console.warn(`[enforceCharacterLocationPresence] institutional notification failed (non-blocking): ${noticeErr.message}`);
+      }
+    }
+
     // A DISCHARGED PATIENT IS NO LONGER IN THAT ROOM. The commit above placed them at their
     // residence, so the patient accommodation their admission held is released here — one
     // person is never at once an active occupant of a hospital room and at home. Only their

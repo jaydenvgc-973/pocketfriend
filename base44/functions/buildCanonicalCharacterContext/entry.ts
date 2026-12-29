@@ -30,6 +30,8 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { buildInternalFamilyTruth, buildFamilySection, buildFavoritesBlock, buildMemoryBlock, buildModeBlock, buildResearchFindingsBlock, familyDesignationPhrase } from './promptBlocks.ts';
 import { isUnhousedPlace, homeIsStructuralPlace } from './housingTruth.ts';
 import { hotelAccommodationBlock } from './hotelAccommodation.ts';
+import { professionalKnowledgeBlock, resolvePlaceNames } from './professionalKnowledge.ts';
+import { institutionalKnowledgeBlock } from './institutionalKnowledge.ts';
 import { buildHousingChangeLines } from './housingChangeContext.ts';
 import { buildPlaceAuthorityLines } from './placeAuthority.ts';
 import { buildHospitalizationAwarenessLines, loadRecordedAdmission } from './hospitalAwareness.ts';
@@ -44,27 +46,8 @@ import { buildOwnMusicCatalogBlock, loadOwnMusicCatalog } from './musicCatalog.t
 // Deno functions cannot import local lib files — all helpers are inlined.
 
 // Eastern Time is the authoritative application timezone for age/birthday math.
-const _etNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-const _dobAge = (c) => { const m = String(c?.birthday || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return null; const n = _etNow(); let a = n.getFullYear() - +m[1]; if (n.getMonth() + 1 < +m[2] || (n.getMonth() + 1 === +m[2] && n.getDate() < +m[3])) a--; return a >= 0 && a < 130 ? a : null; };
-function resolveCharacterAge(c) {
-  if (c.age && typeof c.age === 'number' && c.age > 0) return c.age;
-  const bd = _dobAge(c); if (bd != null) return bd;
-  const by = +c.birth_year; if (by >= 1900) { const a = _etNow().getFullYear() - by; if (a >= 0 && a < 130) return a; }
-  if (c.age_range) {
-    const r = c.age_range.toLowerCase();
-    if (r.includes('early 20')) return 21;
-    if (r.includes('mid 20')) return 25;
-    if (r.includes('late 20')) return 28;
-    if (r.includes('early 30')) return 31;
-    if (r.includes('mid 30')) return 35;
-    if (r.includes('late 30')) return 38;
-    if (r.includes('40')) return 43;
-    if (r.includes('50')) return 53;
-    if (r.includes('60')) return 63;
-    if (r.includes('70')) return 73;
-  }
-  return null;
-}
+// Age derivation lives in ./ageMath.ts and is imported unchanged.
+import { _etNow, _dobAge, resolveCharacterAge } from './ageMath.ts';
 
 function buildAgeCommunicationBlock(character) {
   const age = resolveCharacterAge(character);
@@ -2201,7 +2184,14 @@ If an entry records a responsibility you accepted — a message to relay, a hell
       (character.primary_name && character.primary_name.toLowerCase().includes('vick servicio'));
 
     // The hotel's real rooms and who is staying in them, so its staff never invent a room.
+    // The same established capability for every professional environment: a hospital's
+    // patients and rooms, a jail's inmates and cells, and the people employed at a workplace
+    // with the position actually recorded for them.
+    const placeNames = await resolvePlaceNames(base44, character.current_place);
     let finalSystemPrompt = systemPrompt + hotelAccommodationBlock(character.current_place)
+      + professionalKnowledgeBlock(character.current_place, placeNames)
+      // Only what this person was actually told — never a scan of who is in care.
+      + await institutionalKnowledgeBlock(base44, character)
       + relationshipAndResidencyBlock(character, await resolveViewerContext(base44, character, resolvedEmail));
 
     // ── MARKETING / PROMOTION CAPABILITY INJECTION ──────────────────────────

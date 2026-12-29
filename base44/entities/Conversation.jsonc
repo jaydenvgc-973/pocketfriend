@@ -12,9 +12,11 @@
         "direct",
         "phone",
         "group",
-        "npc"
+        "npc",
+        "institution"
       ],
-      "default": "direct"
+      "default": "direct",
+      "description": "institution = the thread in which a hospital, jail or prison delivered its one-way informational message. It is not a conversation between two characters and it has no reply capability."
     },
     "character_ids": {
       "type": "array",

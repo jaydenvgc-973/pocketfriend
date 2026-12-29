@@ -154,6 +154,18 @@ Deno.serve(async (req) => {
       context_tags: ['arrest', 'custody', 'scene'],
     }).catch(() => {});
 
+    // ── THE FACILITY TELLS ONE PERSON ─────────────────────────────────────────
+    // Custody is now established, so the jail tells the one person it tells — through the
+    // existing World Phone, with the facility itself as the sender. One-way and one per
+    // stay. Non-blocking: a failure here never affects the custody that was established.
+    await base44.asServiceRole.functions.invoke('sendInstitutionalNotification', {
+      character_id: character.id,
+      institution_location_id: facility.id,
+      occurrence_type: 'incarceration',
+    }).catch((noticeErr) => {
+      console.warn(`[arrestCharacter] institutional notification failed (non-blocking): ${noticeErr.message}`);
+    });
+
     return Response.json({
       success: true,
       character_id: character.id,
