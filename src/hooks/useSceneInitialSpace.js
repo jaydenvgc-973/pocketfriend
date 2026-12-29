@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { commonSpaceZone, getSceneSpaceMoves, resolveOccupantSpace, viewedRoomIds } from "@/lib/sceneEstablishedSpace";
+import { resolveZoneForSpace } from "@/lib/sceneSpaceZones";
 
 /**
  * useSceneInitialSpace — WHERE A WATCHED SCENE OPENS, AND WHO IS ACTUALLY IN THAT ROOM.
@@ -49,7 +50,10 @@ export function useSceneInitialSpace({
     // in its shared living space rather than at its point of entry.
     const established = resolveOccupantSpace({ location, spaceId, occupants: people, moves })
       || commonSpaceZone(location);
-    if (established && established !== activeZone) setActiveZone(established);
+    // The space on screen keeps its own room: a hospital room is never opened in the
+    // property's shared space just because nothing else establishes a zone for the people in it.
+    const nextZone = resolveZoneForSpace(location, location.zones || [], spaceId, established);
+    if (nextZone && nextZone !== activeZone) setActiveZone(nextZone);
   }, [observeMode, location?.id, spaceId, requestedZone, occupantKey, activeZone]);
 
   const roomIds = viewedRoomIds({

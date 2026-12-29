@@ -318,6 +318,15 @@ export function viewedRoomIds({
   if ([...zones.values()].filter(Boolean).length === 0 || !common) return null;
 
   const keep = new Set((alwaysIds || []).filter(Boolean));
+  // PHYSICAL PRESENCE IN THIS VERY SPACE. Someone whose own record names the room on screen
+  // is in it, whatever room kind the place's zones suggest: a patient in their room is in
+  // that room even when nothing else establishes a zone for them, and the room they occupy is
+  // never shown empty. A space left over from another place is never used.
+  list.forEach((p) => {
+    if (!spaceId || !p?.presence_space_id || p.presence_space_id !== spaceId) return;
+    if (p.presence_space_location_id && p.presence_space_location_id !== location.id) return;
+    keep.add(p.id);
+  });
   zones.forEach((zone, id) => {
     if (zone) { if (norm(zone) === view) keep.add(id); return; }
     if (view === norm(common)) keep.add(id);
