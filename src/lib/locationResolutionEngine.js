@@ -211,12 +211,22 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
   }
 
   // A HOSPITALIZED PARTICIPANT RETURNS TO THEIR FACILITY WHEN PARTICIPATION ENDS.
-  // Story Event participation is provisional: the admission, the medical facility and the
-  // patient room are all still in force, because only a discharge releases the room. The
-  // facility's own occupancy record still names it, so the person is shown back in their
-  // admission instead of being re-resolved to home, work or school and left Visiting or Away.
+  // Story Event participation and a court appearance are both provisional: the admission, the
+  // medical facility and the patient room are all still in force, because only a discharge
+  // releases the room. The facility's own occupancy record still names it, so the person is
+  // shown back in their admission instead of being re-resolved to home, work or school and
+  // left Visiting or Away.
   // Mirrors enforceCharacterLocationPresence/storyEventHospitalization.ts.
-  if (character.resolved_source_reason === 'story_event_venue' &&
+  const _participationSources = ['story_event_venue', 'government_event_attendance', 'court_summons'];
+  // A proceeding still running is still participation: its own bounded lock says it has not
+  // ended, so nobody is taken out of a hearing mid-case.
+  const _proceedingLockActive = character.presence_stay_lock === true
+    && character.presence_stay_lock_reason === 'government_event_attendance'
+    && (!character.presence_stay_lock_expires_at
+      || Date.now() < new Date(character.presence_stay_lock_expires_at).getTime());
+  if (_participationSources.includes(character.resolved_source_reason) &&
+      character.life_status !== 'deceased' &&
+      !_proceedingLockActive &&
       character.resolved_presence_status !== 'hospitalized') {
     const _residenceIds = [
       character.current_home_location_id,

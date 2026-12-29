@@ -17,6 +17,13 @@ export async function commitCourtAttendance({ base44, characterId, payload, loca
   // A lock release is the end of the event, not an appearance.
   if (!destinationId || payload.requested_lock_release === true) return null;
 
+  // A CARE STATE IS NOT AN APPEARANCE. A request to be hospitalized is the care authority
+  // restoring an admission — a participant returning to their own care once the proceeding
+  // ends — never an attendance commit. Committing it here wrote "visiting" at the facility,
+  // which is how a patient was left Visiting instead of Hospitalized. It is handed to the
+  // authority's own hospitalization handling untouched.
+  if (payload.requested_presence_status && payload.requested_presence_status !== 'visiting') return null;
+
   const destination = locationMap?.[destinationId];
   const destinationName = destination?.name || payload.requested_location_name || "Courthouse";
   const nowIso = new Date().toISOString();

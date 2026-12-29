@@ -264,13 +264,12 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   // recomputed from their own record.
   const _isCourtAppearance = requested.requested_authority === 'GovernmentVenueAttendance';
 
-  // ── ENDED STORY EVENT — THE ADMISSION IS RESTORED FIRST ────────────────────
-  // Participation ended; the admission never did. Corrected ahead of every movement gate, so
-  // no later transition is judged against a Visiting state that participation alone produced.
-  if (!_isCourtAppearance) {
-    const _restoredAdmission = restoreHospitalizationAfterStoryEvent(character, locationMap, activeStoryEventVenue);
-    if (_restoredAdmission) return _restoredAdmission;
-  }
+  // ── ENDED PARTICIPATION — THE ADMISSION IS RESTORED FIRST ──────────────────
+  // Participation ended; the admission never did. Applies to a Story Event and to a court
+  // appearance alike, and runs ahead of every movement gate — including the court one — so no
+  // later transition is judged against a Visiting state that participation alone produced.
+  const _restoredAdmission = restoreHospitalizationAfterStoryEvent(character, locationMap, activeStoryEventVenue);
+  if (_restoredAdmission) return _restoredAdmission;
 
   // ── ACTIVE STORY EVENT VENUE AUTHORITY ──────────────────────────────────────
   // During a Story Event's active window the assigned venue is the participant's
