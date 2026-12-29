@@ -210,6 +210,36 @@ function resolveCharacterLocationCore(character, locationMap = {}, currentTime =
     };
   }
 
+  // A HOSPITALIZED PARTICIPANT RETURNS TO THEIR FACILITY WHEN PARTICIPATION ENDS.
+  // Story Event participation is provisional: the admission, the medical facility and the
+  // patient room are all still in force, because only a discharge releases the room. The
+  // facility's own occupancy record still names it, so the person is shown back in their
+  // admission instead of being re-resolved to home, work or school and left Visiting or Away.
+  // Mirrors enforceCharacterLocationPresence/storyEventHospitalization.ts.
+  if (character.resolved_source_reason === 'story_event_venue' &&
+      character.resolved_presence_status !== 'hospitalized') {
+    const _residenceIds = [
+      character.current_home_location_id,
+      character.temporary_housing_location_id,
+      character.vacation_home_location_id,
+    ].filter(Boolean);
+    const _patientFacility = Object.values(locationMap || {}).find((l) => {
+      if (String(l?.category || '').toLowerCase() !== 'medical') return false;
+      if (_residenceIds.includes(l.id)) return false;
+      return (l.residential_units || []).some((u) => (u?.occupant_character_ids || []).includes(character.id));
+    });
+    if (_patientFacility) {
+      return {
+        resolved_current_location_id: _patientFacility.id,
+        resolved_current_location_name: _patientFacility.name || 'Hospital',
+        resolved_location_type: 'medical',
+        resolved_presence_status: 'hospitalized',
+        resolved_source_reason: 'medical_emergency',
+        resolved_zone: null,
+      };
+    }
+  }
+
   // HOSPITALIZATION GUARD: a hospitalized character is physically at the hospital
   // already committed by the authority (resolved_current_location_id). The
   // schedule/visit/home layers below must NOT re-resolve a hospitalized character

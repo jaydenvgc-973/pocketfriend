@@ -16,6 +16,8 @@ import { resolveInternalResidenceCommit } from './residenceMove.ts';
 import { releaseFormerPatientRoom } from './releasePatientRoom.ts';
 import { resolveNoHomeFallback } from './noHomeFallback.ts';
 import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './schoolAuthority.ts';
+// Story Event participation is provisional: an ended event restores the admission.
+import { restoreHospitalizationAfterStoryEvent } from './storyEventHospitalization.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
 import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
@@ -261,6 +263,14 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
   // and the existing locks resume as soon as the event ends and the character is
   // recomputed from their own record.
   const _isCourtAppearance = requested.requested_authority === 'GovernmentVenueAttendance';
+
+  // ── ENDED STORY EVENT — THE ADMISSION IS RESTORED FIRST ────────────────────
+  // Participation ended; the admission never did. Corrected ahead of every movement gate, so
+  // no later transition is judged against a Visiting state that participation alone produced.
+  if (!_isCourtAppearance) {
+    const _restoredAdmission = restoreHospitalizationAfterStoryEvent(character, locationMap, activeStoryEventVenue);
+    if (_restoredAdmission) return _restoredAdmission;
+  }
 
   // ── ACTIVE STORY EVENT VENUE AUTHORITY ──────────────────────────────────────
   // During a Story Event's active window the assigned venue is the participant's
