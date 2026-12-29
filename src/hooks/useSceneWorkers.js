@@ -1,6 +1,4 @@
-import { isCharacterAtWork } from "@/lib/workScheduleUtils";
-import { isCharacterAsleep } from "@/lib/sleepUtils";
-import { isEmployedAtLocation } from "@/lib/sceneRoleResolver";
+import { isOnDutyAtLocation } from "@/lib/dutyStatus";
 
 /**
  * useSceneWorkers — who is genuinely ON SHIFT at this location right now.
@@ -23,18 +21,14 @@ export function useSceneWorkers({
     if (!location) return [];
     const canonicalLocById = {};
     unifiedPresenceEntities.forEach((e) => { if (e.id) canonicalLocById[e.id] = e.resolved_current_location_id; });
+    // One shared duty rule: employment authority, recorded shift and hours, and authoritative
+    // physical presence. Observed scenes call the same rule, so the two can never disagree.
     const onShift = characters.filter((c) => {
       if (characterIds.includes(c.id)) return false;
-      if (isCharacterAsleep(c)) return false;
-      if (c.resolved_presence_status === 'hospitalized') return false;
-      if (['incarcerated', 'confined', 'house_arrest'].includes(c.resolved_presence_status)) return false;
-      if (!isEmployedAtLocation(c, location)) return false;
-      // Authoritative presence outranks a descriptive activity line: records that place them
-      // at work HERE mean they are on shift here, even if an earlier activity string says home.
-      if (!isCharacterAtWork(c, location) && !(c.resolved_presence_status === 'at_work' && (canonicalLocById[c.id] || c.resolved_current_location_id) === locationId)) return false;
-      const canonicalLocId = canonicalLocById[c.id] || c.resolved_current_location_id;
-      if (canonicalLocId && canonicalLocId !== locationId) return false;
-      return true;
+      return isOnDutyAtLocation(c, location, {
+        locationId,
+        canonicalLocationId: canonicalLocById[c.id] || c.resolved_current_location_id || null,
+      });
     });
     if (location.is_confinement_facility || location.category === 'jail_prison') return onShift.slice(0, 4);
     return onShift;

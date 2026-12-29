@@ -28,8 +28,8 @@
  * building. And staff simply answer when asked — there is no permission to weigh.
  */
 import { base44 } from '@/api/base44Client';
-import { workplaceClaimingCharacter } from '@/lib/employmentAuthority';
-import { isCharacterAtWork } from '@/lib/workScheduleUtils';
+import { isEmployedAtLocation, workplaceClaimingCharacter } from '@/lib/employmentAuthority';
+import { isOnDutyAtLocation } from '@/lib/dutyStatus';
 
 /** Every person the place already assigns — the same associations the place itself records. */
 function assignedIds(location) {
@@ -64,14 +64,13 @@ async function resolveAssignedPeople(location) {
   return map;
 }
 
-export async function buildServiceKnowledgeBlock({ location, nameOf = () => null, onDutyIds = null, staff = [] }) {
+export async function buildServiceKnowledgeBlock({ location, nameOf = () => null, staff = [] }) {
   if (!location) return '';
   const staffList = (staff || []).filter((s) => s?.name);
   if (staffList.length === 0) return '';
 
   const people = await resolveAssignedPeople(location);
   const name = (id) => people[id]?.name || nameOf(id) || null;
-  const onDuty = onDutyIds ? new Set(onDutyIds) : null;
   const sections = [];
 
   // ── THE ROOMS THIS PLACE HAS ASSIGNED ──────────────────────────────────────
@@ -112,19 +111,22 @@ export async function buildServiceKnowledgeBlock({ location, nameOf = () => null
   rosterIds.forEach((id) => {
     const who = name(id);
     if (!who) return;
-    // The workplace that actually claims this person, through the existing employment
-    // authority. Only someone no workplace claims belongs to the place itself, so an
-    // employee of an internal workplace is never attributed to the parent property.
+    const person = people[id] || { id };
+    // CURRENT EMPLOYMENT, decided by the employment authority — never assumed from a roster
+    // entry. A union entry or an orphaned position left behind by a removed business is not
+    // employment, and no workplace association is manufactured for anyone.
+    if (!isEmployedAtLocation(person, location)) return;
+    // The workplace that actually claims this person. On a property that keeps its employment
+    // in its businesses, the authority has already required one to claim them.
     const workplace = Array.isArray(location.workplaces)
       ? workplaceClaimingCharacter(location, id)
       : null;
     const title = titles[id] || null;
-    // DUTY, FROM THE EXISTING SHIFT AUTHORITY. An interactive scene supplies the place's own
-    // on-duty set; an observed scene evaluates the person's own recorded schedule and the
-    // shift recorded for them here — the same authority, never a second calculation.
-    const working = onDuty
-      ? onDuty.has(id)
-      : (people[id] ? isCharacterAtWork(people[id], workplace || location) : false);
+    // ACTUAL duty status, by the same rule every scene pathway uses.
+    const working = isOnDutyAtLocation(person, location, {
+      locationId: location.id,
+      canonicalLocationId: person.resolved_current_location_id || null,
+    });
     staffLines.push(`- ${who}${title ? ` — ${title}` : ''}${workplace?.name ? ` at ${workplace.name}` : ''} · ${working ? 'on duty now' : 'not on duty now'}`);
   });
 
