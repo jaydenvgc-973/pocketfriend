@@ -140,7 +140,7 @@ export async function generateObserveBeat({ participants, responders, location, 
   const backgroundRule = buildBackgroundResponderRule({ addressed: addressedBackground, selected: selectedBackground });
   // The service staff answering here answer from this place's own records — the assigned room,
   // the assigned cell, the people this workplace employs. Visitors receive none of it.
-  const serviceKnowledge = buildServiceKnowledgeBlock({ location, nameOf: (id) => ([...cast, ...(participants || [])].find((c) => c.id === id)?.name || null), staffPresent: selectedBackground.length > 0 });
+  const serviceKnowledge = buildServiceKnowledgeBlock({ location, nameOf: (id) => ([...cast, ...(participants || [])].find((c) => c.id === id)?.name || null), staff: [...selectedBackground, ...(cast || []).filter((c) => c.isNpc === true)] });
   if (speaking.length === 0 && bgSpeaking.length === 0) return [];
 
   const canonicalCtx = {};

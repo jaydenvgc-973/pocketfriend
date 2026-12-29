@@ -40,7 +40,8 @@ function isAdult(record) {
   let age = now.getFullYear() - born.getFullYear();
   const monthDiff = now.getMonth() - born.getMonth();
   if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < born.getDate())) age -= 1;
-  return age >= 18;
+  // OVER eighteen: a character who is exactly 18 does not qualify.
+  return age > 18;
 }
 
 /** The established character a family entry actually refers to. A name alone is never an
@@ -157,18 +158,29 @@ Deno.serve(async (req) => {
     const recipientOwner = recipient.owner_email || recipient.created_by || null;
     const sharedKey = `institution::${institution.id}::${recipient.id}`;
 
-    const conversation = await base44.asServiceRole.entities.Conversation.create({
-      title: institution.name,
-      type: 'institution',
-      channel: 'world_phone',
-      character_ids: [recipient.id],
-      participant_character_ids: [recipient.id],
-      shared_conversation_key: sharedKey,
-      owner_email: recipientOwner,
-      last_message_preview: content.slice(0, 140),
-      last_message_date: nowIso,
-      sync_status: 'complete',
-    });
+    // One thread with this institution per person: a later stay's message joins the same
+    // thread instead of creating a second one, so the recipient always has one place where
+    // institutions have told them something.
+    const existingThread = await base44.asServiceRole.entities.Conversation
+      .filter({ shared_conversation_key: sharedKey }, null, 5)
+      .catch(() => []);
+    const conversation = existingThread?.[0]
+      ? await base44.asServiceRole.entities.Conversation.update(existingThread[0].id, {
+        last_message_preview: content.slice(0, 140),
+        last_message_date: nowIso,
+      }).catch(() => existingThread[0])
+      : await base44.asServiceRole.entities.Conversation.create({
+        title: institution.name,
+        type: 'institution',
+        channel: 'world_phone',
+        character_ids: [recipient.id],
+        participant_character_ids: [recipient.id],
+        shared_conversation_key: sharedKey,
+        owner_email: recipientOwner,
+        last_message_preview: content.slice(0, 140),
+        last_message_date: nowIso,
+        sync_status: 'complete',
+      });
 
     const message = await base44.asServiceRole.entities.Message.create({
       conversation_id: conversation.id,
@@ -182,6 +194,9 @@ Deno.serve(async (req) => {
       receiver_character_id: recipient.id,
       participant_character_ids: [recipient.id],
       shared_conversation_key: sharedKey,
+      // Delivered on the World Phone channel, so it reaches the recipient's own World Phone
+      // and their existing message awareness exactly like anything else they were sent.
+      channel: 'world_phone',
       content,
       is_read: false,
       owner_email: recipientOwner,

@@ -79,7 +79,9 @@ Deno.serve(async (req) => {
     const incoming = wpAll.filter(m => m.receiver_character_id === characterId);
     const outgoing = wpAll.filter(m => m.sender_character_id === characterId);
 
-    const lastIncoming = incoming[0] || null;
+    // An institutional notice is one-way: it is listed as something they were told, but it
+    // never puts them in a state of owing someone a reply.
+    const lastIncoming = incoming.find(m => m.is_institutional_notification !== true) || null;
     const lastOutgoing = outgoing[0] || null;
     const lastIncomingTs = lastIncoming ? new Date(lastIncoming.timestamp || lastIncoming.created_date).getTime() : 0;
     const lastOutgoingTs = lastOutgoing ? new Date(lastOutgoing.timestamp || lastOutgoing.created_date).getTime() : 0;

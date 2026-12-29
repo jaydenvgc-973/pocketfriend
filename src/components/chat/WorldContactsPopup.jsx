@@ -225,7 +225,24 @@ export default function WorldContactsPopup({ isOpen, onClose, character }) {
             _linkage: 'user_account',
           })))
           .catch(() => []);
-        const merged = [...contactList, ...userContacts].sort((a, b) =>
+        // A hospital, jail or prison that messaged this character is a real thread in their
+        // World Phone. The institution is the sender — it is not a character and is never
+        // treated as one.
+        const institutionConvos = await base44.entities.Conversation
+          .filter({ character_ids: [character.id], type: 'institution' }, '-last_message_date', 50)
+          .catch(() => []);
+        const institutionContacts = (institutionConvos || []).map(c => ({
+          person_name: c.title,
+          relationship_type: 'Institution',
+          related_character_id: null,
+          avatar_url: null,
+          description: '',
+          is_institution: true,
+          conversation_id: c.id,
+          _source: 'institution',
+          _linkage: 'institution',
+        }));
+        const merged = [...contactList, ...userContacts, ...institutionContacts].sort((a, b) =>
           (a.person_name || '').localeCompare(b.person_name || '')
         );
         if (!cancelled) {
@@ -283,6 +300,41 @@ export default function WorldContactsPopup({ isOpen, onClose, character }) {
         })));
       } catch (err) {
         console.error('[WorldContacts] User thread load failed:', err?.message);
+      } finally {
+        setIsLoadingHistory(false);
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      }
+      return;
+    }
+
+    // ── INSTITUTION THREAD ──────────────────────────────────────────────────────
+    // The one informational message a hospital, jail or prison delivered to this character.
+    // It is read-only: the institution is a location, not a person, and cannot be replied to.
+    if (contact.is_institution) {
+      setSelectedContact(contact);
+      setMessages([]);
+      setConversationId(contact.conversation_id || null);
+      setInputText("");
+      setIsLoadingHistory(true);
+      contactCharRecordRef.current = null;
+      canonicalPromptCacheRef.current = null;
+      replyLockRef.current.clear();
+      isSendingRef.current = false;
+      try {
+        const rows = await base44.entities.Message
+          .filter({ conversation_id: contact.conversation_id }, 'created_date', 200)
+          .catch(() => []);
+        setMessages((rows || []).map(m => ({
+          id: m.id,
+          dbId: m.id,
+          role: 'npc',
+          content: m.content,
+          image_url: m.image_url || null,
+          message_type: m.message_type || null,
+          timestamp: m.timestamp || m.created_date || null,
+        })));
+      } catch (err) {
+        console.error('[WorldContacts] Institution thread load failed:', err?.message);
       } finally {
         setIsLoadingHistory(false);
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
@@ -1673,7 +1725,7 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                         <span className="text-xs text-emerald-400">✦</span>
                       )}
                       {/* DIAGNOSTIC: show linkage state — name-only contacts are visibly flagged */}
-                      {!contact.related_character_id && !contact.is_user_contact && (
+                      {!contact.related_character_id && !contact.is_user_contact && !contact.is_institution && (
                         <span title="Not linked to a Character record — bilateral memory may be incomplete">
                           <AlertTriangle className="w-3 h-3 text-amber-400/70" />
                         </span>
@@ -1693,7 +1745,7 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                 </div>
               )}
               {/* Linkage diagnostic banner — visible, non-destructive */}
-              {!selectedContact.related_character_id && !selectedContact.is_user_contact && (
+              {!selectedContact.related_character_id && !selectedContact.is_user_contact && !selectedContact.is_institution && (
                 <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/20 flex items-center gap-2 flex-shrink-0">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                   <p className="text-[10px] text-amber-300/80">Not linked to a Character record — memory may not carry over to Chat/Scene</p>
@@ -1814,7 +1866,14 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                 <div ref={bottomRef} />
               </div>
 
-              {/* Input */}
+              {/* Input — an institutional notice has no reply capability */}
+              {selectedContact.is_institution ? (
+                <div className="px-4 pb-4 pt-2 flex-shrink-0">
+                  <p className="text-[11px] text-muted-foreground text-center leading-relaxed">
+                    This is an institutional notice. It cannot be replied to.
+                  </p>
+                </div>
+              ) : (
               <div className="px-4 pb-4 pt-2 flex-shrink-0">
                 <div className="flex items-end gap-2 bg-secondary rounded-2xl p-2">
                   <textarea
@@ -1836,6 +1895,7 @@ Only include image fields when sharing a photo, selfie, or visual. Image prompts
                   </motion.button>
                 </div>
               </div>
+              )}
             </>
           )}
         </motion.div>

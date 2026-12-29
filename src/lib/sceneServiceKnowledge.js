@@ -2,42 +2,44 @@
  * sceneServiceKnowledge
  *
  * The staff of a place answer from the place's own records — the same established capability
- * the hotel already uses for its rooms. A receptionist asked about a patient says the room the
- * facility actually assigned; a correctional officer asked about an inmate says the cell the
- * facility actually assigned; a school's staff know which teachers work there.
+ * the hotel already uses for its rooms. Asked what room a patient is in, a hospital's staff
+ * say the room the facility actually assigned; a correctional facility's staff say the cell an
+ * inmate actually holds; a workplace's staff know who works there and what is recorded for them.
  *
- * WHO RECEIVES IT: the service staff answering at this place, and nobody else. An ordinary
- * visitor is never handed a patient roster, a cell assignment or an employee list just for
- * walking in.
+ * WHO RECEIVES IT: only the people doing a staff function here — the temporary service NPCs
+ * working the venue, and established characters employed here who are on shift. Nobody else in
+ * the scene is given it: not visitors, not patients, not anyone in custody, not the rest of the
+ * cast, and not the person being asked about.
  *
- * Everything here is read from the place's existing records, including its internal workplaces
- * — never the parent property's employment standing in for the workplace inside it. Duty status
- * comes from the app's existing on-shift authority that the scene already computed; no second
- * schedule interpretation is made here. Nothing is truncated: a room, a cell or an employee that
- * is on record is listed.
+ * Everything is read from the place's existing records, including its internal workplaces — the
+ * parent property's employment never stands in for the workplace inside it. Duty status comes
+ * from the app's existing on-shift authority; no second schedule is calculated here. Nothing is
+ * truncated: a room, a cell or an employee that is on record is listed.
+ *
+ * An assignment is a record, not presence: nothing here claims a person is standing in the
+ * building. And staff simply answer when asked — there is no permission to weigh.
  */
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 
-export function buildServiceKnowledgeBlock({ location, nameOf = () => null, onDutyIds = null, staffPresent = false }) {
-  if (!staffPresent || !location) return '';
+export function buildServiceKnowledgeBlock({ location, nameOf = () => null, onDutyIds = null, staff = [] }) {
+  if (!location) return '';
+  const staffList = (staff || []).filter((s) => s?.name);
+  if (staffList.length === 0) return '';
+
   const name = (id) => nameOf(id) || null;
   const onDuty = onDutyIds ? new Set(onDutyIds) : null;
   const sections = [];
 
-  // ── WHO THE PLACE HOLDS, IN THE SPACE IT ACTUALLY ASSIGNED ─────────────────
+  // ── THE ROOMS THIS PLACE HAS ASSIGNED ──────────────────────────────────────
   const units = (location.residential_units || [])
-    .map((u) => ({
-      unit: u.unit_name,
-      people: (u.occupant_character_ids || []).map(name).filter(Boolean),
-    }))
+    .map((u) => ({ unit: u.unit_name, people: (u.occupant_character_ids || []).map(name).filter(Boolean) }))
     .filter((u) => u.unit && u.people.length > 0);
 
   if (units.length > 0) {
     sections.push(
-      `Rooms this facility has assigned right now:\n${units.map((u) => `- ${u.unit}: ${u.people.join(', ')}`).join('\n')}\n`
-      + `Someone assigned to one of these rooms is IN this facility, even when they are not standing at your desk. `
-      + `Never say a person is not here because they are in their room or cell.`
+      `Rooms this facility has assigned:\n${units.map((u) => `- ${u.unit}: ${u.people.join(', ')}`).join('\n')}\n`
+      + `This is the assignment on record. It is where the person is placed, and it is the answer to give when someone asks which room they are in.`
     );
   }
 
@@ -49,12 +51,10 @@ export function buildServiceKnowledgeBlock({ location, nameOf = () => null, onDu
       const who = i.character_name || name(i.character_id) || 'an inmate';
       return `- ${who}${cell ? ` — ${cell.unit_name}` : ' — no cell recorded'} (${i.confinement_status || 'in custody'})`;
     });
-    sections.push(`People currently in custody here:\n${lines.join('\n')}`);
+    sections.push(`People in custody here:\n${lines.join('\n')}`);
   }
 
   // ── WHO WORKS HERE, IN THE POSITION ACTUALLY RECORDED ──────────────────────
-  // The place's own staff, and the staff of each workplace inside it. An internal workplace's
-  // people are read as that workplace's, never replaced by the parent property's list.
   const titles = location.worker_job_titles || {};
   const blocks = [];
 
@@ -80,18 +80,19 @@ export function buildServiceKnowledgeBlock({ location, nameOf = () => null, onDu
   if (staffLines.length > 0) {
     sections.push(
       `People employed here, as this workplace records them:\n${staffLines.join('\n')}\n`
-      + `Use the position actually recorded for each person. Employment is not presence: someone on duty may be working in an internal room rather than standing here, and an employee who is not on duty still works here.`
+      + `Use the position actually recorded for each person. Employment is not presence: an employee who is not on duty still works here, and someone on duty may be working in an internal room rather than standing at the desk.`
     );
   }
 
   if (sections.length === 0) return '';
 
+  const staffNames = staffList.map((s) => s.name).join(', ');
   return [
     '',
-    '=== WHAT YOUR POSITION HERE LETS YOU ANSWER ===',
-    'This is your workplace\'s own information, and it is yours because you work here. Answer from it when someone asks about a patient, an inmate, a colleague or a room.',
-    '⛔ Never invent a room, a cell, a person, an assignment or a status that is not listed. If it is genuinely not on record, say you do not have it.',
-    '⛔ This is your professional information, not general knowledge: do not recite it unprompted, and do not hand it to someone who has no business asking.',
+    '=== STAFF INFORMATION — FOR THE STAFF HERE ONLY ===',
+    `This is ${location.name}'s own information, and it belongs to the people staffing it: ${staffNames}.`,
+    `If you are one of them, answer from it. If you are anyone else in this scene — a visitor, a patient, someone in custody, or anyone else present — you do not have this information and must not use it.`,
+    'Answer accurately and directly when someone asks. Never invent a room, a cell, a person, an assignment or a status that is not listed; if it is genuinely not on record, say you do not have it.',
     sections.join('\n\n'),
     '===',
     '',
