@@ -96,7 +96,7 @@ import { splitFamilyRoleEntries } from "@/lib/roleIdentityResolution";
 import { buildBackgroundPopulation, isPrivateResidentialZone } from "@/lib/sceneBackgroundPopulation";
 import { findAddressedBackgroundPeople, buildBackgroundResponderRule } from "@/lib/sceneBackgroundResponse";
 import { buildServiceKnowledgeBlock } from "@/lib/sceneServiceKnowledge";
-import { getAssignableUnits, getUnitPresentOccupantIds, getUnitById, getUnitForCharacter, getUnitLabel, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
+import { getAssignableUnits, getUnitPresentOccupantIds, getUnitById, getUnitForCharacter, getUnitLabel, isStudentHousingSpace } from "@/lib/residentialUnits";
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName, getResidentialZoneName } from "@/lib/locationWorkspaces";
 import { spaceCity } from "@/lib/residentialCity";
 import { getSceneUnitScope, getWorkspaceSceneScope, scopeCanonicalContext, buildUnitBoundaryBlock } from "@/lib/sceneUnitScope";
@@ -146,6 +146,7 @@ import useSceneTimeZone from "@/hooks/useSceneTimeZone";
 import { buildTemporalContext } from "@/lib/temporalContext";
 import { readSceneUrlState } from "@/lib/sceneUrlState";
 import { invalidateSceneCharacters } from "@/lib/sceneCharacterQueries";
+import { useSceneSpaceZone, resolveZoneForSpace } from "@/lib/sceneSpaceZones";
 
 export default function Scene() {
   const navigate = useNavigate();
@@ -308,7 +309,7 @@ export default function Scene() {
   }, [isSharedResidence, location?.id, observeMode]);
 
   const locationMap = Object.fromEntries(locationsData.map((l) => [l.id, l]));
-  const locationZones = location?.zones || [];
+  const locationZones = location?.zones || []; useSceneSpaceZone({ location, spaceId: activeUnitId, activeZone, setActiveZone });
   const activeEnvType = getEnvironmentTypeForZone(location, activeZone || locationZones[0]?.zone_name);
   const isRestrictedEnv = activeEnvType === 'restricted';
 
@@ -453,11 +454,10 @@ export default function Scene() {
       const residentialZone = getResidentialZoneName(location);
       if (residentialZone) setActiveZone(residentialZone);
     }
-    // A room or cell identifies the space; the zone identifies the kind of space. Moving
-    // between a hospital's patient rooms (or a jail's cells) keeps that facility's own
-    // Patient Room / Cell zone — its reference images and dropdown are unchanged.
-    const unitZone = unitId ? getUnitZoneName(location, unitId) : null;
-    if (unitZone) setActiveZone(unitZone);
+    // The space decides which of the property's rooms applies: a room belonging to another
+    // internal space is never left active just because both sit under the same property.
+    const spaceZone = resolveZoneForSpace(location, location.zones || [], unitId, activeZone);
+    if (spaceZone && spaceZone !== activeZone) setActiveZone(spaceZone);
     // A different apartment, workplace or room is a different space, so its own picture is
     // drawn. Choosing the space already on screen changes nothing and draws nothing.
     if (unitId !== activeUnitId) requestSpaceImage();

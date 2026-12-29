@@ -5,46 +5,8 @@ import WatchVideoPanel from "@/components/scene/WatchVideoPanel";
 import SceneImageNotice from "@/components/scene/SceneImageNotice";
 import { Car } from "lucide-react";
 import { carLabel } from "@/lib/ownerBelongings";
-import { getUnitById, getUnitZoneName } from "@/lib/residentialUnits";
-import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
-import { getCommunalSpace } from "@/lib/communalSpaces";
-
-/**
- * The zones offered for the space chosen in the space dropdown beneath the picture.
- *
- * Read only from the assignments Places already stores on that space — a residence's or
- * living space's own zone_names (its primary zone_name when it has no list), a business's
- * own zone_names. Names are matched exactly, so a shared zone stays available for every
- * space it was assigned to and a similar-sounding name is never borrowed. The whole
- * facility keeps every zone of the property. A space that carries no zone assignment of
- * its own — a hospital room, a cell, an apartment whose rooms were never assigned — keeps
- * exactly the list it has today, so no existing option is removed.
- */
-function zonesForSpace(location, zones, spaceId) {
-  if (!location || !spaceId) return zones;
-  // A Communal / Public Space keeps only the rooms assigned to itself. A park's trail and
-  // lawn are not a hotel's lobby, restaurant or fitness center, even when both sit inside
-  // the same World. When the occupied space has no rooms configured the dropdown stays
-  // empty — it never borrows the rest of the property as a fallback.
-  const communal = getCommunalSpace(location, spaceId);
-  if (communal) {
-    const ownedCommunal = new Set((communal.zone_names || []).filter(Boolean));
-    return zones.filter((z) => z?.zone_name && ownedCommunal.has(z.zone_name));
-  }
-  const workspace = getWorkplaceById(location, spaceId);
-  let assigned = workspace ? workspace.zone_names || [] : null;
-  if (!workspace) {
-    const unit = getUnitById(location, spaceId);
-    if (!unit) return zones;
-    // Its own rooms, plus the established room this kind of space is shown through
-    // (a Patient Room, a Cell, a dorm room) — the same zone the page already selects.
-    assigned = [...(unit.zone_names || []), unit.zone_name, getUnitZoneName(location, spaceId)];
-  }
-  const owned = new Set((assigned || []).filter(Boolean));
-  if (owned.size === 0) return zones;
-  return zones.filter((z) => z?.zone_name && owned.has(z.zone_name));
-}
+import { zonesForSpace } from "@/lib/sceneSpaceZones";
 
 const CATEGORY_EMOJIS = {
   home: "🏠", workplace: "💼", school: "🏫", gym: "🏋️", grocery: "🛒",
