@@ -36,7 +36,9 @@ import { isNPCOnShift } from "@/lib/npcShiftUtils";
 import SceneInputBar from "@/components/scene/SceneInputBar";
 import ObserveStageControls from "@/components/scene/ObserveStageControls";
 import SceneTargetPickers from "@/components/scene/SceneTargetPickers";
-import { getCourtActionAuthority, courtActors, courtSubjects, courtActionLine } from "@/lib/courtroomActions";
+import { getCourtActionAuthority, courtActors, courtSubjects } from "@/lib/courtroomActions";
+import { recommendedCourtActions } from "@/lib/courtroomProgression";
+import useCourtroomActions from "@/hooks/useCourtroomActions";
 import { generateObserveBeat, recordObserveBeatMemories, recordVoicedLineMemory, recordNarrativeMemories } from "@/lib/observeInteraction";
 import { buildCurrentSituation, buildProgressionContract, buildAutonomyContract, autonomousActionsFrom } from "@/lib/sceneProgression";
 import { SCENE_DIALOGUE_SEPARATION } from "@/lib/sceneDialogueSeparation";
@@ -1683,6 +1685,7 @@ export default function Scene() {
     showVenueSetup,
     setShowVenueSetup,
     courtCase,
+    recordProceedingStep,
     cityHallPlan,
     marriageModal,
     setMarriageModal,
@@ -1951,38 +1954,13 @@ export default function Scene() {
   };
 
   // ── COURTROOM AUTHORITY ──
-  // The roles the setup assigned decide who may perform each courtroom activity. An
-  // established character and the court's own temporary person are equally eligible,
-  // because authority comes from the role, never from having a permanent record.
-  const runCourtAction = (action, actor, subject = null) => {
-    if (!actor?.id) return;
-    const subjects = courtSubjects(courtCase, action.id).filter((p) => p.id !== actor.id);
-    if (!subject && subjects.length > 0) { setCourtSubjectAction({ action, actor }); return; }
-    const line = courtActionLine(action, actor, subject);
-    // The proceeding itself is unchanged; only its presentation is: a courtroom action
-    // from the strip is a centered scene activity, never an outgoing message, and the
-    // court's own wording still reaches the scene through `direction`.
-    const courtActivity = {
-      content: activityFeedLine({ actionId: action.id, label: action.label, participants: [actor.name] }),
-      emoji: action.emoji,
-      behavior: activityBehaviorFor(action),
-      direction: line,
-    };
-    if (observeMode) {
-      if (observeCast.length >= 2) runObserveBeat({ direction: line, actorName: actor.name, activity: courtActivity });
-      else setMessages((prev) => [...prev, { id: `court_${Date.now()}`, sender: "activity", content: courtActivity.content, emoji: action.emoji, is_canon_event: courtActivity.behavior === "immediate", timestamp: new Date().toISOString() }]);
-      return;
-    }
-    sendMessage(line, true, null, null, null, null, null, false, null, courtActivity);
-  };
-
-  // A single eligible actor acts directly; several open the existing target picker.
-  const startCourtAction = (action) => {
-    const actors = courtActors(courtCase, action.id);
-    if (actors.length === 0) return;
-    if (actors.length === 1) { runCourtAction(action, actors[0]); return; }
-    setCourtActorAction(action);
-  };
+  // Who performs each courtroom activity, and the proceeding's own record of what has
+  // actually happened in this room — the strip reads it to show what comes next.
+  const { runCourtAction, startCourtAction, courtContinue } = useCourtroomActions({
+    courtCase, recordProceedingStep, observeMode, observeCast,
+    runObserveBeat, setMessages, sendMessage, setCourtActorAction, setCourtSubjectAction,
+  });
+  const courtRecommendedIds = useMemo(() => recommendedCourtActions(courtCase), [courtCase]);
 
   // ── CRIME ACTIVITIES ──
   // The same strip, actor selector and narrative pipeline as every other activity. What
@@ -2361,6 +2339,8 @@ export default function Scene() {
         actions={actions}
         traitCrimeActions={traitCrimeActions}
         courtCase={courtCase}
+        courtRecommendedIds={courtRecommendedIds}
+        onCourtContinue={courtContinue}
         getCourtActionAuthority={getCourtActionAuthority}
         courtActors={courtActors}
         activeZone={activeZone}

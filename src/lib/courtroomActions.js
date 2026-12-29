@@ -13,13 +13,26 @@
 const ATTORNEY_ROLES = ['prosecutor', 'defense_attorney', 'plaintiff_attorney'];
 
 /**
+ * A SIDE ANSWERS FOR ITSELF. An activity that belongs to one party is performed by that
+ * party's own attorney — the defense's opening is never delivered by the prosecutor, and the
+ * prosecution's closing is never delivered by the defense. In a civil matter the plaintiff's
+ * attorney stands in the same place as a prosecutor: they are the side bringing the case.
+ */
+const SIDE_ROLES = {
+  prosecution: ['prosecutor', 'plaintiff_attorney'],
+  defense: ['defense_attorney'],
+};
+
+/**
  * Who may perform each courtroom activity, and who it is directed at.
  * roles        — the role keys allowed to act (COURT_ROLES keys)
+ * side         — the party the activity belongs to, when it belongs to one
  * subjectRoles — the role keys the action is directed at, when it concerns someone
  */
 const COURT_ACTION_AUTHORITY = {
   // Judicial authority belongs to the assigned judge alone.
   court_open:            { roles: ['judge'] },
+  court_read_charges:    { roles: ['judge'], subjectRoles: ['defendant'] },
   court_ruling:          { roles: ['judge'] },
   court_dismiss:         { roles: ['judge'] },
   court_bail:            { roles: ['judge'] },
@@ -27,8 +40,12 @@ const COURT_ACTION_AUTHORITY = {
   gov_sentence:          { roles: ['judge'], subjectRoles: ['defendant'] },
   gov_contempt:          { roles: ['judge'] },
 
-  // Attorneys argue, question and object.
+  // Attorneys argue, question and object. Each side's own statements belong to that side.
   court_opening:         { roles: ATTORNEY_ROLES },
+  court_opening_prosecution: { roles: ATTORNEY_ROLES, side: 'prosecution' },
+  court_opening_defense:     { roles: ATTORNEY_ROLES, side: 'defense' },
+  court_closing_prosecution: { roles: ATTORNEY_ROLES, side: 'prosecution' },
+  court_closing_defense:     { roles: ATTORNEY_ROLES, side: 'defense' },
   court_objection:       { roles: ATTORNEY_ROLES },
   court_present_evidence:{ roles: ATTORNEY_ROLES },
   court_call_witness:    { roles: ATTORNEY_ROLES, subjectRoles: ['witnesses'] },
@@ -76,11 +93,16 @@ export function courtPeople(courtCase) {
     });
 }
 
-/** The people authorized to perform this activity in this proceeding. */
+/**
+ * The people authorized to perform this activity in this proceeding. When the activity
+ * belongs to one party, only that party's own attorney performs it.
+ */
 export function courtActors(courtCase, actionId) {
   const authority = getCourtActionAuthority(actionId);
   if (!authority) return [];
-  return courtPeople(courtCase).filter((p) => authority.roles.includes(p.roleKey));
+  const sideRoles = authority.side ? SIDE_ROLES[authority.side] : null;
+  return courtPeople(courtCase).filter((p) => authority.roles.includes(p.roleKey)
+    && (!sideRoles || sideRoles.includes(p.roleKey)));
 }
 
 /** The people this activity is directed at, when it concerns someone else. */

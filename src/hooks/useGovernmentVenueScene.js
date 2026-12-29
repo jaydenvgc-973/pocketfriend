@@ -14,6 +14,7 @@ import {
 import { placeEventAttendees, releaseEventAttendees, attendanceRefusalLabel } from "@/lib/governmentAttendance";
 import { courtParticipationMode, isRemoteRefusal, actualLocationName } from "@/lib/courtParticipation";
 import { recordGovernmentEventMemories, easternDateLabel } from "@/lib/governmentEventMemory";
+import { recordCourtAction } from "@/lib/courtroomProgression";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getUnitById } from "@/lib/residentialUnits";
@@ -116,6 +117,19 @@ export default function useGovernmentVenueScene({
   };
 
   const nameOf = (id) => characters.find((c) => c.id === id)?.name || null;
+
+  // THE PROCEEDING'S OWN RECORD of what has actually happened in this room. The strip reads
+  // it to say what comes next; it never gates an activity, changes a courtroom rule or
+  // settles an outcome. It grows only by what was really performed.
+  const recordProceedingStep = (actionId) => {
+    if (!actionId) return;
+    setCourtCase((prev) => {
+      if (!prev) return prev;
+      const next = recordCourtAction(prev, actionId);
+      persist({ courtCase: next });
+      return next;
+    });
+  };
 
   // Every arrival at City Hall or the Courthouse begins with the setup. It is what selects
   // the people meant to be there and places them, so a context left over from an earlier
@@ -472,6 +486,12 @@ export default function useGovernmentVenueScene({
   // Choosing a consequence action is what opens its confirmation. Merely being in the
   // building never marries or sentences anyone.
   const handleGovernmentAction = (action) => {
+    // A judicial step performed through the court's own flow (a sentence, contempt, the
+    // adjournment) is part of the proceeding's record too, so the strip's guidance keeps up
+    // with the case. It changes nothing about what the flow itself does.
+    if (courtCase && ['gov_sentence', 'gov_contempt', 'court_adjourn'].includes(action.id)) {
+      recordProceedingStep(action.id);
+    }
     if (action.id === "court_adjourn") { adjournCourt(); return; }
     if (action.id === "gov_marry") {
       const planned = cityHallPlan?.marriage;
@@ -553,6 +573,7 @@ export default function useGovernmentVenueScene({
     setShowVenueSetup,
     cityHallPlan,
     courtCase,
+    recordProceedingStep,
     marriageModal,
     setMarriageModal,
     judicialModal,

@@ -1,0 +1,100 @@
+/**
+ * courtroomProgression.js — WHAT COMES NEXT IN THIS PROCEEDING.
+ *
+ * The courthouse strip already carries the courtroom activities, and the roles the setup
+ * assigned already decide who may perform each one. This file adds one thing: it reads what
+ * has actually happened in this room and says which of those activities make sense next, so
+ * the user can see the way the proceeding is going.
+ *
+ * It is guidance, never a gate. Nothing here enables, disables, reorders or blocks an
+ * activity, and no case is forced through one fixed sequence: a hearing may go straight to a
+ * ruling, a sentencing hearing never becomes a trial, and an activity performed out of order
+ * is still a real part of the case. The stage is read from the record, and the record only
+ * ever grows by what the user or the court actually did.
+ *
+ * It narrates nothing and records no outcome — the established Scenes narrative does that.
+ */
+
+import { courtActors } from './courtroomActions';
+
+/** The activities already performed in this case, in order. */
+export function courtProceedings(courtCase) {
+  return Array.isArray(courtCase?.proceedings) ? courtCase.proceedings : [];
+}
+
+/** This case, with one more activity recorded against it. */
+export function recordCourtAction(courtCase, actionId) {
+  if (!courtCase || !actionId) return courtCase;
+  const proceedings = [...courtProceedings(courtCase), { id: actionId, at: new Date().toISOString() }];
+  return { ...courtCase, proceedings };
+}
+
+const performedIds = (courtCase) => new Set(courtProceedings(courtCase).map((p) => p?.id).filter(Boolean));
+
+/** Whether someone holding the role responsible for this activity is in this proceeding. */
+function hasActorFor(courtCase, actionId) {
+  return courtActors(courtCase, actionId).length > 0;
+}
+
+/**
+ * The activities that make sense next, in the order this kind of proceeding usually reaches
+ * them. Only steps with a person responsible for them are offered, so the strip never points
+ * at a jury step in a case with no jury or at a prosecution step with no prosecutor.
+ */
+function applicableSteps(courtCase) {
+  const type = courtCase?.case_type || 'other';
+  const steps = ['court_open'];
+
+  // A sentencing hearing is not a trial and never becomes one.
+  if (type === 'sentencing') return [...steps, 'gov_sentence', 'court_adjourn'];
+
+  if (type === 'criminal') steps.push('court_read_charges');
+  if (['criminal', 'municipal', 'other'].includes(type)) steps.push('court_plea');
+
+  // Each side answers for itself: the prosecution's opening belongs to the prosecution.
+  if (hasActorFor(courtCase, 'court_opening_prosecution')) steps.push('court_opening_prosecution');
+  else if (hasActorFor(courtCase, 'court_opening')) steps.push('court_opening');
+  if (hasActorFor(courtCase, 'court_opening_defense')) steps.push('court_opening_defense');
+
+  steps.push('court_present_evidence');
+  if (hasActorFor(courtCase, 'court_call_witness')) steps.push('court_call_witness');
+
+  if (hasActorFor(courtCase, 'court_closing_prosecution')) steps.push('court_closing_prosecution');
+  if (hasActorFor(courtCase, 'court_closing_defense')) steps.push('court_closing_defense');
+
+  // A jury reaches its own findings; without one the judge decides.
+  if (hasActorFor(courtCase, 'court_deliberate')) steps.push('court_deliberate', 'court_verdict');
+  else if (hasActorFor(courtCase, 'court_ruling')) steps.push('court_ruling');
+
+  if (type === 'criminal' && hasActorFor(courtCase, 'gov_sentence')) steps.push('gov_sentence');
+  steps.push('court_adjourn');
+  return steps;
+}
+
+/**
+ * The next activities for this proceeding — the first unperformed steps that have someone
+ * responsible for them. Empty once the court has adjourned.
+ */
+export function recommendedCourtActions(courtCase) {
+  if (!courtCase) return [];
+  const done = performedIds(courtCase);
+  if (done.has('court_adjourn')) return [];
+  return applicableSteps(courtCase)
+    .filter((id) => !done.has(id) && hasActorFor(courtCase, id))
+    .slice(0, 3);
+}
+
+/** How far this proceeding has actually got, in the words a courtroom would use. */
+export function courtProceedingStage(courtCase) {
+  if (!courtCase) return null;
+  const done = performedIds(courtCase);
+  if (done.has('court_adjourn')) return 'adjourned';
+  if (done.has('gov_sentence')) return 'sentenced';
+  if (done.has('court_verdict') || done.has('court_ruling')) return 'decided';
+  if (done.has('court_closing_prosecution') || done.has('court_closing_defense')) return 'closing';
+  if (done.has('court_present_evidence') || done.has('court_call_witness')) return 'evidence';
+  if (done.has('court_opening_prosecution') || done.has('court_opening') || done.has('court_opening_defense')) return 'opening';
+  if (done.has('court_plea') || done.has('court_read_charges')) return 'plea';
+  if (done.has('court_open')) return 'open';
+  return 'convened';
+}
