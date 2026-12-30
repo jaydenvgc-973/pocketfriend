@@ -154,7 +154,14 @@ export function RadioPlayerProvider({ children }) {
           <ProtectedAudio
             audioRef={attachAudio}
             src={src}
-            onEnded={next}
+            onEnded={() => {
+              // The song played to its end — a full listen, which is what the objective asks.
+              recordMomentActivity("radio_song_completed", {
+                subjectId: current?.id,
+                dedupKey: `radio_song_completed::${current?.id}::${Date.now()}`,
+              });
+              next();
+            }}
             onPlay={() => setPlaying(true)}
             // A pause that belongs to the player moving between its two homes is not the
             // user stopping the music.

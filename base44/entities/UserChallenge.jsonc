@@ -1,49 +1,94 @@
 {
   "name": "UserChallenge",
   "type": "object",
+  "description": "One account's standing in one Moments objective for one period. It is written only by the progress engine (syncMomentsProgress) from the activity that actually happened, so it survives closing the page and resets naturally when a new day or week begins: the period_key is part of the objective's identity, and a new period simply starts its own row.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "data.owner_email": "{{user.email}}"
+    }
+  },
   "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account whose standing this is."
+    },
     "challenge_id": {
       "type": "string",
-      "description": "Unique key for the challenge"
+      "description": "The objective this row belongs to \u2014 a progress goal, a daily move, a weekly arc or a playstyle."
     },
     "type": {
       "type": "string",
       "enum": [
+        "goal",
         "daily",
         "weekly",
         "playstyle",
         "wildcard"
       ],
-      "description": "Challenge type"
+      "enumColors": [
+        "blue",
+        "yellow",
+        "purple",
+        "pink",
+        "gray"
+      ],
+      "description": "Which section of Moments the objective belongs to."
     },
-    "completed": {
-      "type": "boolean",
-      "default": false,
-      "description": "Whether the challenge is completed"
+    "period_key": {
+      "type": "string",
+      "description": "The period this standing belongs to, in the app's own time (America/New_York): a YYYY-MM-DD day for daily moves, a YYYY-Www week for weekly arcs, and 'all' for goals and playstyles that are not limited to a period."
     },
     "progress": {
       "type": "number",
       "default": 0,
-      "description": "Numerical progress toward completion"
+      "description": "How much of the objective has actually been achieved in this period."
+    },
+    "target": {
+      "type": "number",
+      "description": "What the objective requires."
+    },
+    "completed": {
+      "type": "boolean",
+      "default": false,
+      "description": "True once the requirement has genuinely been met in this period."
     },
     "started_at": {
       "type": "string",
-      "format": "date-time",
-      "description": "When the challenge was started"
+      "format": "date-time"
     },
     "completed_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When the challenge was completed"
+      "description": "When the requirement was met. Kept from the first time it was met in this period."
     },
     "reset_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When this challenge will reset"
+      "description": "When this period ends, if it is a daily or weekly objective."
     }
   },
   "required": [
+    "owner_email",
     "challenge_id",
-    "type"
+    "type",
+    "period_key"
   ]
 }

@@ -1,4 +1,5 @@
 import { base44 } from "@/api/base44Client";
+import { recordMomentActivity } from "@/lib/momentActivity";
 
 // Per-session guard for reaction LLM calls — keyed by characterId
 const reactionInFlight = {};
@@ -39,6 +40,16 @@ export function useChatReactionActions({
       setMessages(prev => prev.map(m => m.id === messageId ? { ...m, reactions: currentReactions } : m));
       console.warn('[ReactionActions] Failed to persist reaction — reverted:', err?.message);
       return;
+    }
+
+    // The reaction genuinely happened. Moments records the occurrence itself, because a
+    // reaction carries no timestamp of its own and must count on the day it was given.
+    if (!isSameEmoji) {
+      recordMomentActivity(msg.image_url ? "photo_reacted" : "reaction_given", {
+        subjectId: messageId,
+        dedupKey: `${msg.image_url ? "photo_reacted" : "reaction_given"}::${messageId}::${emoji}`,
+        meta: { character_id: msg.character_id || characterId || null },
+      });
     }
 
     if (msg.sender_type === "character" && !isSameEmoji && character) {

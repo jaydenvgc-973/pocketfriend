@@ -15,6 +15,7 @@ import TroubleshootingPanelMoments from "@/components/moments/TroubleshootingPan
 import MomentsCalendar from "@/components/moments/MomentsCalendar";
 import MomentsWelcomeModal from "@/components/moments/MomentsWelcomeModal";
 import { ACHIEVEMENTS, CATEGORY_LABELS } from "@/lib/achievements";
+import { syncMomentsProgress } from "@/lib/momentActivity";
 import { buildDefaultCommunityEvents } from "@/lib/defaultCommunityEvents";
 import { usePageContext } from "@/hooks/usePageContext";
 
@@ -64,29 +65,58 @@ export default function Moments() {
     placeholderData: (prev) => prev, // show last-known-good while background refresh runs
   });
 
-  // Message entity has no owner_email field — scoping is handled by platform RLS on conversation_id.
-  // Do NOT filter by owner_email here (field does not exist on Message, would return 0 records).
-  const { data: messages = [] } = useQuery({
-    queryKey: ["allMessages", currentUser?.email],
-    queryFn: () => currentUser?.email
-      ? base44.entities.Message.filter({}, "-created_date", 500)
-      : [],
-    enabled: !!currentUser?.email,
-    staleTime: 5 * 60 * 1000,      // 5 min — no need to refetch on every Moments open
-    refetchOnMount: false,
-    placeholderData: (prev) => prev, // show last-known-good while refresh runs
-  });
-
+  // The account's standing in every Moments objective, as the progress engine last wrote it.
+  // Progress is measured from the activity that actually happened, not drawn from a page, so
+  // this is read here and refreshed by the engine rather than recomputed on screen.
   const { data: userChallenges = [] } = useQuery({
     queryKey: ["userChallenges", currentUser?.email],
     queryFn: () => currentUser?.email
-      ? base44.entities.UserChallenge.filter({})
+      ? base44.entities.UserChallenge.filter({ owner_email: currentUser.email })
       : [],
     enabled: !!currentUser?.email,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
     refetchOnMount: false,
     placeholderData: (prev) => prev,
   });
+
+  // Live standing from the engine, kept alongside the stored rows so a brand-new period
+  // appears immediately and an objective completed elsewhere is already complete here.
+  const [progressMap, setProgressMap] = useState({});
+
+  useEffect(() => {
+    if (!currentUser?.email) return;
+    let cancelled = false;
+    syncMomentsProgress()
+      .then((data) => {
+        if (cancelled || !data?.progress) return;
+        setProgressMap(data.progress);
+        if ((data.achievements_unlocked || []).length > 0) {
+          refetchAchievements();
+          queryClient.invalidateQueries({ queryKey: ["userAchievements"] });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentUser?.email]);
+
+  // Before the engine's answer arrives, the stored rows for the current periods are shown —
+  // the account's last known standing rather than an empty page.
+  const standing = useMemo(() => {
+    if (Object.keys(progressMap).length > 0) return progressMap;
+    const map = {};
+    userChallenges.forEach((row) => {
+      const current = map[row.challenge_id];
+      if (current && (current.period_key === row.period_key || row.period_key === 'all')) return;
+      map[row.challenge_id] = {
+        progress: row.progress || 0,
+        target: row.target || 0,
+        completed: row.completed === true,
+        period_key: row.period_key || 'all',
+        completed_at: row.completed_at || null,
+      };
+    });
+    return map;
+  }, [progressMap, userChallenges]);
 
   const { data: userSettings = null } = useQuery({
     queryKey: ["userSettings", currentUser?.email],
@@ -318,10 +348,10 @@ export default function Moments() {
         )}
 
         {/* Goals */}
-        <GoalsSection characters={characters} messages={messages} />
+        <GoalsSection progress={standing} />
 
         {/* Challenges */}
-        <ChallengesSection userChallenges={userChallenges} messages={messages} />
+        <ChallengesSection progress={standing} />
 
         {/* Achievements */}
         <section className="space-y-4">

@@ -1,0 +1,61 @@
+{
+  "name": "MomentActivity",
+  "type": "object",
+  "description": "One activity the account actually performed, written at the moment it happened so Moments can recognize it whether or not the Moments page is open. It is a record of something that occurred \u2014 a photo reacted to, a court case begun, a song finished, a move-in completed \u2014 never a goal, a counter or an award. One qualifying occurrence produces one record: dedup_key is the occurrence's own identity, so a retry, a refresh or a second click never counts twice.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "data.owner_email": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account that performed the activity."
+    },
+    "signal": {
+      "type": "string",
+      "description": "What actually happened, in the app's own words: message_sent, photo_reacted, story_event_completed, court_case_started, court_attended, work_with_character, moved_in, first_kiss, radio_song_completed, tv_video_completed, tv_program_completed, plane_ride, bus_ride, community_event_attended, app_game_played."
+    },
+    "subject_id": {
+      "type": "string",
+      "description": "What the activity was about \u2014 the character, story event, court case, song or place. Empty when the activity has no single subject."
+    },
+    "dedup_key": {
+      "type": "string",
+      "description": "The identity of this one occurrence. The same occurrence can never be recorded twice."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the activity actually happened. This is the only time used to place it in a day or a week."
+    },
+    "meta": {
+      "type": "object",
+      "description": "What is needed to understand the occurrence (a message id, a destination, a title). Informational only.",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "owner_email",
+    "signal",
+    "occurred_at"
+  ]
+}

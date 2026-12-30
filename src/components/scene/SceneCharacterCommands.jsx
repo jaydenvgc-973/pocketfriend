@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { base44 } from "@/api/base44Client";
+import { recordMomentActivity } from "@/lib/momentActivity";
 import SceneTargetPicker from "@/components/scene/SceneTargetPicker";
 import { isCharacterAsleep } from "@/lib/sleepUtils";
 import { resolveEmployment } from "@/lib/employmentResolver";
@@ -323,6 +324,13 @@ export default function SceneCharacterCommands({ command, onClose, candidates = 
             requested_authority: "SceneActivity",
           });
           const data = res?.data || {};
+          // The shift actually began, so going to work with them really happened.
+          if (ACCEPTED.includes(data.disposition)) {
+            recordMomentActivity("work_with_character", {
+              subjectId: person.id,
+              dedupKey: `work_with_character::${person.id}::${new Date().toISOString().slice(0, 10)}`,
+            });
+          }
           lines.push(ACCEPTED.includes(data.disposition)
             ? (alreadyThere
               ? `${person.name} starts work at ${workplace.name}${workplace.job_title ? ` as ${workplace.job_title}` : ""}.`

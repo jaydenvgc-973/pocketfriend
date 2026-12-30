@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Gamepad2, X } from "lucide-react";
 import GameContainer from "./GameContainer";
 import ChemistryGame from "./ChemistryGame";
+import { recordMomentActivity } from "@/lib/momentActivity";
 
 const GAMES = [
   { id: "chemistry",    label: "Chemistry",      emoji: "🧪", desc: "Truth or Tension — 5 rounds, real stakes",  color: "from-pink-500/20 to-purple-600/10" },
@@ -28,6 +29,11 @@ export default function GameLauncher({ character, conversationId, onGameEnd, ext
   const [activeGame, setActiveGame] = useState(null);
 
   const launchGame = (gameId) => {
+    // The game is actually opened and played, which is what the objective asks for.
+    recordMomentActivity("app_game_played", {
+      subjectId: gameId,
+      dedupKey: `app_game_played::${gameId}::${new Date().toISOString().slice(0, 10)}`,
+    });
     setPickerOpen(false);
     setTimeout(() => setActiveGame(gameId), 120);
   };

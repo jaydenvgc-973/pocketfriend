@@ -1,4 +1,5 @@
 import { base44 } from '@/api/base44Client';
+import { recordMomentActivity } from '@/lib/momentActivity';
 
 /**
  * useSceneResidenceActions — the three residence actions the Scenes page already performed
@@ -34,6 +35,11 @@ export default function useSceneResidenceActions({
         setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: failures.map(f => f.error).filter(Boolean).join(" ") || "That move could not be completed.", timestamp: new Date().toISOString() }]);
       } else {
         setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `Move-in complete. ${newHomeName || location.name} is now home.`, timestamp: new Date().toISOString() }]);
+        // The move actually completed — deciding to move is not moving.
+        recordMomentActivity("moved_in", {
+          subjectId: location.id,
+          dedupKey: `moved_in::${location.id}::${Date.now()}`,
+        });
       }
     } catch (err) { console.error("Move-in failed:", err); } finally { setIsMoveInLoading(false); }
   };

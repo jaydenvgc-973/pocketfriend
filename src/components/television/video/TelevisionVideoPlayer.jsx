@@ -85,6 +85,11 @@ export default function TelevisionVideoPlayer({ video, onClose, onPositionChange
           onEnded={(event) => {
             lastReportedSecond.current = -1;
             onPositionChange?.(event.currentTarget.duration || 0);
+            // The video played to its end — a complete watch.
+            recordMomentActivity("tv_video_completed", {
+              subjectId: video?.id,
+              dedupKey: `tv_video_completed::${video?.id}`,
+            });
           }}
           onError={() => setError("This video could not be played.")}
           className="w-full h-full bg-black"

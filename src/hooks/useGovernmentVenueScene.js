@@ -20,6 +20,7 @@ import { summarizeCourtCase } from "@/lib/courtCaseSummary";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getUnitById } from "@/lib/residentialUnits";
+import { recordMomentActivity } from "@/lib/momentActivity";
 
 // What each person's own part in a proceeding was. Their memory is written from this,
 // never from another participant's private knowledge.
@@ -365,6 +366,19 @@ export default function useGovernmentVenueScene({
       setCourtCase(nextCase);
       setCityHallPlan(null);
       persist({ courtCase: nextCase });
+      // The proceeding has actually opened, and the account is in the room for it. Starting
+      // a case and attending court are separate accomplishments, so each is recorded on its
+      // own: a case begun here counts as started, and being here counts as attendance.
+      if (!updating) {
+        recordMomentActivity("court_case_started", {
+          subjectId: nextCase.case_id,
+          dedupKey: `court_case_started::${nextCase.case_id}`,
+        });
+      }
+      recordMomentActivity("court_attended", {
+        subjectId: nextCase.case_id,
+        dedupKey: `court_attended::${nextCase.case_id}`,
+      });
       // Someone replaced in a role is no longer part of this proceeding, so their event
       // attendance ends and their own day resumes.
       const released = [...previouslyAttending].filter((id) => !resolved.attendanceIds.includes(id));
