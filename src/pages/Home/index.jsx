@@ -21,6 +21,8 @@ import GraduationEventModal from "@/components/home/GraduationEventModal";
 import InviteOutModal from "@/components/home/InviteOutModal";
 import NPCContactPanel from "@/components/home/NPCContactPanel";
 import ServiceOperatorSection from "@/components/home/ServiceOperatorSection";
+import HomeSectionHeading from "@/components/home/HomeSectionHeading";
+import CollapsibleSimulateInteraction from "@/components/home/CollapsibleSimulateInteraction";
 import CommunityEventsStrip from "@/components/home/CommunityEventsStrip.jsx";
 import WeeklyPublicationCard from "@/components/home/WeeklyPublicationCard.jsx";
 import OwnerJobApplications from "@/components/home/OwnerJobApplications.jsx";
@@ -393,29 +395,9 @@ export default function Home() {
 
           {/* Entertainment is reachable without a scene, a trip or a chosen character. */}
           <EntertainmentQuickAccess />
-          {defaultChar &&
-          <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Your character</p>
-              <CharacterCard character={defaultChar} locationMap={locationMap} locationData={{}} financialRecord={financialIndex[defaultChar.id] || null} isFinancialLoading={isFinancialLoading} unreadCounts={getUnreadForCharacter(defaultChar.id)} />
-            </div>
-          }
-          {defaultChar && activeCustomChars.length >= 1 || activeCustomChars.length >= 2 ?
-          <CharacterInteractionSimulator
-            currentUser={currentUser}
-            userSettings={userSettings}
-            characters={[
-            ...(defaultChar ? [defaultChar] : []),
-            ...activeCustomChars,
-            ...allCharacters.filter((c) =>
-            ['npc_fictitious', 'npc_family_member', 'npc_regular', 'npc_world_service'].includes(c.character_type) &&
-            c.status === 'active' &&
-            !c.diagnostic_only &&
-            !c.exclude_from_roster
-            )]
-            } /> :
 
-          null}
-
+          {/* ── YOUR WORLD ─────────────────────────────────────────────────── */}
+          <HomeSectionHeading title="Your World" />
           {currentUser &&
           <CommunityEventsStrip
             currentUser={currentUser}
@@ -428,6 +410,34 @@ export default function Home() {
           }
 
           <WeeklyPublicationCard />
+
+          {/* ── YOUR CONNECTIONS ───────────────────────────────────────────── */}
+          <HomeSectionHeading title="Your Connections" />
+
+          {defaultChar &&
+          <div>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Your character</p>
+              <CharacterCard character={defaultChar} locationMap={locationMap} locationData={{}} financialRecord={financialIndex[defaultChar.id] || null} isFinancialLoading={isFinancialLoading} unreadCounts={getUnreadForCharacter(defaultChar.id)} />
+            </div>
+          }
+
+          {/* The existing Simulate Interaction tool, folded away until it is wanted. */}
+          {(defaultChar && activeCustomChars.length >= 1) || activeCustomChars.length >= 2 ?
+          <CollapsibleSimulateInteraction>
+            <CharacterInteractionSimulator
+              currentUser={currentUser}
+              userSettings={userSettings}
+              characters={[
+              ...(defaultChar ? [defaultChar] : []),
+              ...activeCustomChars,
+              ...allCharacters.filter((c) =>
+              ['npc_fictitious', 'npc_family_member', 'npc_regular', 'npc_world_service'].includes(c.character_type) &&
+              c.status === 'active' &&
+              !c.diagnostic_only &&
+              !c.exclude_from_roster
+              )]
+              } />
+          </CollapsibleSimulateInteraction> : null}
           
           {/* Every established Service Operator this account has — one card each. */}
           {currentUser?.email &&

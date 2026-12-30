@@ -201,6 +201,16 @@
     "generation_error": {
       "type": "string",
       "description": "Error message if generation failed"
+    },
+    "ready_notified_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the owner was actually shown this event's completion notification. Kept on the event itself so acknowledgment belongs to the account and survives any browser, device or storage change. Empty means the completion notice has not been displayed yet."
+    },
+    "failed_notified_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the owner was actually shown this event's failure notification. Independent of ready_notified_at, so an acknowledged failure never suppresses a later completion notice for the same event."
     }
   },
   "required": [

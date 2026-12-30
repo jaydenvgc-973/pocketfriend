@@ -284,10 +284,10 @@ export default function Moments() {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-xs font-medium"
              >
                {reelJobStatus === 'processing'
-                 ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> <span className="hidden sm:inline">Memory </span>Reel processing</>
+                 ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> <span className="hidden sm:inline">Montage </span>processing</>
                  : reelJobStatus === 'complete'
-                 ? <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> <span className="hidden sm:inline">Memory </span>Reel ready</>
-                 : <><Film className="w-3.5 h-3.5" /> Create<span className="hidden sm:inline"> Memory</span> Reel</>
+                 ? <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> <span className="hidden sm:inline">Montage </span>ready</>
+                 : <><Film className="w-3.5 h-3.5" /> Create<span className="hidden sm:inline"> Memory</span> Montage</>
                }
              </Link>
              <button

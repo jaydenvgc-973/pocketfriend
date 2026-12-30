@@ -16,31 +16,40 @@ import { recordMomentActivity } from "@/lib/momentActivity";
  * event. This notices either outcome, on whatever page the account happens to be on, and shows
  * the matching notice over the current page.
  *
- * It is driven by the Story Event's own change subscription — the same
- * base44.entities.StoryEvent.subscribe() the Story Event viewer uses. Nothing here runs on a
- * timer, and no records are re-read on a schedule: a notice appears because the event itself
- * changed. One read on arrival catches events that reached their outcome while the app was
- * closed; after that, every notice comes from a change.
+ * HISTORY: only the five most recent outcomes of this account are read when the watcher starts,
+ * and the limit is applied by the query itself — never by fetching more and reducing afterwards,
+ * and never by reaching further back to fill a gap left by an acknowledged notice. Those five are
+ * then shown oldest first.
  *
- * Two outcomes are tracked separately, so acknowledging one never suppresses the other: an
- * event whose failure was acknowledged and then finished by hand still receives its completion
- * notice. Each event is recorded as notified only once its notice has actually been displayed.
+ * ACKNOWLEDGMENT lives on the event record, in this account's own data: the moment a notice has
+ * actually been displayed, that outcome's timestamp is written to the event. It therefore survives
+ * refreshes, restarts, sign-outs, other browsers, other devices and cleared browser storage.
+ *
+ * LIVE: a newly completed or newly failed event is never subject to the five-event history limit.
+ * It arrives through the event's own change subscription, the same
+ * base44.entities.StoryEvent.subscribe() the viewer uses. Nothing here runs on a timer.
  */
 
-const READY_KEY = "story_event_ready_notified_v1";
-const FAILED_KEY = "story_event_failed_notified_v1";
+const HISTORY_LIMIT = 5;
+
+// Existing acknowledgments were kept in browser storage before they belonged to the account.
+// They are read once and written onto the matching event record, so nothing acknowledged before
+// this correction is shown again.
+const LEGACY_READY_KEY = "story_event_ready_notified_v1";
+const LEGACY_FAILED_KEY = "story_event_failed_notified_v1";
 
 /**
  * A failure is announced only when the automatic recovery itself was exhausted. That is the
  * record the generation process writes when it stops after four recovery attempts that made no
- * progress; a failure from any other cause is not a confirmed recovery failure and is not
- * announced as one.
+ * progress; a failure from any other cause is not a confirmed recovery failure.
  */
 const isExhaustedFailure = (event) =>
   event?.status === "failed"
   && String(event.generation_error || "").startsWith("Generation stopped after");
 
-function readMap(key) {
+const ackField = (kind) => (kind === "ready" ? "ready_notified_at" : "failed_notified_at");
+
+function readLegacy(key) {
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : {};
@@ -49,22 +58,16 @@ function readMap(key) {
   }
 }
 
-function writeMap(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable — the notice simply shows again next time */
-  }
-}
-
 export default function StoryEventReadyWatcher() {
   // Notices waiting to be shown, oldest outcome first.
   const [queue, setQueue] = useState([]);
   const [viewing, setViewing] = useState(false);
   const [userEmail, setUserEmail] = useState(null);
-  const ready = useRef(readMap(READY_KEY));
-  const failed = useRef(readMap(FAILED_KEY));
   const queued = useRef(new Set());
+  const legacy = useRef({
+    ready: readLegacy(LEGACY_READY_KEY),
+    failed: readLegacy(LEGACY_FAILED_KEY),
+  });
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -80,9 +83,10 @@ export default function StoryEventReadyWatcher() {
       ? "ready"
       : isExhaustedFailure(event) ? "failed" : null;
     if (!kind) return;
+    // Already displayed for this account: never shown again.
+    if (event[ackField(kind)]) return;
     const key = `${kind}:${event.id}`;
     if (queued.current.has(key)) return;
-    if ((kind === "ready" ? ready.current : failed.current)[event.id]) return;
     queued.current.add(key);
     if (kind === "ready") {
       recordMomentActivity("story_event_completed", {
@@ -94,22 +98,46 @@ export default function StoryEventReadyWatcher() {
     setQueue((current) => [...current, { kind, event }]);
   }, []);
 
-  // The one read on arrival: every event that reached an outcome this account has not been told
-  // about yet, whenever it happened. Its notice waits its turn in the queue.
+  /**
+   * The five most recent outcomes, read once on arrival. The query itself carries the limit, so
+   * only those five records are ever fetched. Acknowledged outcomes are excluded afterwards —
+   * an excluded one is simply not shown, and no older record is retrieved in its place.
+   */
   useEffect(() => {
     if (!userEmail) return;
     let cancelled = false;
     base44.entities.StoryEvent
-      .filter({ owner_email: userEmail, status: { $in: ["complete", "failed"] } }, "updated_date", 200)
-      .then((events) => {
+      .filter(
+        { owner_email: userEmail, status: { $in: ["complete", "failed"] } },
+        "-updated_date",
+        HISTORY_LIMIT,
+      )
+      .then(async (events) => {
         if (cancelled) return;
-        (events || []).forEach((event) => announce(event));
+        // Oldest of the five first, so the account reads them in the order they happened.
+        const five = [...(events || [])].reverse();
+        for (const event of five) {
+          const kind = event.status === "complete"
+            ? "ready"
+            : isExhaustedFailure(event) ? "failed" : null;
+          if (!kind) continue;
+          if (event[ackField(kind)]) continue;
+          // An acknowledgment made before this correction is carried onto the account instead
+          // of being shown again.
+          if (legacy.current[kind][event.id]) {
+            await base44.entities.StoryEvent
+              .update(event.id, { [ackField(kind)]: new Date(legacy.current[kind][event.id]).toISOString() })
+              .catch(() => {});
+            continue;
+          }
+          announce(event);
+        }
       })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [userEmail, announce]);
 
-  // Every later notice comes from the event's own change subscription.
+  // Every live notice comes from the event's own change subscription.
   useEffect(() => {
     if (!userEmail) return;
     const unsubscribe = base44.entities.StoryEvent.subscribe((change) => {
@@ -125,13 +153,16 @@ export default function StoryEventReadyWatcher() {
   const notice = queue[0] || null;
   const noticeEvent = notice?.event || null;
 
-  /** This notice has been seen: it is recorded as notified only now, and the next one follows. */
+  /**
+   * This notice has been seen. It is written to the event record only now — never when the
+   * record was merely retrieved or queued — so it is acknowledged for this account everywhere.
+   */
   const dismiss = () => {
     setViewing(false);
     if (noticeEvent?.id) {
-      const map = notice.kind === "ready" ? ready.current : failed.current;
-      map[noticeEvent.id] = Date.now();
-      writeMap(notice.kind === "ready" ? READY_KEY : FAILED_KEY, map);
+      base44.entities.StoryEvent
+        .update(noticeEvent.id, { [ackField(notice.kind)]: new Date().toISOString() })
+        .catch(() => {});
       queued.current.delete(`${notice.kind}:${noticeEvent.id}`);
     }
     setQueue((current) => current.slice(1));
@@ -139,7 +170,7 @@ export default function StoryEventReadyWatcher() {
 
   /**
    * Straight to the event itself: Moments opens on the event's own day with that event already
-   * open, so its generated content and the existing manual recovery control are in front of the
+   * open, so its generated content and the existing Retry Remaining control are in front of the
    * account without anything to search for.
    */
   const goToEvent = () => {

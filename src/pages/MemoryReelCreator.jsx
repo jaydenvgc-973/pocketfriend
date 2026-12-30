@@ -25,6 +25,7 @@ import {
   ChevronDown, ChevronUp, Image, RefreshCw, StopCircle, Edit3
 } from "lucide-react";
 import ReelPlayer from "@/components/moments/ReelPlayer";
+import { montageMonthOptions, monthLabel, fetchMontageImages, fetchMontageMemories } from "@/lib/montageMedia";
 
 // ── STATUS LABELS ─────────────────────────────────────────────────────────────
 const STATUS_LABELS = {
@@ -182,7 +183,7 @@ function CharacterPicker({ characters, onSelect, onClose }) {
             disabled={!picked}
             className="w-full h-10 rounded-2xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 flex items-center justify-center gap-2"
           >
-            <Send className="w-4 h-4" /> Send Reel
+            <Send className="w-4 h-4" /> Send Montage
           </button>
         </div>
       </motion.div>
@@ -323,6 +324,13 @@ export default function MemoryReelCreator() {
   const [memories, setMemories] = useState([]);
   const [loadError, setLoadError] = useState(null);
 
+  // The calendar month being created from: the current month, or the one before it.
+  const [monthOptions] = useState(() => montageMonthOptions());
+  const [monthKey, setMonthKey] = useState(() => montageMonthOptions()[0].key);
+  const [galleryPage, setGalleryPage] = useState(1);
+  const [hasMoreImages, setHasMoreImages] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   // Persistent job tracking
   const [activeJob, setActiveJob] = useState(null); // ReelGenerationJob record
   const [jobSubmitting, setJobSubmitting] = useState(false);
@@ -408,73 +416,50 @@ export default function MemoryReelCreator() {
     };
   }, []);
 
-  // ── ACTIVATION ───────────────────────────────────────────────────────────────
+  // ── RETRIEVAL ────────────────────────────────────────────────────────────────
+  // Photographs come from the Media Gallery itself, for the selected calendar month, so every
+  // source the gallery already holds is eligible — Media Grid, chat, text, Scene, Story Event,
+  // user uploads and novel plates alike. Memories come from the account's own saved character
+  // memories for that same month.
+  const loadMonth = useCallback(async (key, { append = false, page = 1 } = {}) => {
+    if (!currentUser?.email) return;
+    if (append) setLoadingMore(true);
+    else { setLoading(true); setLoadError(null); }
+
+    try {
+      const ownedCharacterIds = characters.map(c => c.id).filter(Boolean);
+      const [gallery, highlights] = await Promise.all([
+        fetchMontageImages({ monthKey: key, page, pageSize: 40 }),
+        append ? Promise.resolve(null) : fetchMontageMemories({ monthKey: key, characterIds: ownedCharacterIds }),
+      ]);
+
+      setMediaItems(prev => {
+        if (!append) return gallery.items;
+        const seen = new Set(prev.map(i => i.id));
+        return [...prev, ...gallery.items.filter(i => !seen.has(i.id))];
+      });
+      setHasMoreImages(gallery.hasMore);
+      setGalleryPage(page);
+      if (highlights) setMemories(highlights);
+    } catch (err) {
+      // A failed request is not an empty month.
+      setLoadError(err?.message || "This month's Media Gallery could not be loaded. Please try again.");
+    } finally {
+      if (append) setLoadingMore(false);
+      else setLoading(false);
+    }
+  }, [currentUser?.email, characters]);
+
   const handleActivate = useCallback(async () => {
     if (!currentUser?.email) return;
     setActivated(true);
-    setLoading(true);
-    setLoadError(null);
+  }, [currentUser?.email]);
 
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 30);
-    const cutoffISO = cutoff.toISOString();
-
-    try {
-      const [recentMessages, recentMemories] = await Promise.all([
-        base44.entities.Message.filter({ sender_type: "character" }, "-created_date", 400).catch(() => []),
-        base44.entities.CharacterMemory.filter({}, "-created_date", 150).catch(() => []),
-      ]);
-
-      const charById = Object.fromEntries(characters.map(c => [c.id, c]));
-      const ownedCharIds = new Set(characters.map(c => c.id));
-
-      // Only images from the user's own characters, within 30 days
-      const rawMedia = recentMessages.filter(m =>
-        m.image_url &&
-        m.created_date >= cutoffISO &&
-        (!m.character_id || ownedCharIds.has(m.character_id))
-      ).slice(0, 60);
-
-      const seenUrls = new Set();
-      const dedupedMedia = rawMedia.filter(m => {
-        if (seenUrls.has(m.image_url)) return false;
-        seenUrls.add(m.image_url);
-        return true;
-      });
-
-      const items = dedupedMedia.slice(0, 30).map(m => {
-        const char = charById[m.character_id] || null;
-        const genCtx = m.generation_context || {};
-        const prompt = genCtx.prompt || null;
-        return {
-          id: m.id,
-          message_id: m.id,
-          image_url: m.image_url,
-          character_id: m.character_id || null,
-          character_name: char?.name || m.character_name || "Unknown",
-          avatar_url: char?.avatar_url || null,
-          prompt_preview: prompt ? prompt.slice(0, 120) : null,
-          full_prompt: prompt || null,
-          date_label: new Date(m.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-          created_date: m.created_date,
-          included: true,
-          animate: !!(prompt),
-          caption: "",
-        };
-      });
-
-      const filteredMemories = recentMemories
-        .filter(mem => mem.created_date >= cutoffISO)
-        .slice(0, 20);
-
-      setMediaItems(items);
-      setMemories(filteredMemories);
-    } catch (err) {
-      setLoadError(err?.message || "Failed to load media. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, [currentUser?.email, characters]);
+  // Opening the creator and changing the month are the only things that retrieve anything.
+  useEffect(() => {
+    if (!activated || !currentUser?.email) return;
+    loadMonth(monthKey);
+  }, [activated, monthKey, currentUser?.email]);
 
   const toggleInclude = (id) => setMediaItems(prev => prev.map(m => m.id === id ? { ...m, included: !m.included } : m));
   const toggleAnimate = (id) => setMediaItems(prev => prev.map(m => m.id === id ? { ...m, animate: !m.animate } : m));
@@ -493,7 +478,7 @@ export default function MemoryReelCreator() {
 
     try {
       const charNames = [...new Set(selectedItems.map(i => i.character_name))].join(", ");
-      const memoryHighlights = memories.slice(0, 5).map(m => m.memory_summary || m.memory_text?.slice(0, 80)).filter(Boolean);
+      const memoryHighlights = memories.slice(0, 5).map(m => m.summary).filter(Boolean);
 
       // Build clip_results pre-populated with animate flags and captions
       // (the backend will fill in clip_url after generation)
@@ -688,7 +673,7 @@ export default function MemoryReelCreator() {
       await base44.entities.Message.create({
         conversation_id: convoId,
         sender_type: "user",
-        content: caption || `I made a memory reel featuring ${activeJob.char_names}! 🎬✨`,
+        content: caption || `I made a memory montage featuring ${activeJob.char_names}! 🎬✨`,
         image_url: activeJob.thumbnail_url || null,
         timestamp: new Date().toISOString(),
         generation_context: {
@@ -705,12 +690,12 @@ export default function MemoryReelCreator() {
         },
       });
 
-      const memText = `${currentUser.full_name || "The user"} sent me a memory reel they created on ${new Date().toLocaleDateString()}. It featured ${activeJob.char_names}. ${caption ? `They wrote: "${caption}"` : ""}`;
+      const memText = `${currentUser.full_name || "The user"} sent me a memory montage they created on ${new Date().toLocaleDateString()}. It featured ${activeJob.char_names}. ${caption ? `They wrote: "${caption}"` : ""}`;
       await base44.entities.CharacterMemory.create({
         character_id: char.id,
         memory_type: "event",
         memory_text: memText,
-        memory_summary: `Received a memory reel from the user featuring ${activeJob.char_names}.`,
+        memory_summary: `Received a memory montage from the user featuring ${activeJob.char_names}.`,
         importance_score: 7,
         confidence_score: 1.0,
         permanence: "long_term",
@@ -746,8 +731,8 @@ export default function MemoryReelCreator() {
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <h1 className="text-sm font-bold text-foreground">Memory Reel Creator</h1>
-            <p className="text-xs text-muted-foreground">Instagram Reel / TikTok style memory video</p>
+            <h1 className="text-sm font-bold text-foreground">Memory Montage Creator</h1>
+            <p className="text-xs text-muted-foreground">Bring your memories to life.</p>
           </div>
         </div>
 
@@ -757,19 +742,21 @@ export default function MemoryReelCreator() {
               <Film className="w-10 h-10 text-primary" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-foreground">Memory Reel Creator</h2>
-              <p className="text-sm text-muted-foreground mt-2 max-w-xs mx-auto">
-                Turn your recent character moments into a TikTok / Instagram Reel-style memory montage using your actual Media Grid photos.
+              <h2 className="text-xl font-bold text-foreground">Memory Montage Creator</h2>
+              <p className="text-sm font-medium text-foreground mt-2 max-w-xs mx-auto">Bring your memories to life.</p>
+              <p className="text-xs text-muted-foreground mt-2 max-w-xs mx-auto">
+                Relive the moments that matter. Create a personalized video using your photos, shared experiences and memories.
               </p>
             </div>
           </div>
 
           <div className="w-full max-w-xs space-y-3 text-xs text-muted-foreground">
             {[
-              { icon: Camera, text: "Uses your actual Media Grid images from the past month" },
-              { icon: Zap,    text: "Optionally animates each photo using image-to-video (source-locked)" },
-              { icon: Film,   text: "Renders a vertical 9:16 Reel/TikTok style gallery montage" },
-              { icon: Send,   text: "Send directly to a character's chat" },
+              { icon: Camera,   text: "Choose photos from your Media Gallery." },
+              { icon: Sparkles, text: "Rediscover meaningful memories and shared experiences." },
+              { icon: Zap,      text: "Optionally bring selected photos to life with animation." },
+              { icon: Film,     text: "Create a vertical video montage." },
+              { icon: Send,     text: "Share your creation directly with a character." },
             ].map(({ icon: Icon, text }, i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-3 rounded-xl bg-secondary/50">
                 <Icon className="w-4 h-4 text-primary flex-shrink-0" />
@@ -785,7 +772,7 @@ export default function MemoryReelCreator() {
               className="w-full py-3.5 rounded-2xl bg-primary text-primary-foreground text-sm font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
               <Play className="w-4 h-4" />
-              Start Building Reel
+              Start Creating
             </button>
             {characters.length === 0 && (
               <p className="text-[10px] text-muted-foreground text-center">You need at least one active character.</p>
@@ -804,12 +791,12 @@ export default function MemoryReelCreator() {
           <Link to="/moments" className="p-2 -ml-2 text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <h1 className="text-sm font-bold text-foreground">Memory Reel Creator</h1>
+          <h1 className="text-sm font-bold text-foreground">Memory Montage Creator</h1>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center gap-4">
           <Loader2 className="w-8 h-8 text-primary animate-spin" />
-          <p className="text-sm text-muted-foreground">Loading your recent memories…</p>
-          <p className="text-xs text-muted-foreground/60">Scanning the past 30 days</p>
+          <p className="text-sm text-muted-foreground">Gathering your photos and memories…</p>
+          <p className="text-xs text-muted-foreground/60">{monthLabel(monthKey)}</p>
         </div>
       </div>
     );
@@ -831,9 +818,9 @@ export default function MemoryReelCreator() {
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div className="flex-1 min-w-0">
-            <h1 className="text-sm font-bold text-foreground">Memory Reel Creator</h1>
+            <h1 className="text-sm font-bold text-foreground">Memory Montage Creator</h1>
             <p className="text-xs text-muted-foreground">
-              {isProcessing ? `${statusInfo.label}…` : isComplete ? "Your reel is ready!" : isCancelled ? "Generation cancelled" : "Generation failed"}
+              {isProcessing ? `${statusInfo.label}…` : isComplete ? "Your montage is ready!" : isCancelled ? "Generation cancelled" : "Generation failed"}
             </p>
           </div>
           {isProcessing && (
@@ -970,7 +957,7 @@ export default function MemoryReelCreator() {
               <div className="flex items-start gap-2">
                 <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-semibold text-destructive">Reel generation failed</p>
+                  <p className="text-sm font-semibold text-destructive">Montage generation failed</p>
                   <p className="text-xs text-muted-foreground mt-1">{activeJob.error_message || "An error occurred."}</p>
                 </div>
               </div>
@@ -1039,7 +1026,7 @@ export default function MemoryReelCreator() {
             <div className="space-y-4">
               <div className="flex items-center gap-2">
                 <Film className="w-5 h-5 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">Your Memory Reel is Ready</h3>
+                <h3 className="text-sm font-bold text-foreground">Your Memory Montage is Ready</h3>
               </div>
 
               {/* Source-locked reel player */}
@@ -1059,7 +1046,7 @@ export default function MemoryReelCreator() {
               {/* Send status feedback */}
               {sendStatus === 'sent' && (
                 <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-400 flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4" /> Reel sent to character!
+                  <CheckSquare className="w-4 h-4" /> Montage sent to character!
                 </div>
               )}
               {sendStatus === 'error' && (
@@ -1195,7 +1182,7 @@ export default function MemoryReelCreator() {
               onClick={() => { setActiveJob(null); }}
               className="w-full py-3 rounded-xl border border-border text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
-              Start a new reel
+              Start a new montage
             </button>
           )}
 
@@ -1215,7 +1202,7 @@ export default function MemoryReelCreator() {
                 <div className="flex items-start gap-3">
                   <RefreshCw className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm font-semibold text-foreground">Restart reel generation?</p>
+                    <p className="text-sm font-semibold text-foreground">Restart montage generation?</p>
                     <p className="text-xs text-muted-foreground mt-1">
                       The current render will stop, but your selected photos and settings will stay.
                     </p>
@@ -1264,7 +1251,7 @@ export default function MemoryReelCreator() {
                 <div className="flex items-start gap-3">
                   <Trash2 className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm font-semibold text-foreground">Delete this memory reel?</p>
+                    <p className="text-sm font-semibold text-foreground">Delete this memory montage?</p>
                     <p className="text-xs text-muted-foreground mt-1">
                       This removes the generated reel job and clips. Original images, memories, and characters are never deleted. Sent messages are not removed.
                     </p>
@@ -1293,12 +1280,32 @@ export default function MemoryReelCreator() {
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div className="flex-1 min-w-0">
-          <h1 className="text-sm font-bold text-foreground">Memory Reel Creator</h1>
-          <p className="text-xs text-muted-foreground">Past Month · {mediaItems.length} images · {selectedItems.length} selected</p>
+          <h1 className="text-sm font-bold text-foreground">Memory Montage Creator</h1>
+          <p className="text-xs text-muted-foreground">{monthLabel(monthKey)} · {mediaItems.length} images · {selectedItems.length} selected</p>
         </div>
       </div>
 
       <div className="px-4 py-4 space-y-6">
+
+        {/* Month selector — the current calendar month or the one before it. */}
+        <div>
+          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Month</p>
+          <div className="flex gap-2">
+            {monthOptions.map((option) => (
+              <button
+                key={option.key}
+                onClick={() => setMonthKey(option.key)}
+                className={`flex-1 min-h-11 px-3 rounded-xl text-xs font-medium border transition-colors ${
+                  monthKey === option.key
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-secondary/40 text-muted-foreground border-border hover:border-primary/40"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {loadError && (
           <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive flex items-center gap-2">
@@ -1335,11 +1342,11 @@ export default function MemoryReelCreator() {
         )}
 
         {/* Media grid */}
-        {mediaItems.length === 0 ? (
+        {!loadError && mediaItems.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card p-8 text-center space-y-2">
             <Image className="w-8 h-8 text-muted-foreground mx-auto" />
-            <p className="text-sm font-medium text-foreground">No images found in the past month</p>
-            <p className="text-xs text-muted-foreground">Media Grid images from character chats will appear here.</p>
+            <p className="text-sm font-medium text-foreground">No images found for this month</p>
+            <p className="text-xs text-muted-foreground">Eligible photos from your Media Gallery will appear here.</p>
           </div>
         ) : (
           <section className="space-y-3">
@@ -1362,28 +1369,42 @@ export default function MemoryReelCreator() {
                 />
               ))}
             </div>
+            {hasMoreImages && (
+              <button
+                onClick={() => loadMonth(monthKey, { append: true, page: galleryPage + 1 })}
+                disabled={loadingMore}
+                className="w-full min-h-11 rounded-xl border border-border text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {loadingMore ? "Loading more…" : "Load more photos"}
+              </button>
+            )}
           </section>
         )}
 
         {/* Memory highlights */}
-        {memories.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">💭 Memory Highlights</h2>
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">💭 Memory Highlights</h2>
+          {memories.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card px-3 py-4 text-center">
+              <p className="text-xs font-medium text-foreground">No memory highlights found for this month.</p>
+            </div>
+          ) : (
             <div className="space-y-2">
-              {memories.slice(0, 4).map((mem, i) => (
-                <div key={mem.id || i} className="rounded-xl bg-secondary/40 border border-border px-3 py-2.5 text-xs">
-                  <p className="text-foreground/80 line-clamp-2">{mem.memory_summary || mem.memory_text?.slice(0, 100)}</p>
-                  <p className="text-muted-foreground/60 mt-1">{new Date(mem.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+              {memories.slice(0, 5).map((mem) => (
+                <div key={mem.id} className="rounded-xl bg-secondary/40 border border-border px-3 py-2.5 text-xs">
+                  <p className="text-foreground/80 line-clamp-3">{mem.summary}</p>
+                  <p className="text-muted-foreground/60 mt-1">{mem.date_label}</p>
                 </div>
               ))}
             </div>
-          </section>
-        )}
+          )}
+        </section>
 
         {/* Selected reel preview strip */}
         {selectedItems.length > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-primary/5 p-3 space-y-2">
-            <p className="text-xs font-semibold text-primary">🎬 Reel — {selectedItems.length} image{selectedItems.length !== 1 ? "s" : ""} · {selectedItems.filter(i => i.animate).length} to animate</p>
+            <p className="text-xs font-semibold text-primary">🎬 Montage — {selectedItems.length} image{selectedItems.length !== 1 ? "s" : ""} · {selectedItems.filter(i => i.animate).length} to animate</p>
             <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
               {selectedItems.map(item => (
                 <div key={item.id} className="flex-shrink-0 relative">
@@ -1459,7 +1480,7 @@ export default function MemoryReelCreator() {
         >
           {jobSubmitting
             ? <><Loader2 className="w-4 h-4 animate-spin" /> Starting…</>
-            : <><Sparkles className="w-4 h-4" /> Create Vid{selectedItems.length > 0 ? ` (${selectedItems.length} images)` : ""}</>
+            : <><Sparkles className="w-4 h-4" /> Create Montage{selectedItems.length > 0 ? ` (${selectedItems.length} images)` : ""}</>
           }
         </button>
         {selectedItems.length === 0 && (
