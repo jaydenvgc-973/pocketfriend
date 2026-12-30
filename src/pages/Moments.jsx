@@ -350,18 +350,6 @@ export default function Moments() {
           </div>
         </Link>
 
-         {/* Active Arcs — active created characters only (no NPCs) */}
-        {characters.filter(c => c.character_type === 'active_created_character').length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider px-1">🔥 Active Arcs</h2>
-            <div className="space-y-2">
-              {characters.filter(c => c.character_type === 'active_created_character').sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => (
-                <ActiveArcCard key={c.id} character={c} />
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Goals */}
         <GoalsSection progress={standing} />
 
@@ -421,6 +409,18 @@ export default function Moments() {
 
         {/* Locked / Hidden */}
         <LockedAchievements />
+
+        {/* Active Arcs — the final content section on the page. Active created characters only (no NPCs). */}
+        {characters.filter(c => c.character_type === 'active_created_character').length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider px-1">🔥 Active Arcs</h2>
+            <div className="space-y-2">
+              {characters.filter(c => c.character_type === 'active_created_character').sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => (
+                <ActiveArcCard key={c.id} character={c} />
+              ))}
+            </div>
+          </section>
+        )}
 
       </div>
 
