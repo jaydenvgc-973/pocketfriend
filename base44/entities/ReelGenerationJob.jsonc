@@ -107,7 +107,7 @@
     },
     "source_month_key": {
       "type": "string",
-      "description": "The calendar month the photographs were selected from, as YYYY-MM in Eastern time. It is the month the montage represents, never the month it was made, so a December montage of November photographs keeps November."
+      "description": "The calendar month the photographs were selected from, as YYYY-MM in Eastern time. It is the month the montage represents, never the month it was made."
     },
     "source_month_label": {
       "type": "string",
@@ -115,7 +115,27 @@
     },
     "personal_video_id": {
       "type": "string",
-      "description": "The saved video this montage became, once it was assembled and stored. Its presence is what shows the montage is already saved, so it is never assembled or stored twice."
+      "description": "The saved video this montage became, once it was assembled and stored."
+    },
+    "save_state": {
+      "type": "string",
+      "enum": [
+        "saving",
+        "saved",
+        "failed",
+        "deleted"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red",
+        "gray"
+      ],
+      "description": "Where saving this montage's finished file stands. 'saved' means the file is actually stored; 'failed' means assembly or upload failed and can be retried without regenerating anything; 'deleted' means the owner deliberately deleted the saved video, so it is never assembled again on its own."
+    },
+    "save_error": {
+      "type": "string",
+      "description": "What went wrong when the finished file could not be assembled or stored, so the user is told exactly which part failed."
     },
     "selected_image_ids": {
       "type": "array",
@@ -140,7 +160,7 @@
     },
     "clip_results": {
       "type": "array",
-      "description": "Per-image clip output, in the montage's own order: { image_id, image_url, clip_url, clip_type, caption, description, photo_date, depicted_characters, status, error, animate, identity_validation, animation_provider, subject_identity }. A finished clip is kept exactly as it was recorded and is never regenerated.",
+      "description": "Per-image clip output, in the montage's own order: { image_id, image_url, clip_url, clip_type, caption, description, people_in_image, sender_character_id, location_name, recorded_date, source_month_key, status, error, animate, animation_provider }. A finished clip is kept exactly as it was recorded and is never regenerated.",
       "items": {
         "type": "object"
       },

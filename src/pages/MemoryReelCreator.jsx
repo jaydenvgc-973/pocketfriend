@@ -27,14 +27,14 @@ import {
 import ReelPlayer from "@/components/moments/ReelPlayer";
 import MyMemoryMontages from "@/components/moments/MyMemoryMontages";
 import { montageMonthOptions, monthLabel, fetchMontageImages, fetchMontageMemories } from "@/lib/montageMedia";
-import { saveCompletedMontage, findPersonalVideoForJob, downloadPersonalVideo } from "@/lib/personalVideos";
+import { saveCompletedMontage, downloadPersonalVideo } from "@/lib/personalVideos";
 
 // ── STATUS LABELS ─────────────────────────────────────────────────────────────
 const STATUS_LABELS = {
   queued:     { label: "Queued",                    pct: 5  },
   preparing:  { label: "Preparing images",          pct: 15 },
   animating:  { label: "Animating selected clips",  pct: 40 },
-  assembling: { label: "Assembling reel",           pct: 80 },
+  assembling: { label: "Assembling your montage",    pct: 80 },
   validating: { label: "Validating selected images", pct: 92 },
   complete:   { label: "Complete",                  pct: 100 },
   failed:     { label: "Failed",                    pct: 100 },
@@ -381,10 +381,12 @@ export default function MemoryReelCreator() {
   // A completed montage is assembled once, from the clips and photographs it already has, and
   // saved to this account. Both libraries read that one record, so it is never stored twice and
   // never assembled twice — a montage already saved is simply shown as saved.
+  // A montage the owner deliberately deleted is never assembled again on its own.
   const savingRef = useRef(null);
   useEffect(() => {
     const job = activeJob;
     if (!job || job.status !== 'complete' || !currentUser?.email) return;
+    if (job.save_state === 'deleted') { setSavedVideo(null); return; }
     const attemptKey = `${job.id}:${saveAttempt}`;
     if (savingRef.current === attemptKey) return;
     savingRef.current = attemptKey;
@@ -394,11 +396,6 @@ export default function MemoryReelCreator() {
     setSaveProgress(0);
     (async () => {
       try {
-        const existing = await findPersonalVideoForJob(job.id);
-        if (existing) {
-          if (!cancelled) setSavedVideo(existing);
-          return;
-        }
         const saved = await saveCompletedMontage({
           job,
           ownerEmail: currentUser.email,
@@ -406,13 +403,13 @@ export default function MemoryReelCreator() {
         });
         if (!cancelled) setSavedVideo(saved);
       } catch (err) {
-        if (!cancelled) setSaveError(err?.message || 'This montage could not be saved as a video.');
+        if (!cancelled) setSaveError(err?.message || 'The video could not be assembled from this footage.');
       } finally {
         if (!cancelled) setSavingVideo(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [activeJob?.id, activeJob?.status, currentUser?.email]);
+  }, [activeJob?.id, activeJob?.status, activeJob?.save_state, currentUser?.email, saveAttempt]);
 
   // ── RETRIEVAL ────────────────────────────────────────────────────────────────
   // Photographs come from the Media Gallery itself, for the selected calendar month, so every
@@ -487,15 +484,19 @@ export default function MemoryReelCreator() {
         clip_type: 'static',
         animate: item.animate && !!(item.full_prompt),
         caption: item.caption || '',
-        // The photograph's own account of what is happening in it directs the animation.
+        // The photograph's own account of what is happening in it.
         description: item.description || '',
-        // When the photograph was actually taken. Kept with the clip so the saved video can
-        // always say which past day a moment came from, whatever month it is watched in.
-        photo_date: item.created_date || null,
-        // Who is actually in the photograph, by canonical id.
-        depicted_characters: item.character_id
-          ? [{ character_id: item.character_id, character_name: item.character_name || '' }]
-          : [],
+        // Everyone actually depicted, by canonical id — the gallery's People in Image, not just
+        // whoever supplied the photograph.
+        people_in_image: item.people_in_image || [],
+        sender_character_id: item.sender_character_id || null,
+        // Where the moment happened, as the gallery recorded it.
+        location_name: item.location_name || '',
+        location_id: item.location_id || '',
+        // When it was recorded, kept with the clip so the saved video can say which past day a
+        // moment came from, whatever month it is watched in.
+        recorded_date: item.recorded_date || item.created_date || null,
+        source_month_key: monthKey,
         status: 'pending',
       }));
 
@@ -531,7 +532,7 @@ export default function MemoryReelCreator() {
       });
 
     } catch (err) {
-      setJobError(err?.message || "Failed to start reel generation.");
+      setJobError(err?.message || "Failed to start the montage.");
     } finally {
       setJobSubmitting(false);
     }
@@ -607,8 +608,12 @@ export default function MemoryReelCreator() {
         // What the photograph is and when it was taken travel with the restarted montage, so
         // the saved video still knows each moment's own day.
         description: c.description || '',
-        photo_date: c.photo_date || null,
-        depicted_characters: c.depicted_characters || [],
+        people_in_image: c.people_in_image || [],
+        sender_character_id: c.sender_character_id || null,
+        location_name: c.location_name || '',
+        location_id: c.location_id || '',
+        recorded_date: c.recorded_date || c.photo_date || null,
+        source_month_key: c.source_month_key || activeJob.source_month_key || monthKey,
         status: 'pending',
       }));
 
@@ -1053,6 +1058,12 @@ export default function MemoryReelCreator() {
               )}
 
               {/* The finished montage is saved as one video, in both libraries. */}
+              {activeJob?.save_state === 'deleted' && (
+                <div className="rounded-xl bg-secondary border border-border px-3 py-2 text-xs text-muted-foreground">
+                  This montage's saved video was deleted from My Memory Montages and DiGi TV → Personal Videos.
+                  The footage above is still here.
+                </div>
+              )}
               {savingVideo && (
                 <div className="rounded-xl bg-primary/10 border border-primary/30 px-3 py-2 text-xs text-primary flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1060,8 +1071,20 @@ export default function MemoryReelCreator() {
                 </div>
               )}
               {saveError && (
-                <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {saveError}
+                <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 space-y-2">
+                  <p className="text-xs text-destructive flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {saveError}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    Your footage is kept exactly as it was generated. Trying again uses it as it is —
+                    nothing is regenerated and no credits are spent.
+                  </p>
+                  <button
+                    onClick={() => { savingRef.current = null; setSaveError(null); setSaveAttempt(n => n + 1); }}
+                    className="w-full min-h-11 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
+                  >
+                    Try assembling again
+                  </button>
                 </div>
               )}
               {savedVideo && (

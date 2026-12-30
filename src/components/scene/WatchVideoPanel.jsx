@@ -6,7 +6,7 @@ import { sanitizeVideoInput } from "@/lib/videoEmbedSanitizer";
 import { analyzeSharedLinkForCharacter } from "@/lib/analyzeLinkForCharacterContext";
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
 import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
-import { listPersonalVideos } from "@/lib/personalVideos";
+import { listPersonalVideosPage } from "@/lib/personalVideos";
 
 /**
  * WatchVideoPanel
@@ -35,6 +35,9 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
   // The account's own saved montages, offered beside the published videos. Only this account's
   // are ever listed, and the file itself stays private to it.
   const [personalVideos, setPersonalVideos] = useState([]);
+  const [personalCursor, setPersonalCursor] = useState(null);
+  const [personalHasMore, setPersonalHasMore] = useState(false);
+  const [loadingMorePersonal, setLoadingMorePersonal] = useState(false);
 
   // The videos actually published to Digi TV, so a room can watch one of those instead of a
   // pasted link. They play their own uploaded file, and what the characters know of one is
@@ -44,11 +47,34 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
     base44.entities.TelevisionVideo.filter({ is_published: true }, "-published_at", 40)
       .then((list) => { if (alive) setTelevisionVideos(list || []); })
       .catch(() => {});
-    listPersonalVideos()
-      .then((list) => { if (alive) setPersonalVideos(list || []); })
+    listPersonalVideosPage({ limit: 20 })
+      .then((page) => {
+        if (!alive) return;
+        setPersonalVideos(page.items);
+        setPersonalCursor(page.nextCursor);
+        setPersonalHasMore(page.hasMore);
+      })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  const loadMorePersonal = async () => {
+    if (!personalHasMore || loadingMorePersonal) return;
+    setLoadingMorePersonal(true);
+    try {
+      const page = await listPersonalVideosPage({ limit: 20, cursor: personalCursor });
+      setPersonalVideos((current) => {
+        const seen = new Set(current.map((video) => video.id));
+        return [...current, ...page.items.filter((video) => !seen.has(video.id))];
+      });
+      setPersonalCursor(page.nextCursor);
+      setPersonalHasMore(page.hasMore);
+    } catch (_) {
+      // A failed page is simply not added; the videos already listed stay usable.
+    } finally {
+      setLoadingMorePersonal(false);
+    }
+  };
 
   const startTelevisionVideo = (video) => {
     setTelevisionVideo(video);
@@ -218,6 +244,15 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
                   </button>
                 ))}
               </div>
+              {personalHasMore && (
+                <button
+                  onClick={loadMorePersonal}
+                  disabled={loadingMorePersonal}
+                  className="w-full min-h-11 rounded-lg border border-zinc-800 text-[11px] text-white/60 hover:text-white/90 disabled:opacity-50"
+                >
+                  {loadingMorePersonal ? "Loading…" : "Load more videos"}
+                </button>
+              )}
             </div>
           )}
 

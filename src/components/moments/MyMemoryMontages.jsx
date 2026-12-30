@@ -1,24 +1,30 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Film, Loader2, Plus, AlertTriangle } from "lucide-react";
 import PersonalVideoCard from "@/components/moments/PersonalVideoCard";
-import { listPersonalVideos } from "@/lib/personalVideos";
+import { listPersonalVideosPage } from "@/lib/personalVideos";
 
 /**
  * My Memory Montages — the account's own saved montages, newest first.
  *
  * It reads the same saved records as DiGi TV → Personal Videos: one video, two places. Nothing
- * here is time-limited, so a montage made from November photographs is still here next year.
+ * here is time-limited, so a montage made from November photographs is still here next year, and
+ * the list is read a page at a time so a growing library stays reachable.
  */
 export default function MyMemoryMontages({ onBack, onCreate }) {
   const [videos, setVideos] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
 
-  const load = useCallback(async () => {
+  const loadFirstPage = useCallback(async () => {
     setError(null);
     try {
-      const list = await listPersonalVideos();
-      setVideos(list || []);
+      const page = await listPersonalVideosPage({ limit: 20 });
+      setVideos(page.items);
+      setCursor(page.nextCursor);
+      setHasMore(page.hasMore);
     } catch (_) {
       setError("Your saved montages could not be loaded.");
     } finally {
@@ -26,7 +32,25 @@ export default function MyMemoryMontages({ onBack, onCreate }) {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadFirstPage(); }, [loadFirstPage]);
+
+  const loadMore = async () => {
+    if (!hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await listPersonalVideosPage({ limit: 20, cursor });
+      setVideos((current) => {
+        const seen = new Set(current.map((video) => video.id));
+        return [...current, ...page.items.filter((video) => !seen.has(video.id))];
+      });
+      setCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+    } catch (_) {
+      setError("More of your saved montages could not be loaded.");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background pb-28">
@@ -37,7 +61,7 @@ export default function MyMemoryMontages({ onBack, onCreate }) {
         <div className="flex-1 min-w-0">
           <h1 className="text-sm font-bold text-foreground">My Memory Montages</h1>
           <p className="text-xs text-muted-foreground">
-            {loading ? "Loading…" : `${videos.length} saved video${videos.length === 1 ? "" : "s"}`}
+            {loading ? "Loading…" : `${videos.length}${hasMore ? "+" : ""} saved video${videos.length === 1 && !hasMore ? "" : "s"}`}
           </p>
         </div>
         {onCreate && (
@@ -58,8 +82,8 @@ export default function MyMemoryMontages({ onBack, onCreate }) {
         )}
 
         {error && (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {error}
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {error}
           </div>
         )}
 
@@ -82,8 +106,19 @@ export default function MyMemoryMontages({ onBack, onCreate }) {
         )}
 
         {videos.map((video) => (
-          <PersonalVideoCard key={video.id} video={video} onChanged={load} />
+          <PersonalVideoCard key={video.id} video={video} onChanged={loadFirstPage} />
         ))}
+
+        {hasMore && (
+          <button
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="w-full min-h-11 rounded-xl border border-border text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {loadingMore ? "Loading more…" : "Load more videos"}
+          </button>
+        )}
       </div>
     </div>
   );

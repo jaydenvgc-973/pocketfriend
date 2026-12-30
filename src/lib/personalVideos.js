@@ -10,7 +10,7 @@
  */
 
 import { base44 } from "@/api/base44Client";
-import { assembleMontageVideo, clipSeconds, finishedClips } from "@/lib/montageAssembly";
+import { assembleMontageVideo, finishedClips, isAnimatedClip } from "@/lib/montageAssembly";
 
 const EASTERN = "America/New_York";
 
@@ -20,6 +20,19 @@ export function monthLabelFromKey(monthKey) {
   if (!match) return "";
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
   return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
+}
+
+/** "2026-11-12T…" → "2026-11", in Eastern time. */
+function monthKeyOf(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: EASTERN, year: "numeric", month: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  return year && month ? `${year}-${month}` : "";
 }
 
 /** The title a new montage gets: the month of its photographs, never the month it was made. */
@@ -43,67 +56,125 @@ export function readableDate(value) {
   }).format(date);
 }
 
+// ── WHAT A CHARACTER UNDERSTANDS OF THE FOOTAGE ───────────────────────────────
+// A character watching a memory montage is watching something that happened in their world.
+// Nothing here explains how the footage was made: no prompts, no generation, no animation
+// machinery. The description is built from what the moment itself already records — the
+// photograph's own account of the scene, who is in it, where it was, and when it was.
+
+const TECHNICAL = /\b(prompt|prompts|generat\w*|render\w*|animation|animated|ai|a\.i\.|model|seed|aspect ratio|resolution|reference image|source image|media gallery|image-to-video|workflow|provider|token)\b/i;
+
+const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
+
+/** Drop any sentence that talks about how the footage was produced. */
+function stripTechnical(value) {
+  const text = clean(value);
+  if (!text) return "";
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !TECHNICAL.test(sentence))
+    .join(" ")
+    .trim();
+}
+
+function ensureSentence(value) {
+  const text = clean(value);
+  if (!text) return "";
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** Everyone actually depicted in one moment, by name — never the sender by default. */
+function depictedNames(clip) {
+  const people = Array.isArray(clip?.people_in_image) ? clip.people_in_image : [];
+  const names = people
+    .map((person) => clean(person?.character_name || person?.name))
+    .filter(Boolean);
+  return Array.from(new Set(names));
+}
+
+/**
+ * When the moment happened. The precise day is used only when it falls inside the month the
+ * montage was created from; otherwise the month itself is stated, so a photograph that was
+ * shared later never becomes a claim about when it happened.
+ */
+function whenPhrase(clip, monthLabel) {
+  const recorded = clip?.recorded_date || null;
+  const sourceMonth = clip?.source_month_key || "";
+  // A particular day is stated only when the record carries its own timezone and falls inside the
+  // month the montage was made from. Anything less certain is given as the month and year — a
+  // guessed day is worse than no day.
+  const explicitZone = !!recorded && /([zZ]|[+-]\d{2}:?\d{2})$/.test(String(recorded));
+  if (recorded && explicitZone && sourceMonth && monthKeyOf(recorded) === sourceMonth) {
+    return `on ${readableDate(recorded)}`;
+  }
+  return monthLabel ? `in ${monthLabel}` : "";
+}
+
 /**
  * What the video shows, moment by moment, in the shape the existing Digi TV character-viewing
- * system already reads. Built from what the montage already knows — each photograph's own
- * description and the day it was taken — never from a second video analysis.
- *
- * An animation instruction is not evidence that the movement happened, so a moving clip is
- * described as moving footage of that photograph; it never claims the instructed action.
+ * system already reads. The timings are the ones the assembled file actually has, so what a
+ * character knows can never run ahead of what has played.
  */
-export function buildMontageAnalysis(job) {
+export function buildMontageAnalysis(job, timing = []) {
   const clips = finishedClips(job);
+  const monthLabel = job?.source_month_label || monthLabelFromKey(job?.source_month_key) || "";
   let cursor = 0;
-  const segments = clips.map((clip) => {
-    const seconds = clipSeconds(clip);
-    const taken = readableDate(clip.photo_date);
-    const description = String(clip.description || "").trim()
-      || String(clip.caption || "").trim()
-      || "A moment from the user's Media Gallery.";
+
+  const segments = clips.map((clip, index) => {
+    const slot = timing.find((entry) => entry.image_id && entry.image_id === clip.image_id)
+      || timing.find((entry) => entry.index === index)
+      || null;
+    const seconds = slot?.seconds ?? (isAnimatedClip(clip) ? 4 : 3.2);
+    const start = slot?.start ?? cursor;
+    const end = slot?.end ?? cursor + seconds;
+    cursor = end;
+
+    const scene = stripTechnical(clip.description) || stripTechnical(clip.caption);
+    const people = depictedNames(clip);
+    const place = clean(clip.location_name);
+    const when = whenPhrase(clip, monthLabel);
+    const caption = clean(clip.caption);
+
+    // Only what the scene itself does not already say, so the description reads like a moment
+    // rather than a record with its fields repeated.
+    const lowerScene = scene.toLowerCase();
+    const peopleNotNamed = people.filter((name) => !lowerScene.includes(name.toLowerCase()));
+    const placeAlreadySaid = !!place && lowerScene.includes(place.toLowerCase());
+
     const parts = [];
-    parts.push(taken ? `A photograph taken on ${taken} — ${description}` : description);
-    if (clip.clip_type === "animated" && clip.clip_url) {
-      parts.push("It is shown as moving footage, animated from that photograph.");
-    }
-    const caption = String(clip.caption || "").trim();
-    if (caption) parts.push(`The user's own caption: "${caption}"`);
-    const segment = {
-      start: Number(cursor.toFixed(2)),
-      end: Number((cursor + seconds).toFixed(2)),
+    if (scene) parts.push(ensureSentence(scene));
+    if (peopleNotNamed.length) parts.push(`In this moment: ${peopleNotNamed.join(", ")}.`);
+    if (place && !placeAlreadySaid) parts.push(`This is at ${place}.`);
+    if (when) parts.push(`This was ${when}.`);
+    if (caption) parts.push(`The account holder's own caption for it: "${caption}"`);
+    if (!parts.length) parts.push("A moment from the account holder's own collection.");
+
+    return {
+      start: Number(start.toFixed(2)),
+      end: Number(end.toFixed(2)),
       visual: parts.join(" "),
     };
-    cursor += seconds;
-    return segment;
   });
 
-  const monthLabel = job.source_month_label || monthLabelFromKey(job.source_month_key) || "a past month";
   return {
     status: segments.length ? "complete" : "none",
     segments,
-    visual_summary: `A personal memory montage of ${monthLabel}, made from the user's own photographs and recordings of moments that had already happened.`,
+    visual_summary: monthLabel
+      ? `A personal memory montage of ${monthLabel}: moments recorded in the account holder's world, watched together later.`
+      : "A personal memory montage of moments recorded in the account holder's world, watched together later.",
   };
 }
 
-/** The record already saved for this montage, if there is one. */
-export async function findPersonalVideoForJob(jobId) {
-  if (!jobId) return null;
-  const list = await base44.entities.PersonalVideo.filter({ job_id: jobId }).catch(() => []);
-  return (list || [])[0] || null;
-}
-
-/** Everything this account has saved, newest first. The owner's own records only. */
-export async function listPersonalVideos() {
-  return await base44.entities.PersonalVideo.list("-assembled_at", 500).catch(() => []);
-}
-
+/** Everyone depicted anywhere in the montage, by canonical id. */
 function charactersFromJob(job) {
   const seen = new Map();
   finishedClips(job).forEach((clip) => {
-    (clip.depicted_characters || []).forEach((entry) => {
-      if (!entry?.character_id || seen.has(entry.character_id)) return;
-      seen.set(entry.character_id, {
-        character_id: entry.character_id,
-        character_name: entry.character_name || "",
+    (Array.isArray(clip.people_in_image) ? clip.people_in_image : []).forEach((person) => {
+      const id = person?.character_id || person?.subject_id;
+      if (!id || seen.has(id)) return;
+      seen.set(id, {
+        character_id: id,
+        character_name: person.character_name || person.subject_name || "",
         role: "appearing",
       });
     });
@@ -120,26 +191,82 @@ function fileNameFor(title, mimeType) {
   return `${base}.${extension}`;
 }
 
+// ── RETRIEVAL ────────────────────────────────────────────────────────────────
+
+/** One page of this account's saved videos, newest first. A failed read throws — it is never
+ *  mistaken for an empty library. */
+export async function listPersonalVideosPage({ limit = 20, cursor = null } = {}) {
+  const options = { sort: "-assembled_at", limit };
+  if (cursor) options.cursor = cursor;
+  const page = await base44.entities.PersonalVideo.filter({}, options);
+  if (Array.isArray(page)) return { items: page, nextCursor: null, hasMore: false };
+  return {
+    items: page?.items || [],
+    nextCursor: page?.next_cursor || null,
+    hasMore: !!page?.has_more,
+  };
+}
+
+/** The record already saved for this montage. A failed lookup throws, so it can never be read
+ *  as "nothing saved yet" and start a second copy. */
+export async function findPersonalVideoForJob(jobId) {
+  if (!jobId) return null;
+  const list = await base44.entities.PersonalVideo.filter({ job_id: jobId });
+  return (list || [])[0] || null;
+}
+
+// ── SAVING ───────────────────────────────────────────────────────────────────
+
 /**
  * Assemble the montage's finished file once, store it privately, and save it to this account.
- * Called automatically when a montage completes; a montage already saved is returned as it is,
- * so nothing is ever assembled or stored twice.
+ * Called automatically when a montage completes, and again by the user's own retry after a
+ * failed assembly — which reuses the footage already generated and costs nothing.
  */
 export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
   if (!job?.id) throw new Error("There is no montage to save.");
   if (!ownerEmail) throw new Error("This montage has no account to be saved to.");
 
+  if (job.personal_video_id) {
+    const saved = await base44.entities.PersonalVideo.get(job.personal_video_id).catch(() => null);
+    if (saved) return saved;
+  }
+
   const existing = await findPersonalVideoForJob(job.id);
-  if (existing) return existing;
+  if (existing) {
+    await base44.entities.ReelGenerationJob.update(job.id, {
+      personal_video_id: existing.id,
+      save_state: "saved",
+      save_error: null,
+    }).catch(() => {});
+    return existing;
+  }
 
-  const { blob, mimeType, durationSeconds } = await assembleMontageVideo(job, { onProgress });
+  await base44.entities.ReelGenerationJob.update(job.id, { save_state: "saving", save_error: null }).catch(() => {});
 
+  let assembled;
+  try {
+    assembled = await assembleMontageVideo(job, { onProgress });
+  } catch (error) {
+    await base44.entities.ReelGenerationJob.update(job.id, {
+      save_state: "failed",
+      save_error: error?.message || "The video could not be assembled.",
+    }).catch(() => {});
+    throw error;
+  }
+
+  const { blob, mimeType, durationSeconds, timing } = assembled;
   const title = defaultTitleForMonth(job.source_month_key);
   const fileName = fileNameFor(title, mimeType);
   const { file_uri } = await base44.integrations.Core.UploadPrivateFile({
     file: new File([blob], fileName, { type: mimeType }),
   });
-  if (!file_uri) throw new Error("The finished video could not be stored.");
+  if (!file_uri) {
+    await base44.entities.ReelGenerationJob.update(job.id, {
+      save_state: "failed",
+      save_error: "The finished video could not be stored.",
+    }).catch(() => {});
+    throw new Error("The finished video could not be stored.");
+  }
 
   const clips = finishedClips(job);
   const monthLabel = job.source_month_label || monthLabelFromKey(job.source_month_key);
@@ -157,32 +284,47 @@ export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
     duration_seconds: Math.round(durationSeconds * 10) / 10,
     photo_count: clips.length,
     thumbnail_url: clips[0]?.image_url || job.thumbnail_url || "",
-    description: `A personal memory montage of ${monthLabel || "a past month"}, made by the account holder from their own photographs and recordings, and assembled on ${readableDate(assembledAt)}. It shows moments that had already happened, not anything taking place now.`,
+    description: monthLabel
+      ? `A personal memory montage of ${monthLabel}: moments recorded in the account holder's world, put together on ${readableDate(assembledAt)} and watched together later.`
+      : "A personal memory montage of moments recorded in the account holder's world, put together and watched together later.",
     characters: charactersFromJob(job),
-    analysis: buildMontageAnalysis(job),
+    analysis: buildMontageAnalysis(job, timing),
     assembled_at: assembledAt,
   });
 
-  await base44.entities.ReelGenerationJob.update(job.id, { personal_video_id: record.id }).catch(() => {});
+  await base44.entities.ReelGenerationJob.update(job.id, {
+    personal_video_id: record.id,
+    save_state: "saved",
+    save_error: null,
+  }).catch(() => {});
+
   return record;
 }
 
 export async function renamePersonalVideo(record, title) {
-  const clean = String(title || "").trim().slice(0, 120);
-  if (!record?.id || !clean) return record;
+  const cleanTitle = String(title || "").trim().slice(0, 120);
+  if (!record?.id || !cleanTitle) return record;
   return await base44.entities.PersonalVideo.update(record.id, {
-    title: clean,
-    video_file_name: fileNameFor(clean, record.mime_type),
+    title: cleanTitle,
+    video_file_name: fileNameFor(cleanTitle, record.mime_type),
   });
 }
 
 /**
- * Remove the saved video. The record is what both libraries read, so removing it removes the
- * montage from both. The original photographs, memories and characters are untouched.
+ * Remove the saved video. The record is what both libraries and the Watch Party read, so removing
+ * it removes the montage from all three. The generation job is marked deleted, so the montage is
+ * never assembled and saved again on its own.
  */
 export async function deletePersonalVideo(record) {
   if (!record?.id) return;
   await base44.entities.PersonalVideo.delete(record.id);
+  if (record.job_id) {
+    await base44.entities.ReelGenerationJob.update(record.job_id, {
+      personal_video_id: null,
+      save_state: "deleted",
+      save_error: null,
+    }).catch(() => {});
+  }
 }
 
 export async function playbackUrlFor(record) {

@@ -153,6 +153,22 @@ function toMontageItem(image) {
     description: image.imageDescription || image.description || image.displayPrompt || "",
     date_label: when ? ET_DAY_LABEL.format(new Date(when)) : "",
     created_date: when,
+    // Everyone actually depicted in the photograph, by canonical id. This is the gallery's own
+    // People in Image information, and it is not the same thing as who supplied the photograph.
+    people_in_image: (Array.isArray(image.subjects) ? image.subjects : [])
+      .filter((subject) => subject?.subject_id)
+      .map((subject) => ({
+        character_id: subject.subject_id,
+        character_name: subject.subject_name || "",
+        subject_type: subject.subject_type || "",
+      })),
+    sender_character_id: image.senderCharacterId || null,
+    sender_name: image.senderName || null,
+    // Where the moment happened, as the gallery recorded it — never where it is being watched.
+    location_name: image.locationName || "",
+    location_id: image.locationId || "",
+    zone_name: image.zoneName || "",
+    recorded_date: when,
     included: true,
     // Animate stays what it always was: offered only where the photograph carries the context
     // the source-locked animation reads. Selection never depends on it.

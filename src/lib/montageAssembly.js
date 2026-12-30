@@ -1,26 +1,30 @@
 /**
  * montageAssembly — turning a finished Memory Montage into one real video file.
  *
- * Until now a completed montage was only ever an ordered list of photographs and generated
- * clips that the montage player rendered on the fly: there was no finished video anywhere, and
- * nothing to keep, download or watch outside the creator.
+ * It assembles the finished file from the footage that already exists: the selected photographs
+ * and the clips that were actually produced, in their established order, with the same captions
+ * and the same full composition. Nothing is regenerated and no generative model is involved.
  *
- * This assembles that finished file from the footage that already exists — the selected
- * photographs and the clips that were actually produced — in their established order, with the
- * same captions, the same held-photograph presentation and the same full composition. Nothing
- * is regenerated and no generative model is involved: every frame comes from an asset the
- * montage already has.
+ * Two rules this file must never break:
  *
- * It runs in the browser because that is where a video can actually be encoded in this stack;
- * there is no server-side encoder. The result is a real video file, uploaded to private storage
- * by the caller and played back from there.
+ *   1. A clip that was generated is never replaced by its photograph. If the footage cannot be
+ *      played here, assembly fails and says which clip failed — the user decides what to do with
+ *      footage they already waited for and paid for.
+ *
+ *   2. A rejected playback request is not a played video. A clip counts as assembled only once
+ *      its own picture has actually advanced, and its real length — not an assumed one — sets
+ *      the timing that the character-facing description is built on.
+ *
+ * It runs in the browser because that is where a video can be encoded in this stack; there is no
+ * server-side encoder.
  */
 
 const WIDTH = 720;
 const HEIGHT = 1280;
 const FPS = 30;
-const STATIC_SECONDS = 3.2; // a photograph, held — the montage player's own slide length
-const ANIMATED_SECONDS = 5; // a generated clip, played then held to its end
+const STILL_SECONDS = 3.2; // a photograph, held — the montage player's own slide length
+const MAX_CLIP_SECONDS = 12; // a guard against a malformed duration, never a presentation choice
+const PLAY_START_TIMEOUT_MS = 12000;
 
 const MIME_CANDIDATES = [
   "video/mp4;codecs=avc1.42E01E",
@@ -30,7 +34,16 @@ const MIME_CANDIDATES = [
   "video/webm",
 ];
 
-/** The container this device can actually record. MP4 where the browser supports it. */
+/** The failure the caller reports: which clip, and why. Never a silent substitution. */
+export class AssemblyFailure extends Error {
+  constructor(message, { clipIndex = null, clip = null } = {}) {
+    super(message);
+    this.name = "AssemblyFailure";
+    this.clipIndex = clipIndex;
+    this.clip = clip;
+  }
+}
+
 export function pickRecorderMime() {
   if (typeof window === "undefined" || !window.MediaRecorder) return null;
   return MIME_CANDIDATES.find((type) => {
@@ -42,12 +55,6 @@ export function pickRecorderMime() {
   }) || "";
 }
 
-/** How long one clip lasts in the finished video. Kept here so the file and its
- *  character-facing timings can never disagree. */
-export function clipSeconds(clip) {
-  return clip?.clip_type === "animated" && clip?.clip_url ? ANIMATED_SECONDS : STATIC_SECONDS;
-}
-
 /** The clips that have actually been produced. A clip the provider has not settled is not
  *  footage and is never assembled. */
 export function finishedClips(job) {
@@ -56,8 +63,8 @@ export function finishedClips(job) {
   );
 }
 
-export function montageDuration(clips) {
-  return (clips || []).reduce((total, clip) => total + clipSeconds(clip), 0);
+export function isAnimatedClip(clip) {
+  return clip?.clip_type === "animated" && !!clip?.clip_url;
 }
 
 function loadImage(url) {
@@ -70,7 +77,6 @@ function loadImage(url) {
   });
 }
 
-/** The whole picture, never cropped: a seated full-body memory stays a seated full-body memory. */
 function drawContained(ctx, media, zoom = 1) {
   const sourceWidth = media.videoWidth || media.naturalWidth || 0;
   const sourceHeight = media.videoHeight || media.naturalHeight || 0;
@@ -125,18 +131,6 @@ function drawCaption(ctx, caption) {
   ctx.textAlign = "start";
 }
 
-function hold(seconds, draw) {
-  return new Promise((resolve) => {
-    const started = performance.now();
-    const step = () => {
-      draw();
-      if ((performance.now() - started) / 1000 >= seconds) return resolve();
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  });
-}
-
 async function renderStill(ctx, image, seconds, caption, index) {
   const started = performance.now();
   const zoomIn = index % 2 === 0;
@@ -151,9 +145,14 @@ async function renderStill(ctx, image, seconds, caption, index) {
     };
     requestAnimationFrame(step);
   });
+  return seconds;
 }
 
-async function renderVideo(ctx, url, seconds, caption) {
+/**
+ * Play one generated clip into the canvas and return the length it actually covered.
+ * Throws when the clip cannot be played or its picture never advances.
+ */
+async function renderVideo(ctx, url, caption, clip, index) {
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
   video.muted = true;
@@ -162,65 +161,90 @@ async function renderVideo(ctx, url, seconds, caption) {
   video.src = url;
 
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("That clip could not be loaded in time.")), 20000);
+    const timer = setTimeout(
+      () => reject(new AssemblyFailure(`The footage for photo ${index + 1} could not be loaded.`, { clipIndex: index, clip })),
+      20000
+    );
     video.onloadeddata = () => { clearTimeout(timer); resolve(); };
-    video.onerror = () => { clearTimeout(timer); reject(new Error("That clip could not be loaded.")); };
+    video.onerror = () => {
+      clearTimeout(timer);
+      reject(new AssemblyFailure(`The footage for photo ${index + 1} could not be loaded.`, { clipIndex: index, clip }));
+    };
   });
 
-  await video.play().catch(() => {});
+  if (!video.videoWidth || !video.videoHeight) {
+    throw new AssemblyFailure(`The footage for photo ${index + 1} has no playable picture.`, { clipIndex: index, clip });
+  }
+
+  // A rejected play() is a failure, not something to ignore.
+  try {
+    await video.play();
+  } catch (_) {
+    throw new AssemblyFailure(`The footage for photo ${index + 1} could not be played.`, { clipIndex: index, clip });
+  }
+
+  // The picture must actually move: a frozen first frame is not assembled footage.
+  const startWait = performance.now();
+  while ((video.currentTime || 0) < 0.05) {
+    if (performance.now() - startWait > PLAY_START_TIMEOUT_MS) {
+      throw new AssemblyFailure(
+        `The footage for photo ${index + 1} did not play, so it was not included.`,
+        { clipIndex: index, clip }
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+
+  const reported = Number(video.duration);
+  const limit = Number.isFinite(reported) && reported > 0.3 ? Math.min(reported, MAX_CLIP_SECONDS) : MAX_CLIP_SECONDS;
   const started = performance.now();
+
   await new Promise((resolve) => {
     const step = () => {
       drawContained(ctx, video);
       drawCaption(ctx, caption);
       const elapsed = (performance.now() - started) / 1000;
-      if (elapsed >= seconds) return resolve();
-      if (video.ended) {
-        // The clip was shorter than its slot: the last frame holds for the remainder.
-        hold(seconds - elapsed, () => { drawContained(ctx, video); drawCaption(ctx, caption); }).then(resolve);
-        return;
-      }
+      if (video.ended || elapsed >= limit) return resolve();
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   });
 
+  const covered = Math.min((performance.now() - started) / 1000, limit);
   video.pause();
   video.removeAttribute("src");
   video.load?.();
+  return covered;
 }
 
 async function renderClip(ctx, clip, index) {
-  const seconds = clipSeconds(clip);
-  if (clip.clip_type === "animated" && clip.clip_url) {
-    try {
-      await renderVideo(ctx, clip.clip_url, seconds, clip.caption);
-      return;
-    } catch (_) {
-      // A clip that cannot be played here is shown as the photograph it came from, so the
-      // montage is still complete and still that person's own footage.
-    }
+  if (isAnimatedClip(clip)) {
+    // Generated footage is included as footage, or assembly fails. It is never swapped for the
+    // photograph it came from.
+    return await renderVideo(ctx, clip.clip_url, clip.caption, clip, index);
   }
-  const image = await loadImage(clip.image_url);
-  await renderStill(ctx, image, seconds, clip.caption, index);
+  const image = await loadImage(clip.image_url).catch(() => {
+    throw new AssemblyFailure(`Photo ${index + 1} could not be loaded.`, { clipIndex: index, clip });
+  });
+  return await renderStill(ctx, image, STILL_SECONDS, clip.caption, index);
 }
 
 /**
  * Assemble the finished montage video.
- * Returns the file itself, ready to upload, plus the length it actually covers.
+ * Returns the file, the length it actually covers, and the real timing of every clip.
  */
 export async function assembleMontageVideo(job, { onProgress } = {}) {
   const clips = finishedClips(job);
-  if (!clips.length) throw new Error("This montage has no finished clips to assemble yet.");
+  if (!clips.length) throw new AssemblyFailure("This montage has no finished clips to assemble yet.");
 
   const mimeType = pickRecorderMime();
-  if (!mimeType) throw new Error("This device cannot produce a video file.");
+  if (!mimeType) throw new AssemblyFailure("This device cannot produce a video file.");
 
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("This device cannot produce a video file.");
+  if (!ctx) throw new AssemblyFailure("This device cannot produce a video file.");
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -230,26 +254,44 @@ export async function assembleMontageVideo(job, { onProgress } = {}) {
   recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
   const stopped = new Promise((resolve) => { recorder.onstop = () => resolve(); });
 
+  const timing = [];
+  let cursor = 0;
+  let failure = null;
+
   recorder.start(500);
   try {
     for (let index = 0; index < clips.length; index += 1) {
-      await renderClip(ctx, clips[index], index);
+      const clip = clips[index];
+      const seconds = await renderClip(ctx, clip, index);
+      timing.push({
+        image_id: clip.image_id || null,
+        index,
+        start: Number(cursor.toFixed(2)),
+        end: Number((cursor + seconds).toFixed(2)),
+        seconds: Number(seconds.toFixed(2)),
+      });
+      cursor += seconds;
       onProgress?.(Math.round(((index + 1) / clips.length) * 100));
     }
+  } catch (error) {
+    failure = error;
   } finally {
     recorder.stop();
     stream.getTracks().forEach((track) => track.stop());
   }
   await stopped;
 
+  if (failure) throw failure;
+
   const container = mimeType.split(";")[0];
   const blob = new Blob(chunks, { type: container });
-  if (!blob.size) throw new Error("The video file could not be produced on this device.");
+  if (!blob.size) throw new AssemblyFailure("The video file could not be produced on this device.");
 
   return {
     blob,
     mimeType: container,
-    durationSeconds: montageDuration(clips),
+    durationSeconds: cursor,
     clipCount: clips.length,
+    timing,
   };
 }

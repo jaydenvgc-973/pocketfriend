@@ -667,6 +667,10 @@ Deno.serve(async (req) => {
           // unless it actually returned a video URL above
           if (clipType !== 'animated') {
             clipResults[i] = {
+              // The moment's own record — its description, the people actually in it, where it
+              // happened and when — travels with the clip through every write, so the finished
+              // video can still say what it shows.
+              ...clipResults[i],
               image_id: imageId,
               image_url: imageUrl,
               clip_url: null,
@@ -878,6 +882,9 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
         : [];
 
       clipResults[i] = {
+        // The moment's own record is carried forward, never rebuilt: who is actually in the
+        // photograph, where it happened, when it happened, and what it shows.
+        ...clipResults[i],
         image_id: imageId,
         image_url: imageUrl,
         clip_url: clipUrl,
