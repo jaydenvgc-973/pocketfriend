@@ -10,20 +10,21 @@ import { recordMomentActivity } from "@/lib/momentActivity";
  * StoryEventReadyWatcher — "Your Story Event Is Ready!"
  *
  * A Story Event generates on its own. This notices the moment one finishes, on whatever page
- * the account happens to be on, and shows the completion notice once per event with both ways
- * of reading it: in place over the current page, or later from the calendar on Moments.
+ * the account happens to be on, and shows the completion notice with both ways of reading it:
+ * in place over the current page, or later from the calendar on Moments.
  *
  * It is driven by the Story Event's own change subscription — the same
  * base44.entities.StoryEvent.subscribe() the Story Event viewer uses. Nothing here runs on a
  * timer, and no records are re-read on a schedule: a notice appears because the event itself
- * changed to complete. One read on arrival catches an event that finished while the app was
+ * changed to complete. One read on arrival catches events that finished while the app was
  * closed; after that, every notice comes from a change.
+ *
+ * EVERY completed event gets its own notice. There is no age limit and no count limit: the
+ * unnotified events wait in a queue and are shown one after another, and an event is only
+ * recorded as notified once its notice has actually been put on screen.
  */
 
 const NOTIFIED_KEY = "story_event_ready_notified_v1";
-// An event this recently finished is worth announcing even if it finished while the app was
-// closed. Anything older is already in the calendar and is not announced on arrival.
-const ANNOUNCE_WINDOW_MS = 30 * 60 * 1000;
 
 function readMap(key) {
   try {
@@ -36,18 +37,19 @@ function readMap(key) {
 
 function writeMap(key, value) {
   try {
-    const entries = Object.entries(value).sort((a, b) => b[1] - a[1]).slice(0, 100);
-    localStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* storage unavailable — the notice simply shows again next time */
   }
 }
 
 export default function StoryEventReadyWatcher() {
-  const [readyEvent, setReadyEvent] = useState(null);
+  // Events whose notice has been shown or is waiting to be shown, oldest completion first.
+  const [queue, setQueue] = useState([]);
   const [viewing, setViewing] = useState(false);
   const [userEmail, setUserEmail] = useState(null);
   const notified = useRef(readMap(NOTIFIED_KEY));
+  const queued = useRef(new Set());
 
   useEffect(() => {
     base44.auth.me()
@@ -55,42 +57,31 @@ export default function StoryEventReadyWatcher() {
       .catch(() => setUserEmail(null));
   }, []);
 
-  /** Announce one completed event, once. Its completion is the activity Moments recognizes. */
+  /** Queue one completed event's notice. Its completion is the activity Moments recognizes. */
   const announce = useCallback((event) => {
-    if (!event?.id || notified.current[event.id]) return;
-    notified.current[event.id] = Date.now();
-    writeMap(NOTIFIED_KEY, notified.current);
+    if (!event?.id || queued.current.has(event.id) || notified.current[event.id]) return;
+    queued.current.add(event.id);
     recordMomentActivity("story_event_completed", {
       subjectId: event.id,
       dedupKey: `story_event_completed::${event.id}`,
       meta: { title: event.title || null },
     });
-    setReadyEvent((current) => current || event);
+    setQueue((current) => [...current, event].sort((a, b) => {
+      const at = (e) => new Date(e.updated_date || e.created_date || 0).getTime();
+      return at(a) - at(b);
+    }));
   }, []);
 
-  // The one read on arrival: an event that finished while the app was closed is still worth
-  // announcing, but only if it finished just now. Everything older waits in the calendar.
+  // The one read on arrival: every completed event this account has not been told about yet,
+  // whenever it finished. Its notice waits its turn in the queue.
   useEffect(() => {
     if (!userEmail) return;
     let cancelled = false;
     base44.entities.StoryEvent
-      .filter({ owner_email: userEmail, status: "complete" }, "-updated_date", 10)
+      .filter({ owner_email: userEmail, status: "complete" }, "-updated_date", 200)
       .then((events) => {
         if (cancelled) return;
-        const now = Date.now();
-        (events || []).forEach((event) => {
-          if (!event?.id) return;
-          const finishedAt = new Date(event.updated_date || event.created_date || 0).getTime();
-          if (!Number.isFinite(finishedAt) || now - finishedAt >= ANNOUNCE_WINDOW_MS) {
-            // Seen, but not announced: it is already waiting in the calendar.
-            if (!notified.current[event.id]) {
-              notified.current[event.id] = now;
-              writeMap(NOTIFIED_KEY, notified.current);
-            }
-            return;
-          }
-          announce(event);
-        });
+        (events || []).forEach((event) => announce(event));
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -109,9 +100,17 @@ export default function StoryEventReadyWatcher() {
     return unsubscribe;
   }, [userEmail, announce]);
 
+  const readyEvent = queue[0] || null;
+
+  /** This notice has been seen: it is recorded as notified only now, and the next one follows. */
   const dismiss = () => {
     setViewing(false);
-    setReadyEvent(null);
+    if (readyEvent?.id) {
+      notified.current[readyEvent.id] = Date.now();
+      writeMap(NOTIFIED_KEY, notified.current);
+      queued.current.delete(readyEvent.id);
+    }
+    setQueue((current) => current.slice(1));
   };
 
   if (!readyEvent) return null;

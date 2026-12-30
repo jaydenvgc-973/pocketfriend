@@ -686,8 +686,30 @@ async function syncOne(base44, email, { retroactive = false } = {}) {
   // is honest: a day the account did not meet the requirement stays unmet.
   const historical = [];
   if (retroactive) {
-    const days = new Set(facts.userMsgs.map((m) => dayKeyOf(new Date(at(m)))));
-    [...days].slice(0, 120).forEach((day) => {
+    // EVERY period the account actually left a record in is examined, and every period it did
+    // is examined in full — there is no fixed number of days or weeks. An objective completed
+    // elsewhere in DigiSideLife (a court case, a finished song, a ride, a story event, a scene,
+    // an event the character attended) belongs to its own day and week, and the account is never
+    // required to have sent a chat message that day for that work to count. The records that
+    // existed before activity tracking did are read directly, so an accomplishment is never
+    // treated as unearned merely because the newer tracking has no entry for it.
+    const days = new Set();
+    const weeks = new Set();
+    const notePeriod = (value) => {
+      const t = new Date(value || 0).getTime();
+      if (!Number.isFinite(t) || t <= 0) return;
+      days.add(dayKeyOf(new Date(t)));
+      weeks.add(weekKeyOf(new Date(t)));
+    };
+    facts.userMsgs.forEach((m) => notePeriod(at(m)));
+    (activities || []).forEach((a) => notePeriod(a.occurred_at || a.created_date));
+    (storyEvents || []).forEach((e) => notePeriod(e.event_date ? `${e.event_date}T12:00:00Z` : e.created_date));
+    (lifeEvents || []).forEach((e) => notePeriod(e.timestamp || e.created_date));
+    (sceneInteractions || []).forEach((i) => notePeriod(i.occurred_at || i.created_date));
+    (eventParticipations || []).forEach((p) => notePeriod(p.participation_date || p.created_date));
+    (achievements || []).forEach((a) => notePeriod(a.unlocked_at || a.created_date));
+
+    [...days].forEach((day) => {
       if (day === today) return;
       const dayActivities = (activities || []).filter((a) => dayKeyOf(new Date(a.occurred_at || a.created_date)) === day);
       const d = computeDaily(facts, day, dayActivities);
@@ -695,8 +717,7 @@ async function syncOne(base44, email, { retroactive = false } = {}) {
         if ((d[id] || 0) >= target) historical.push({ challenge_id: id, type: 'daily', period_key: day, progress: d[id], target });
       });
     });
-    const weeks = new Set(facts.userMsgs.map((m) => weekKeyOf(new Date(at(m)))));
-    [...weeks].slice(0, 40).forEach((week) => {
+    [...weeks].forEach((week) => {
       if (week === thisWeek) return;
       const weekActivities = (activities || []).filter((a) => weekKeyOf(new Date(a.occurred_at || a.created_date)) === week);
       const w = computeWeekly(facts, week, weekActivities, storyEvents || [], lifeEvents, achievements || []);

@@ -499,6 +499,26 @@ IMAGE PROMPTS FOR A BALL
 `;
 
 /**
+ * What is still missing, as one short value. Two attempts that leave exactly the same work
+ * missing have made no progress; a changed value means this generation is still moving forward
+ * and must keep going.
+ */
+function failureFingerprint(failures) {
+  const parts = (failures || []).map((f) => `${f.step}|${f.character_id || ''}`).sort();
+  const text = parts.join(',');
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return `${parts.length}:${(hash >>> 0).toString(16)}`;
+}
+
+/**
+ * How many attempts in a row may leave the work completely unchanged before this event's own
+ * generation is treated as unable to finish. It is a retry bound, never a limit on how much
+ * work may be done: any attempt that makes progress resets it.
+ */
+const NO_PROGRESS_LIMIT = 4;
+
+/**
  * Hand THIS ONE event back to its own generation process, so a run that was interrupted or left
  * required work missing carries on in the background. It is handed to the runtime rather than
  * awaited — a full generation takes minutes. Nothing else is ever examined: this is the event's
@@ -519,10 +539,12 @@ Deno.serve(async (req) => {
   let base44 = null;
   let narrativePersisted = false; // true after Step 1b succeeds — prevents outer catch from setting 'failed'
   const requiredFailures = []; // tracks REQUIRED effect failures — prevents premature 'complete'
-  // How many times this same generation has already continued itself. It lives in the event's
-  // own record, so the continuation is bounded and stops on its own — never an endless chain.
+  // How many times this generation has continued itself, and how many of those attempts ended
+  // with exactly the same work still missing. Both live in the event's own record, so the chain
+  // is driven by whether it is making progress — never by an arbitrary count.
   let continuationCount = 0;
-  const MAX_CONTINUATIONS = 3;
+  let sameFailureCount = 0;
+  let previousFailureFingerprint = '';
   try {
     base44 = createClientFromRequest(req);
     const body = await req.json();
@@ -545,9 +567,10 @@ Deno.serve(async (req) => {
     // A run that finishes with required work still missing hands the same event back to itself,
     // so an interrupted or partly failed event carries on in the background until it is whole.
     // The number of continuations is read from the event's own record, so the chain ends.
-    continuationCount = Number(
-      (String(event.generation_error || '').match(/\[continuation (\d+) of \d+\]/) || [])[1] || 0,
-    );
+    const previousError = String(event.generation_error || '');
+    continuationCount = Number((previousError.match(/\[attempt (\d+)\]/) || [])[1] || 0);
+    sameFailureCount = Number((previousError.match(/\[same (\d+)\]/) || [])[1] || 0);
+    previousFailureFingerprint = (previousError.match(/\[fp ([0-9a-f]+)\]/) || [])[1] || '';
 
     // ── IDEMPOTENT RE-ENTRY DETECTION ──────────────────────────────────────────
     // Canonical evidence of completed core narrative persistence:
@@ -2106,15 +2129,30 @@ Deno.serve(async (req) => {
       const failSummary = requiredFailures.map(f =>
         `${f.step}${f.character_id ? `(${f.character_id})` : ''}${f.count ? `[${f.count}]` : ''}: ${f.error || 'verification failed'}`
       ).join('; ');
-      const nextContinuation = continuationCount + 1;
-      const willContinue = nextContinuation <= MAX_CONTINUATIONS;
-      await base44.asServiceRole.entities.StoryEvent.update(eventId, {
-        status: 'generating',
-        generation_error: `Required effects incomplete: ${failSummary}${willContinue ? ` [continuation ${nextContinuation} of ${MAX_CONTINUATIONS}]` : ''}`,
-      });
-      console.warn(`[generateStoryEvent] ⏳ COMMIT GATE BLOCKED: event ${eventId} remains 'generating' — ${requiredFailures.length} required effect failure(s): ${failSummary}`);
-      // The same event, continued by its own generation process — not a sweep of anyone else's.
-      if (willContinue) scheduleSelfContinuation(base44, eventId);
+      // Whether this event carries on is decided by PROGRESS, not by a count. An attempt that
+      // leaves different work missing has moved forward and continues; only attempts that
+      // change nothing at all can end the chain.
+      const fingerprint = failureFingerprint(requiredFailures);
+      const same = fingerprint === previousFailureFingerprint ? sameFailureCount + 1 : 0;
+      const attempt = continuationCount + 1;
+      if (same >= NO_PROGRESS_LIMIT) {
+        // The same work has been missing through several attempts: this generation is no
+        // longer making progress, so the event is not left claiming to be running. Everything
+        // it produced is kept and stays readable, and the existing recovery control finishes it.
+        await base44.asServiceRole.entities.StoryEvent.update(eventId, {
+          status: 'failed',
+          generation_error: `Generation stopped after ${attempt} attempt(s) with the same work still missing: ${failSummary} [attempt ${attempt}] [same ${same}] [fp ${fingerprint}]`,
+        });
+        console.warn(`[generateStoryEvent] ⛔ GENERATION SETTLED: event ${eventId} could not finish — ${failSummary}`);
+      } else {
+        await base44.asServiceRole.entities.StoryEvent.update(eventId, {
+          status: 'generating',
+          generation_error: `Required effects incomplete: ${failSummary} [attempt ${attempt}] [same ${same}] [fp ${fingerprint}]`,
+        });
+        console.warn(`[generateStoryEvent] ⏳ COMMIT GATE BLOCKED: event ${eventId} continues — ${requiredFailures.length} required effect failure(s): ${failSummary}`);
+        // The same event, continued by its own generation process — not a sweep of anyone else's.
+        scheduleSelfContinuation(base44, eventId);
+      }
     }
 
     return Response.json({
@@ -2164,16 +2202,23 @@ Deno.serve(async (req) => {
       // Case B: downstream effect crashed after narrative persisted.
       // Preserve narrative + successful effects. Surface the exact failure.
       // Stay 'generating' for idempotent re-entry.
-      const nextContinuation = continuationCount + 1;
-      const willContinue = nextContinuation <= MAX_CONTINUATIONS;
+      const reason = error.message || 'unknown error';
+      const fingerprint = failureFingerprint([{ step: `UncaughtEffect:${reason}` }]);
+      const same = fingerprint === previousFailureFingerprint ? sameFailureCount + 1 : 0;
+      const attempt = continuationCount + 1;
       try {
-        await base44.asServiceRole.entities.StoryEvent.update(eventId, {
-          status: 'generating',
-          generation_error: `Downstream effect error: ${error.message || 'unknown error'}${willContinue ? ` [continuation ${nextContinuation} of ${MAX_CONTINUATIONS}]` : ''}`,
-        });
+        await base44.asServiceRole.entities.StoryEvent.update(eventId, same >= NO_PROGRESS_LIMIT
+          ? {
+            status: 'failed',
+            generation_error: `Generation stopped after ${attempt} attempt(s) with the same failure: ${reason} [attempt ${attempt}] [same ${same}] [fp ${fingerprint}]`,
+          }
+          : {
+            status: 'generating',
+            generation_error: `Downstream effect error: ${reason} [attempt ${attempt}] [same ${same}] [fp ${fingerprint}]`,
+          });
       } catch (_) {}
       // The narrative exists; the missing work is finished by this event's own continuation.
-      if (willContinue) scheduleSelfContinuation(base44, eventId);
+      if (same < NO_PROGRESS_LIMIT) scheduleSelfContinuation(base44, eventId);
     }
     return Response.json({ error: error.message, narrativePersisted }, { status: 500 });
   }
