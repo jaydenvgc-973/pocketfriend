@@ -20,7 +20,9 @@
  * Base44 has no local GPU runtime. ComfyUI cannot run inside Base44.
  * The ComfyUI provider is a bridge to an external server you must host yourself.
  */
-import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+// The AI Gateway (base44.asServiceRole.aiGateway) is part of the SDK this app uses; the pinned
+// 0.8.25 build predates it, which is why the frame-controlled request could not be made.
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.75';
 
 /**
  * How many runs in a row may produce no new clip before this montage's own generation is
@@ -166,7 +168,11 @@ Deno.serve(async (req) => {
     // ── RESUME POINT ──────────────────────────────────────────────────────────
     // A clip that is already finished is kept exactly as it was recorded and is never generated
     // again. Only the work that has not been done is done.
-    const isFinishedClip = (c) => !!c && !!c.status && c.status !== 'pending';
+    // A clip is finished only once the provider has settled it. A request that has been submitted
+    // and is still rendering is NOT finished: it keeps its provider job id and is settled by a
+    // later run, and it never counts toward progress, completion or the montage's assembly.
+    const UNFINISHED_STATUSES = new Set(['pending', 'video_submitted', 'video_pending']);
+    const isFinishedClip = (c) => !!c && !!c.status && !UNFINISHED_STATUSES.has(c.status);
     const previousRows = Array.isArray(job.clip_results) ? job.clip_results : [];
     // The montage's own plan: every clip in its own order, each with its animate choice and
     // caption. A clip that is already finished keeps its recorded result, and a clip that has
@@ -900,9 +906,10 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
           // The output's own fidelity, which only the fidelity check can establish.
           output_fidelity: 'unverified',
         },
-        // The provider's own record of this clip, so a hand-off never pays for it twice.
-        provider_job_id: providerJobId || clipResults[i]?.provider_job_id || null,
-        provider_credits: providerCredits ?? clipResults[i]?.provider_credits ?? null,
+        // The provider's own record of this clip was already carried over above, so a hand-off
+        // never pays for the same clip twice.
+        provider_job_id: clipResults[i]?.provider_job_id || null,
+        provider_credits: clipResults[i]?.provider_credits ?? null,
       };
 
       // Real progress: the share of this montage's clips that now exist.

@@ -383,7 +383,7 @@ export default function MemoryReelCreator() {
         const complete = jobs.find(j => j.status === 'complete');
         const stopped = jobs.find(j =>
           j.status === 'failed' &&
-          (j.clip_results || []).some(c => c?.status && c.status !== 'pending')
+          (j.clip_results || []).some(c => c?.status && !['pending', 'video_submitted', 'video_pending'].includes(c.status))
         );
         const job = inProgress || complete || stopped;
         if (!job) return;
@@ -832,7 +832,8 @@ export default function MemoryReelCreator() {
     // generated footage, or a finished photo slide. 'pending' means it has not been produced yet.
     const totalClips = (activeJob.selected_image_urls || []).length || clips.length;
     const playableClips = (activeJob.clip_results || []).filter(
-      c => c?.image_url && c.status && c.status !== 'pending'
+      // A clip the provider has not settled yet is not playable footage and is not counted.
+      c => c?.image_url && c.status && !['pending', 'video_submitted', 'video_pending'].includes(c.status)
     );
     const playableShare = totalClips > 0 ? playableClips.length / totalClips : 0;
     // The preview opens once at least a quarter of this montage is actually playable.
