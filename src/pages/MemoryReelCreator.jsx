@@ -503,6 +503,8 @@ export default function MemoryReelCreator() {
         clip_type: 'static',
         animate: item.animate && !!(item.full_prompt),
         caption: item.caption || '',
+        // The photograph's own account of what is happening in it directs the animation.
+        description: item.description || '',
         status: 'pending',
       }));
 
@@ -889,7 +891,7 @@ export default function MemoryReelCreator() {
                   <div className="flex items-center justify-between px-4 py-2 border-b border-primary/20">
                     <div className="flex items-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
-                      <span className="text-xs font-semibold text-primary">Previewing partial reel</span>
+                      <span className="text-xs font-semibold text-primary">Previewing partial montage</span>
                     </div>
                     <p className="text-[10px] text-muted-foreground">Rest still generating…</p>
                   </div>

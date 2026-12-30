@@ -59,10 +59,12 @@ function SlideFrame({ clip, index, isActive, onEnded }) {
           animate={isActive ? { scale: effect.style.scale[1], x: effect.style.x[1], y: effect.style.y[1] } : {}}
           transition={{ duration: SLIDE_DURATION / 1000, ease: "linear" }}
         >
+          {/* The photograph is shown whole inside the vertical montage frame. Cropping it to fill
+              a 9:16 box is what turned seated, full-body memories into facial close-ups. */}
           <img
             src={clip.image_url}
             alt={`Slide ${index + 1}`}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-contain"
             draggable={false}
           />
         </motion.div>

@@ -147,6 +147,10 @@ function toMontageItem(image) {
     avatar_url: null,
     prompt_preview: prompt ? String(prompt).slice(0, 120) : null,
     full_prompt: prompt ? String(prompt) : null,
+    // What the photograph itself shows, as the gallery describes it. The animation is directed
+    // from this — it is the account of what is happening in the photograph, not an appearance
+    // description to rebuild the person from.
+    description: image.imageDescription || image.description || image.displayPrompt || "",
     date_label: when ? ET_DAY_LABEL.format(new Date(when)) : "",
     created_date: when,
     included: true,

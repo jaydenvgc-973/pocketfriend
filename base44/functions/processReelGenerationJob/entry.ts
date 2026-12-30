@@ -2,7 +2,8 @@
  * processReelGenerationJob
  *
  * Source-Lock Rule:
- * - Every animated clip uses the selected image as existing_image_urls source frame.
+ * - Every animated clip sends the selected photograph as the clip's explicit first frame
+ *   through the AI Gateway, so the video starts on the actual memory.
  * - GenerateVideo is called with the source image as reference — NOT a freeform prompt.
  * - Static slides are kept as-is with no AI replacement.
  * - Validation checks that clip_results length == selected_image_ids length.
@@ -27,6 +28,31 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
  * done: any run that produces a clip resets it.
  */
 const NO_PROGRESS_LIMIT = 4;
+
+/**
+ * The model that animates a photograph. It must accept the photograph as an explicit first
+ * frame — that is what keeps the memory itself on screen instead of a description of it.
+ */
+const ANIMATION_MODEL = 'veo_3_1_fast';
+const ANIMATION_SECONDS = 4;
+const ANIMATION_RESOLUTION = '720p';
+
+/**
+ * What the photograph does, written from the photograph's own description. The photograph
+ * already supplies the person, the clothing, the place and the framing, so the instruction only
+ * says what continues to happen in it and never describes anyone's appearance.
+ */
+function buildMotionPrompt(description, caption) {
+  const moment = String(description || caption || '').trim();
+  const lines = [
+    'Animate this photograph. The photograph is the first frame: keep the same person, the same face and hair, the same clothing, the same place, the same framing and the same camera position throughout.',
+    moment
+      ? `What is happening in the photograph, and what continues: ${moment}`
+      : 'The moment in the photograph continues naturally and quietly.',
+    'Only the movement this moment implies. Do not add people, do not change the setting, do not move the camera, do not introduce effects, particles or light that the photograph does not show.',
+  ];
+  return lines.join(' ');
+}
 
 /** The real share of the montage that exists. Assembly and validation finish the last part. */
 function progressPercent(completed, total) {
@@ -65,14 +91,34 @@ function estimateRemaining(job, completed, total, paceMsPerClip = 0) {
  * background after this run ends. It is handed to the runtime rather than awaited — the rest of
  * a montage takes minutes. Nothing else is ever examined: this is the job's own continuation.
  */
-function scheduleSelfContinuation(base44, jobId) {
+async function scheduleSelfContinuation(base44, jobId, req) {
   const next = base44.asServiceRole.functions
     .invoke('processReelGenerationJob', { job_id: jobId })
     .catch((err) => console.warn(`[ReelJob] continuation ${jobId}: ${err?.message}`));
   if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
     EdgeRuntime.waitUntil(next);
   }
-  return next;
+  // The hand-off is what keeps the montage going, so this run stays alive until the next one has
+  // been accepted instead of returning and risking that the request never leaves. It does not
+  // wait for the next run to finish: the rest of the work belongs to that run.
+  const outcome = await Promise.race([
+    next.then(() => 'accepted').catch(() => 'failed'),
+    new Promise((resolve) => setTimeout(() => resolve('running'), 4000)),
+  ]);
+  if (outcome !== 'failed') return true;
+
+  // The hand-off itself did not leave, so it is made again against the function's own endpoint,
+  // with the same authority the montage was started with. The next run's lease means a hand-off
+  // that did arrive is never worked on twice.
+  const auth = req?.headers?.get('authorization') || null;
+  if (!auth || !req?.url) return false;
+  const endpoint = new URL('/functions/processReelGenerationJob', req.url).toString();
+  await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: auth },
+    body: JSON.stringify({ job_id: jobId }),
+  }).catch((err) => console.warn(`[ReelJob] continuation fetch ${jobId}: ${err?.message}`));
+  return true;
 }
 
 Deno.serve(async (req) => {
@@ -161,9 +207,9 @@ Deno.serve(async (req) => {
     let animationProvider;
     if (!useExperimentalIdentityAnimation) {
       animationProvider = {
-        id: 'base44_generate_video',
+        id: 'ai_gateway_frame_control',
         ready: true,
-        reason: 'Default Base44 GenerateVideo provider. useExperimentalIdentityAnimation=false.',
+        reason: `AI Gateway ${ANIMATION_MODEL} at ${ANIMATION_SECONDS}s ${ANIMATION_RESOLUTION}, with the selected photograph submitted as the clip's explicit first frame (frame_type: first_frame).`,
       };
     } else if (!comfyuiServerUrl) {
       animationProvider = {
@@ -269,6 +315,9 @@ Deno.serve(async (req) => {
 
     const runStartedAt = Date.now();
     const RUN_BUDGET_MS = 35000;
+    // One clip can take a while on its own, so a run is bounded by how many clips it produces as
+    // well as by time. That keeps every run short enough to reach its own hand-off.
+    const MAX_CLIPS_PER_RUN = 2;
     let producedThisRun = 0;
     // This run's own observed pace, so the remaining time follows the work actually happening.
     const paceMs = () => (producedThisRun > 0 ? (Date.now() - runStartedAt) / producedThisRun : 0);
@@ -278,6 +327,7 @@ Deno.serve(async (req) => {
       if (i < firstUnfinished) continue;
       // Enough real work for this run: the rest belongs to the next one.
       if (producedThisRun > 0 && Date.now() - runStartedAt > RUN_BUDGET_MS) break;
+      if (producedThisRun >= MAX_CLIPS_PER_RUN) break;
       // ── CANCELLATION CHECK: re-read the job before each clip to respect user cancel ──
       try {
         const freshJob = await jobsEntity.get(job.id);
@@ -703,112 +753,108 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
           }
         }
 
-        const motionOptions = [
-          'subtle chest rise-and-fall breathing, gentle eye blink, soft eyelid flutter',
-          'hair strands shift from a barely perceptible breeze, body completely still',
-          'eyes track slowly left then return forward, head micro-turns by 5 degrees',
-          'corners of mouth relax into a barely visible exhale, ambient light shimmer on skin',
-          'shoulder weight shifts 2–3 degrees, fingers rest naturally, background depth breathes',
-        ];
-        const motion = motionOptions[i % motionOptions.length];
+        // ── FRAME-CONTROLLED ANIMATION ────────────────────────────────────────
+        // The photograph itself is submitted as the clip's first frame through the AI Gateway,
+        // so the video begins on the actual memory instead of being described to a text-to-video
+        // model. The clip's own Media Gallery description supplies what is happening in it; no
+        // generic motion list and no appearance reconstruction is applied.
+        const motionPrompt = buildMotionPrompt(clipResults[i]?.description, caption);
+        let providerJobId = clipResults[i]?.provider_job_id || null;
+        let providerCredits = clipResults[i]?.provider_credits || null;
 
-        const charId = msgRecord?.character_id || null;
-        const charAppearance = charId ? characterAppearanceCache[charId] : null;
-        const identityAnchor = charAppearance?.fingerprint
-          ? `Subject identity locked to: ${charAppearance.fingerprint}.`
-          : '';
-
-        const animPrompt = [
-          `IMAGE-TO-VIDEO: The attached image is frame 1. Do not regenerate it. Do not reinterpret it. Do not replace the person.`,
-          `The person photographed in the source image is the ONLY subject. Their face, skin tone, hair, eyes, body shape, clothing, and background must remain pixel-consistent with the source image throughout every frame of the video.`,
-          `This is NOT a creative reinterpretation. This is NOT an AI recreation. This is physical animation of the exact photographed person.`,
-          `Apply ONLY: ${motion}. These are subtle physics-based motions layered on top of the frozen source frame.`,
-          identityAnchor,
-          `FORBIDDEN: generating a new person, replacing the face, changing skin tone, changing hair, changing clothing, changing the background. Any deviation from the source image appearance is a failure.`,
-          `Output: vertical 9:16, smooth, cinematic, 4 seconds.`,
-        ].filter(Boolean).join(' ');
-
-        let identityValidation = null;
-        let attemptsMade = 0;
-
-        // ── ATTEMPT 1 ─────────────────────────────────────────────────────────
         try {
-          const result = await base44.integrations.Core.GenerateVideo({
-            prompt: animPrompt,
-            duration: 4,
-            aspect_ratio: '9:16',
-            existing_image_urls: [imageUrl],
-          });
-          attemptsMade++;
+          const gw = base44.asServiceRole.aiGateway.connection();
+          const gwHeaders = { ...gw.headers, Authorization: `Bearer ${gw.token}`, 'Content-Type': 'application/json' };
 
-          if (result?.url) {
-            // Validate identity before accepting
-            identityValidation = await validateIdentityPreservation(imageUrl, result.url);
-            if (identityValidation.preserved) {
-              clipUrl = result.url;
-              clipType = 'animated';
-              clipStatus = 'success';
-              console.log(`[ReelJob] Clip ${i+1}: identity PRESERVED (confidence=${identityValidation.confidence}). Accepted.`);
-            } else {
-              // Identity drifted — try once more with stronger prompt
-              console.warn(`[ReelJob] Clip ${i+1}: identity DRIFT detected on attempt 1. Reason: ${identityValidation.reason}. Retrying.`);
-              warnings.push(`Clip ${i + 1}: attempt 1 drifted identity (${identityValidation.reason}) — retrying.`);
-
-              const retryPrompt = [
-                `IMAGE-TO-VIDEO STRICT: The attached image IS the subject. Do NOT generate a new person. Do NOT change the face, skin color, hair, body type, or clothing.`,
-                `The subject in the output video must be visually identical to the person in the attached image — same face structure, same eyes, same nose, same mouth, same skin tone, same hair.`,
-                identityAnchor,
-                `Apply only this minimal motion: ${motion}. No identity changes. No actor replacement. The photo subject must animate, not be replaced. Vertical 9:16.`,
-              ].filter(Boolean).join(' ');
-
-              let retryUrl = null;
-              try {
-                const retryResult = await base44.integrations.Core.GenerateVideo({
-                  prompt: retryPrompt,
-                  duration: 4,
-                  aspect_ratio: '9:16',
-                  existing_image_urls: [imageUrl],
-                });
-                attemptsMade++;
-                retryUrl = retryResult?.url || null;
-              } catch (_) {}
-
-              if (retryUrl) {
-                const retryValidation = await validateIdentityPreservation(imageUrl, retryUrl);
-                if (retryValidation.preserved) {
-                  clipUrl = retryUrl;
-                  clipType = 'animated';
-                  clipStatus = 'success_retry';
-                  identityValidation = retryValidation;
-                  console.log(`[ReelJob] Clip ${i+1}: retry identity PRESERVED. Accepted.`);
-                } else {
-                  // Both attempts drifted — fail this clip visibly, do NOT accept the video
-                  clipType = 'static';
-                  clipStatus = 'identity_drift_rejected';
-                  clipError = `Animation failed: generated video did not preserve the source person. ${retryValidation.reason}`;
-                  identityValidation = retryValidation;
-                  warnings.push(`WARN: Clip ${i + 1}: identity drift on both attempts — video rejected. The animation provider generated a different person instead of animating the source image subject. Using static slide. Details: ${retryValidation.reason}`);
-                  console.error(`[ReelJob] Clip ${i+1}: identity drift on BOTH attempts. Rejecting video. Reason: ${retryValidation.reason}`);
-                }
-              } else {
-                // Retry returned no URL
-                clipType = 'static';
-                clipStatus = 'identity_drift_rejected';
-                clipError = `Animation failed: attempt 1 drifted identity and retry returned no video.`;
-                warnings.push(`WARN: Clip ${i + 1}: identity drift on attempt 1, retry returned no video — static slide used.`);
-              }
+          if (!providerJobId) {
+            // Submitted exactly once for this clip. Its identity is kept on the clip row, so a
+            // later run — or a hand-off to the next run — settles this same request instead of
+            // paying for the clip again.
+            const createRes = await fetch(`${gw.baseURL}/videos`, {
+              method: 'POST',
+              headers: gwHeaders,
+              body: JSON.stringify({
+                model: ANIMATION_MODEL,
+                prompt: motionPrompt,
+                seconds: ANIMATION_SECONDS,
+                resolution: ANIMATION_RESOLUTION,
+                aspect_ratio: '9:16',
+                generate_audio: false,
+                frame_images: [
+                  { type: 'image_url', image_url: { url: imageUrl }, frame_type: 'first_frame' },
+                ],
+              }),
+            });
+            const created = await createRes.json().catch(() => null);
+            if (!createRes.ok || !created?.id) {
+              throw new Error(created?.error?.message || `The animation request was refused (${createRes.status}).`);
             }
-          } else {
+            providerJobId = created.id;
+            clipResults[i] = {
+              ...clipResults[i],
+              provider_job_id: providerJobId,
+              provider_model: ANIMATION_MODEL,
+              provider_submitted_at: new Date().toISOString(),
+              status: 'video_submitted',
+              clip_type: 'video_pending',
+            };
+            await jobsEntity.update(job.id, {
+              clip_results: clipResults,
+              updated_at: new Date().toISOString(),
+            });
+          }
+
+          // This clip's own request is followed until it settles, or until this run has done its
+          // share of the waiting. Nothing is submitted a second time while it is still running.
+          let settled = null;
+          const settleDeadline = runStartedAt + RUN_BUDGET_MS + 20000;
+          while (Date.now() < settleDeadline) {
+            const pollRes = await fetch(`${gw.baseURL}/videos/${providerJobId}`, { headers: gwHeaders });
+            const video = await pollRes.json().catch(() => null);
+            if (!video) break;
+            if (video.status === 'completed' || video.status === 'failed') { settled = video; break; }
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+          }
+
+          if (settled?.status === 'completed' && settled.url) {
+            clipUrl = settled.url;
+            clipType = 'animated';
+            // The provider finished and returned footage. Whether that footage actually keeps the
+            // photograph's person and place is a separate question, answered by the fidelity
+            // check — it is never assumed from a completed request or a playable URL.
+            clipStatus = 'animated_unverified';
+            providerCredits = settled.usage?.base44_credits ?? null;
+          } else if (settled?.status === 'failed') {
             clipType = 'static';
-            clipStatus = 'fallback_no_url';
-            warnings.push(`Clip ${i + 1}: animation returned no URL — static slide used.`);
+            clipStatus = 'animation_failed';
+            clipError = settled.error?.message || 'The animation request failed.';
+            warnings.push(`WARN: Clip ${i + 1}: the animation request failed — the photograph itself is used. ${clipError}`);
+          } else {
+            // Still rendering: this run ends and the montage's own continuation settles it next.
+            clipResults[i] = {
+              ...clipResults[i],
+              status: 'video_pending',
+              clip_type: 'video_pending',
+            };
+            await jobsEntity.update(job.id, {
+              clip_results: clipResults,
+              updated_at: new Date().toISOString(),
+            });
+            break;
           }
         } catch (err) {
           clipType = 'static';
           clipStatus = 'fallback_error';
           clipError = err.message;
-          warnings.push(`Clip ${i + 1}: animation failed — static slide used (${err.message}).`);
+          warnings.push(`WARN: Clip ${i + 1}: animation could not be started — the photograph itself is used (${err.message}).`);
         }
+
+        clipResults[i] = {
+          ...clipResults[i],
+          provider_job_id: providerJobId,
+          provider_credits: providerCredits,
+          provider_model: providerJobId ? ANIMATION_MODEL : clipResults[i]?.provider_model || null,
+        };
       } else if (shouldAnimate && !imageUrl) {
         // Missing source image — do not animate; do not invent a person
         clipType = 'static';
@@ -846,8 +892,17 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
           original_prompt: originalPrompt || null,
           character_reference_urls: characterReferenceUrls,
           character_fingerprint: charAppearanceForClip?.fingerprint || null,
-          identity_confidence: charAppearanceForClip?.fingerprint ? 'high' : (imageUrl ? 'source_only' : 'low'),
+          // What reference material existed for this clip. It says nothing about the footage:
+          // a fingerprint being available never means the generated video kept that person.
+          reference_available: charAppearanceForClip?.fingerprint
+            ? 'character_fingerprint'
+            : (imageUrl ? 'source_photograph_only' : 'none'),
+          // The output's own fidelity, which only the fidelity check can establish.
+          output_fidelity: 'unverified',
         },
+        // The provider's own record of this clip, so a hand-off never pays for it twice.
+        provider_job_id: providerJobId || clipResults[i]?.provider_job_id || null,
+        provider_credits: providerCredits ?? clipResults[i]?.provider_credits ?? null,
       };
 
       // Real progress: the share of this montage's clips that now exist.
@@ -906,7 +961,7 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
         estimated_time_remaining: estimateRemaining(job, doneClips, totalClips, paceMs()),
         updated_at: new Date().toISOString(),
       });
-      scheduleSelfContinuation(base44, job.id);
+      await scheduleSelfContinuation(base44, job.id, req);
       return Response.json({
         status: 'animating',
         completed_clips: doneClips,
