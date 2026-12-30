@@ -381,6 +381,18 @@ Deno.serve(async (req) => {
       }
     }
 
+    // 5. Court cases the user made public for reporting. The case's own description and the
+    //    summary of what has happened in it are the material, so the paper can report a
+    //    proceeding while it is still under way as well as its later developments. A case
+    //    the user did not make public has no record and is never read here.
+    let qualifyingCourtCases = [];
+    try {
+      const courtCases = await base44.asServiceRole.entities.CourtCaseRecord.filter(
+        { is_public: true }, '-updated_at', 50
+      );
+      qualifyingCourtCases = (courtCases || []).filter(c => c?.is_public === true);
+    } catch (_) { /* non-fatal */ }
+
     // ── LOAD PREVIOUSLY REPORTED STORY IDS ───────────────────────────────
     const allEditions = await base44.asServiceRole.entities.WeeklyPublication.list('-edition_date', 50);
     const previouslyReportedIds = new Set();
@@ -414,9 +426,10 @@ Deno.serve(async (req) => {
       const hasNewerMaterial =
         qualifyingStoryEvents.some(e => new Date(e.updated_date || e.created_date).getTime() > existingPublishedMs) ||
         qualifyingPublicRecords.some(r => new Date(r.designated_at).getTime() > existingPublishedMs) ||
-        qualifyingParticipations.some(p => new Date(p.participation_date).getTime() > existingPublishedMs);
+        qualifyingParticipations.some(p => new Date(p.participation_date).getTime() > existingPublishedMs) ||
+        qualifyingCourtCases.some(c => new Date(c.updated_at || c.created_date).getTime() > existingPublishedMs);
 
-      if (existing && !hasNewerMaterial && qualifyingStoryEvents.length === 0 && qualifyingPublicRecords.length === 0 && qualifyingParticipations.length === 0) {
+      if (existing && !hasNewerMaterial && qualifyingStoryEvents.length === 0 && qualifyingPublicRecords.length === 0 && qualifyingParticipations.length === 0 && qualifyingCourtCases.length === 0) {
         return Response.json({ success: true, message: 'No new material since last edition', edition: existing, created: false, up_to_date: true });
       }
     }
@@ -485,6 +498,23 @@ Deno.serve(async (req) => {
         character_name: p.character_name,
         participation_type: p.participation_type,
         notes: p.notes,
+      });
+    }
+
+    for (const c of qualifyingCourtCases) {
+      allMaterial.push({
+        type: 'court_case',
+        id: c.case_id || c.id,
+        title: c.label || `${c.case_type || 'Court'} case`,
+        event_date: (c.updated_at || c.created_date || '').slice(0, 10) || null,
+        venue: c.location_name || null,
+        description: `A court case at ${c.location_name || 'the courthouse'}. The case: ${c.description || ''}`,
+        narrative: c.summary || null,
+        // Only people with a real character record are listed, so the paper can name exactly
+        // who took part and nobody else.
+        participants: (c.assignments || [])
+          .filter((a) => a?.characterId && !String(a.characterId).startsWith('npc_court_'))
+          .map((a) => ({ id: a.characterId, name: a.name })),
       });
     }
 

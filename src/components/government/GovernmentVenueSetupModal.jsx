@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import GovernmentModalShell from "./GovernmentModalShell";
 import GovernmentCharacterPicker from "./GovernmentCharacterPicker";
@@ -52,6 +53,9 @@ export default function GovernmentVenueSetupModal({
   location,
   characters = [],
   currentUser = null,
+  // A case already under way. Opening the setup on it shows its own information and role
+  // assignments so they can be filled or changed — it never begins a second case.
+  activeCase = null,
   onClose,
   onBegin,
 }) {
@@ -69,6 +73,12 @@ export default function GovernmentVenueSetupModal({
 
   const [crossAccount, setCrossAccount] = useState([]);
 
+  // Cases this court has saved for continuation, and the one being continued. The public
+  // option is off unless the user turns it on.
+  const [pausedCases, setPausedCases] = useState([]);
+  const [resumed, setResumed] = useState(null);
+  const [publicCase, setPublicCase] = useState(false);
+
   // Roles this user chose themselves. An automatic selection never replaces one of these.
   const manualRolesRef = useRef(new Set());
 
@@ -79,10 +89,20 @@ export default function GovernmentVenueSetupModal({
     setSpouseA("");
     setSpouseB("");
     setWitnessIds([]);
+    setResumed(null);
+    setPublicCase(false);
+    // A case already under way opens with its own information and role assignments.
+    if (venueType === "courthouse" && activeCase) {
+      setCaseType(activeCase.case_type || "criminal");
+      setDescription(activeCase.description || "");
+      setRoles(activeCase.roles || {});
+      setPublicCase(activeCase.public_case === true);
+      return;
+    }
     setCaseType("criminal");
     setDescription("");
     setRoles({});
-  }, [open, venueType]);
+  }, [open, venueType, activeCase?.case_id]);
 
   // A regular NPC is a real character record with a real presence — living somewhere,
   // holding a job, physically in places. Its NPC type is never a reason to be missing
@@ -170,6 +190,22 @@ export default function GovernmentVenueSetupModal({
     return () => { cancelled = true; };
   }, [open, myEmail, eligibleKey]);
 
+  // The cases this court has saved for continuation, offered so one can be selected and
+  // continued. Nothing is saved automatically: a case appears here only because the user
+  // paused it.
+  useEffect(() => {
+    if (!open || !isCourthouse || !location?.id || !myEmail) { setPausedCases([]); return; }
+    let cancelled = false;
+    setPausedCases([]);
+    base44.entities.CourtCaseRecord.filter(
+      { owner_email: myEmail, location_id: location.id, status: "paused" },
+      "-paused_at", 20
+    )
+      .then((rows) => { if (!cancelled) setPausedCases(rows || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, isCourthouse, location?.id, myEmail]);
+
   const crossPool = useMemo(() => {
     const seen = new Set();
     const list = [];
@@ -184,6 +220,37 @@ export default function GovernmentVenueSetupModal({
     );
   }, [crossAccount, otherOwnedCharacters, staffPool]);
 
+  // The identity of everyone this setup offered, so a person the user assigned holds that role
+  // even when they are not in the scene's own roster.
+  const rolePeople = useMemo(() => {
+    const people = {};
+    [...ownCharacters, ...crossPool, ...staffPool].forEach((c) => {
+      if (!c?.id) return;
+      people[c.id] = {
+        id: c.id,
+        name: c.name,
+        owner_email: c.owner_email || c.account_email || null,
+        avatar_url: c.avatar_url || null,
+      };
+    });
+    return people;
+  }, [ownCharacters, crossPool, staffPool]);
+
+  // A paused case carries its original description and a summary of what happened in the
+  // earlier proceedings, so the case reads as one continuing matter. Who takes part is chosen
+  // again with the same controls.
+  const selectPausedCase = (file) => {
+    manualRolesRef.current = new Set();
+    setCaseType(file.case_type || "criminal");
+    setDescription([
+      file.description || "",
+      file.summary ? `What happened in earlier proceedings: ${file.summary}` : "",
+    ].filter(Boolean).join("\n\n"));
+    setRoles({});
+    setPublicCase(file.is_public === true);
+    setResumed(file);
+  };
+
   /** The two groups a role may draw from, after that role's own eligibility rules. */
   const poolFor = (role) => {
     const keep = (c) => roleAcceptsCharacter(role, c)
@@ -197,7 +264,28 @@ export default function GovernmentVenueSetupModal({
     const cross = role?.ownAccountOnly
       ? []
       : uniqueById(crossPool.filter(keep)).filter((c) => !offered.has(c.id));
-    return { own, cross };
+    // Someone who already holds this role in the case under way is shown as its holder, even
+    // when the roster this setup was opened with no longer offers them.
+    const held = (activeCase?.assignments || [])
+      .filter((a) => a.roleKey === role.key && a.characterId && !a.remote)
+      .filter((a) => !own.some((c) => c.id === a.characterId) && !cross.some((c) => c.id === a.characterId))
+      .map((a) => {
+        const known = rolePeople[a.characterId];
+        const mine = !known?.owner_email || known.owner_email === myEmail;
+        return {
+          id: a.characterId,
+          name: a.name,
+          avatar_url: known?.avatar_url || null,
+          owner_email: known?.owner_email || null,
+          account_email: known?.owner_email || null,
+          is_cross_account: !mine,
+          _mine: mine,
+        };
+      });
+    return {
+      own: [...own, ...held.filter((h) => h._mine)],
+      cross: [...cross, ...held.filter((h) => !h._mine)],
+    };
   };
 
   const courtRoles = getCourtRolesForCaseType(caseType);
@@ -261,6 +349,13 @@ export default function GovernmentVenueSetupModal({
         case_type: caseType,
         description: description.trim(),
         roles,
+        // Off unless the user turned it on: a case is never made public by default.
+        public_case: publicCase === true,
+        role_people: rolePeople,
+        // The case already under way, so this saves its roles instead of starting another.
+        court_case_id: activeCase?.case_id || null,
+        // The paused case being continued, which is used up once the proceeding resumes.
+        resumed_case_id: resumed?.id || null,
       });
       onClose?.();
       return;
@@ -287,7 +382,7 @@ export default function GovernmentVenueSetupModal({
 
   const footer = (
     <Button onClick={begin} disabled={isCourthouse ? !courtReady : (purpose === "civil_marriage" && !marriageReady)} className="w-full rounded-xl">
-      {isCourthouse ? "Begin Court Case" : "Begin City Hall Scene"}
+      {isCourthouse ? (activeCase ? "Update Court Case" : "Begin Court Case") : "Begin City Hall Scene"}
     </Button>
   );
 
@@ -371,6 +466,36 @@ export default function GovernmentVenueSetupModal({
 
       {isCourthouse && (
         <>
+          {/* A case already under way: this same setup reopens it. */}
+          {activeCase && (
+            <p className="text-[10px] text-primary leading-relaxed">
+              This case is already under way. What you set here changes its roles — the proceeding is not restarted.
+            </p>
+          )}
+
+          {/* Cases this court has saved for continuation. */}
+          {!activeCase && pausedCases.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Paused cases at this court</p>
+              {pausedCases.map((file) => (
+                <button
+                  key={file.id}
+                  onClick={() => selectPausedCase(file)}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-colors ${resumed?.id === file.id ? "bg-primary/10 border-primary/50" : "bg-secondary border-border hover:border-primary/30"}`}
+                >
+                  <span className="text-base leading-none">⏸️</span>
+                  <span className="flex-1 min-w-0 text-xs font-medium text-foreground truncate">{file.label}</span>
+                  <span className="text-[10px] text-muted-foreground flex-shrink-0">
+                    {file.paused_at ? new Date(file.paused_at).toLocaleDateString("en-US", { timeZone: "America/New_York" }) : ""}
+                  </span>
+                </button>
+              ))}
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Selecting a paused case fills in its original description and what happened in the earlier proceedings. Choose who is taking part, then begin.
+              </p>
+            </div>
+          )}
+
           <div className="space-y-2">
             <label className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Case type</label>
             <select value={caseType} onChange={(e) => { setCaseType(e.target.value); setRoles({}); manualRolesRef.current = new Set(); }} className="w-full h-9 rounded-xl bg-secondary border border-border px-3 text-sm text-foreground">
@@ -389,6 +514,21 @@ export default function GovernmentVenueSetupModal({
             />
             <p className="text-[10px] text-muted-foreground">Your description guides the courtroom narrative. It is never replaced with an unrelated case.</p>
           </div>
+
+          {/* Off by default: the case is only reported when the user makes it public. */}
+          <button
+            onClick={() => setPublicCase((v) => !v)}
+            aria-pressed={publicCase}
+            className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-xl border text-left transition-colors ${publicCase ? "bg-primary/10 border-primary/50" : "bg-secondary border-border hover:border-primary/30"}`}
+          >
+            <span className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 text-[10px] ${publicCase ? "bg-primary border-primary text-primary-foreground" : "border-border"}`}>
+              {publicCase ? "✓" : ""}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-foreground">Make this case public for The Weekly</span>
+              <span className="block text-[10px] text-muted-foreground">Off by default. When on, The Weekly may report this case while it is still under way.</span>
+            </span>
+          </button>
 
           <div className="space-y-3 pt-1 border-t border-border">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground pt-2">Courtroom roles</p>

@@ -84,6 +84,84 @@ export function recommendedCourtActions(courtCase) {
     .slice(0, 3);
 }
 
+/** What each courtroom activity is called in the room's own words. */
+const COURT_ACTION_LABELS = {
+  court_open: 'call the court to order',
+  court_read_charges: 'read the charges',
+  court_opening: 'hear an opening statement',
+  court_opening_prosecution: 'hear the prosecution\u2019s opening statement',
+  court_opening_defense: 'hear the defense\u2019s opening statement',
+  court_testimony: 'hear testimony',
+  court_call_witness: 'call a witness',
+  court_present_evidence: 'take evidence',
+  court_cross_examine: 'hear cross-examination',
+  court_objection: 'rule on an objection',
+  court_closing_prosecution: 'hear the prosecution\u2019s closing argument',
+  court_closing_defense: 'hear the defense\u2019s closing argument',
+  court_deliberate: 'send the jury to deliberate',
+  court_verdict: 'receive the verdict',
+  court_ruling: 'deliver a ruling',
+  court_civil_dispute: 'hear the civil dispute',
+  court_plea: 'take a plea',
+  court_bail: 'hear a bail matter',
+  court_dismiss: 'dismiss the charges',
+  gov_sentence: 'pronounce sentence',
+  gov_contempt: 'hold someone in contempt',
+  court_adjourn: 'adjourn',
+};
+
+export function courtActionLabel(actionId) {
+  return COURT_ACTION_LABELS[actionId] || null;
+}
+
+const STAGE_LABEL = {
+  convened: 'opening',
+  open: 'opening',
+  plea: 'plea',
+  opening: 'opening statements',
+  evidence: 'evidence',
+  closing: 'closing arguments',
+  decided: 'findings',
+  sentenced: 'sentencing',
+  adjourned: 'adjournment',
+};
+
+/**
+ * A NARRATIVE SUMMARY OF THIS CASE — what the court would need to continue from here.
+ *
+ * It is written from the proceeding's own record: the roles, the actions actually taken and
+ * the stage the case reached. It is deliberately a summary and never a transcript: the
+ * individual dialogue of the room is not copied into it.
+ */
+export function summarizeCourtCase(courtCase) {
+  if (!courtCase) return '';
+  const lines = [];
+  const roles = (courtCase.assignments || [])
+    .map((a) => `${a.roleLabel}: ${a.name}${a.remote ? ' (taking part remotely)' : ''}`);
+  if (roles.length > 0) lines.push(`Courtroom roles: ${roles.join('; ')}.`);
+
+  // The actions taken, in order, with repeats counted — never each exchange.
+  const order = [];
+  const counts = new Map();
+  courtProceedings(courtCase).forEach((step) => {
+    const label = courtActionLabel(step?.id);
+    if (!label) return;
+    if (!counts.has(label)) { counts.set(label, 0); order.push(label); }
+    counts.set(label, counts.get(label) + 1);
+  });
+  if (order.length > 0) {
+    lines.push(`In earlier proceedings the court ${order
+      .map((label) => (counts.get(label) > 1 ? `${label} (${counts.get(label)} times)` : label))
+      .join(', then ')}.`);
+  } else {
+    lines.push('The case had been called and the proceedings had not gone beyond that.');
+  }
+
+  const stage = courtProceedingStage(courtCase);
+  if (stage) lines.push(`The case had reached the ${STAGE_LABEL[stage] || stage} stage.`);
+  return lines.join(' ');
+}
+
 /** How far this proceeding has actually got, in the words a courtroom would use. */
 export function courtProceedingStage(courtCase) {
   if (!courtCase) return null;

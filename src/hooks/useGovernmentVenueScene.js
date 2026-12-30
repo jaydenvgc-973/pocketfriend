@@ -15,6 +15,7 @@ import { placeEventAttendees, releaseEventAttendees, attendanceRefusalLabel } fr
 import { courtParticipationMode, isRemoteRefusal, actualLocationName } from "@/lib/courtParticipation";
 import { recordGovernmentEventMemories, easternDateLabel } from "@/lib/governmentEventMemory";
 import { recordCourtAction } from "@/lib/courtroomProgression";
+import { saveCourtCaseFile, deleteCourtCaseFile } from "@/lib/courtCaseRecords";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getUnitById } from "@/lib/residentialUnits";
@@ -49,6 +50,29 @@ function courtMemoryParticipants(court, experienceFor) {
         : "";
       return { id: a.characterId, name: a.name, experience: `${part}${remote}` };
     });
+}
+
+/**
+ * THE PEOPLE A CASE RESOLVES BY ID.
+ *
+ * The setup offers the account's own characters, the cross-account people it already knows
+ * and the courthouse's own employees. Whoever the user assigned — an NPC, a cross-account
+ * participant or a member of staff — holds that role, so the identity the setup established
+ * travels with the configuration and the person is resolved by their own id rather than by
+ * whether this scene's roster happened to include them.
+ */
+function courtPeoplePool(characters = [], rolePeople = null) {
+  const byId = new Map((characters || []).filter((c) => c?.id).map((c) => [c.id, c]));
+  Object.values(rolePeople || {}).forEach((p) => {
+    if (!p?.id) return;
+    const existing = byId.get(p.id);
+    if (!existing) {
+      byId.set(p.id, { id: p.id, name: p.name, owner_email: p.owner_email || null, avatar_url: p.avatar_url || null });
+      return;
+    }
+    if (!existing.owner_email && p.owner_email) byId.set(p.id, { ...existing, owner_email: p.owner_email });
+  });
+  return [...byId.values()];
 }
 
 /**
@@ -127,6 +151,8 @@ export default function useGovernmentVenueScene({
       if (!prev) return prev;
       const next = recordCourtAction(prev, actionId);
       persist({ courtCase: next });
+      // A public case carries its developments to the paper as they happen.
+      syncPublicCase(next);
       return next;
     });
   };
@@ -192,9 +218,16 @@ export default function useGovernmentVenueScene({
       ? buildCityHallContext(cityHallPlan, { userPresent: !observeMode, userName: displayName })
       : "";
 
-  const refusedLine = (refused = []) => refused
-    .map((r) => attendanceRefusalLabel(r.reason, nameOf(r.id)))
+  const refusedLine = (refused = [], namer = nameOf) => refused
+    .map((r) => attendanceRefusalLabel(r.reason, namer(r.id)))
     .join(" ");
+
+  // A case the user made public is kept where The Weekly can read it. It is written only for
+  // a public case, and it always describes the case as it currently stands.
+  const syncPublicCase = (court, status = "ongoing") => {
+    if (!court?.public_case || !currentUser?.email) return;
+    saveCourtCaseFile({ courtCase: court, location, ownerEmail: currentUser.email, status }).catch(() => {});
+  };
 
   /**
    * The setup is the preparation stage. Attendance is established here, through the
@@ -206,37 +239,55 @@ export default function useGovernmentVenueScene({
     adjournedRef.current = false;
 
     if (config.venue === "courthouse") {
+      // Every assigned person is resolved from who they actually are, so a role is held by the
+      // person the user selected — an NPC, a cross-account participant or a member of staff.
+      const pool = courtPeoplePool(characters, config.role_people);
+      const personOf = (id) => pool.find((c) => c.id === id);
+      // Reopening the setup on a case that is already under way changes that case's roles. It
+      // is the same proceeding: nothing about it is restarted.
+      const updating = !!config.court_case_id && !!courtCase && config.court_case_id === courtCase.case_id;
+      const previouslyAttending = new Set(updating ? (courtCase.attendance_ids || []) : []);
       const selected = courtAttendanceIds(config);
       // Who can actually be brought into the room. A hospitalized or incarcerated person
       // stays exactly where they are — their treatment, custody and sentence are never
       // altered by the court — and takes part remotely in the role they were given.
       const remote = new Map();
-      const toPlace = selected.filter((id) => {
-        const c = characters.find((x) => x.id === id);
-        if (courtParticipationMode(c) === "physical") return true;
+      if (updating) {
+        (courtCase.assignments || []).filter((a) => a.remote && a.characterId).forEach((a) => {
+          remote.set(a.characterId, { location_name: a.remote_location_name });
+        });
+      }
+      const toPlace = [];
+      selected.forEach((id) => {
+        // Someone already at the venue for this case stays there; nobody is re-placed.
+        if (previouslyAttending.has(id)) return;
+        const c = personOf(id);
+        if (courtParticipationMode(c) === "physical") { toPlace.push(id); return; }
         remote.set(id, { location_name: actualLocationName(c) });
-        return false;
       });
       // Anyone receiving hospital care right now returns to it once the proceeding ends.
-      hospitalizedRef.current = toPlace
-        .map((id) => characters.find((c) => c.id === id))
+      const newlyHospitalized = toPlace
+        .map((id) => personOf(id))
         .filter((c) => c?.resolved_presence_status === "hospitalized" && c?.resolved_current_location_id)
         .map((c) => ({
           id: c.id,
           location_id: c.resolved_current_location_id,
           location_name: c.resolved_current_location_name || null,
         }));
-      const { attendingIds, refused } = await placeEventAttendees({
-        location, characterIds: toPlace, ownerEmail: currentUser?.email, characters,
-      });
+      hospitalizedRef.current = [...(updating ? (hospitalizedRef.current || []) : []), ...newlyHospitalized];
+      const { attendingIds, refused } = toPlace.length > 0
+        ? await placeEventAttendees({ location, characterIds: toPlace, ownerEmail: currentUser?.email, characters: pool })
+        : { attendingIds: [], refused: [] };
       // If the presence authority keeps someone where they are, that is custody or care,
       // not absence: they keep their role and appear remotely instead of being dropped.
       const unavailableRefusals = [];
       refused.forEach((r) => {
-        if (isRemoteRefusal(r.reason)) remote.set(r.id, { location_name: actualLocationName(characters.find((c) => c.id === r.id)) });
+        if (isRemoteRefusal(r.reason)) remote.set(r.id, { location_name: actualLocationName(personOf(r.id)) });
         else unavailableRefusals.push(r);
       });
-      const resolved = resolveCourtParticipants(config, characters, { attendingIds, remoteById: remote });
+      // Attendance is everyone already here for this case plus those just placed.
+      const attending = [...new Set([...previouslyAttending, ...attendingIds])];
+      const resolved = resolveCourtParticipants(config, pool, { attendingIds: attending, remoteById: remote });
       const remoteParticipants = resolved.assignments
         .filter((a) => a.remote)
         .map((a) => ({
@@ -244,42 +295,66 @@ export default function useGovernmentVenueScene({
           name: a.name,
           roleLabel: a.roleLabel,
           locationName: a.remote_location_name,
-          avatar_url: characters.find((c) => c.id === a.characterId)?.avatar_url || null,
+          avatar_url: personOf(a.characterId)?.avatar_url || null,
         }));
       const nextCase = {
+        ...(updating ? courtCase : {}),
         ...config,
-        case_id: `${location.id}_${Date.now()}`,
+        case_id: updating ? courtCase.case_id : `${location.id}_${Date.now()}`,
+        location_id: location.id,
+        location_name: location.name,
         assignments: resolved.assignments,
         temp_npcs: resolved.tempNpcs,
         attendance_ids: resolved.attendanceIds,
-        refused_attendance: unavailableRefusals.map((r) => ({ characterId: r.id, name: nameOf(r.id), reason: r.reason })),
+        refused_attendance: unavailableRefusals.map((r) => ({ characterId: r.id, name: personOf(r.id)?.name || null, reason: r.reason })),
+        proceedings: updating ? (courtCase.proceedings || []) : [],
       };
       // Only the people actually placed at the venue hold this event's presence lock.
-      attendanceRef.current = attendingIds;
+      attendanceRef.current = resolved.attendanceIds;
       placedForRef.current = `${location.id}:${nextCase.case_id}`;
       setCourtCase(nextCase);
       setCityHallPlan(null);
       persist({ courtCase: nextCase });
+      // Someone replaced in a role is no longer part of this proceeding, so their event
+      // attendance ends and their own day resumes.
+      const released = [...previouslyAttending].filter((id) => !resolved.attendanceIds.includes(id));
+      if (released.length > 0) {
+        await releaseEventAttendees({ characterIds: released, ownerEmail: currentUser?.email, characters: pool });
+      }
       const roleLine = resolved.assignments.map((a) => `${a.roleLabel}: ${a.name}`).join(" · ");
-      addNarrative(`${courtCaseTypeLabel(config.case_type)} at ${location.name}. ${config.description}${roleLine ? ` — ${roleLine}` : ""}.`);
+      addNarrative(updating
+        ? `The court's roles are updated for the case already under way. ${roleLine}.`
+        : `${courtCaseTypeLabel(config.case_type)} at ${location.name}. ${config.description}${roleLine ? ` — ${roleLine}` : ""}.`);
       if (remoteParticipants.length > 0) {
         const who = remoteParticipants.map((p) => `${p.name} (${p.roleLabel}, from ${p.locationName})`);
         addNarrative(`${who.join(" and ")} ${who.length === 1 ? "is" : "are"} taking part remotely. Their location, treatment and custody are unchanged.`);
       }
-      const missing = refusedLine(unavailableRefusals);
+      const missing = refusedLine(unavailableRefusals, (id) => personOf(id)?.name || null);
       if (missing) addNotice(missing);
       // Being part of this proceeding becomes part of each participant's own history,
       // written from the role they actually hold. Nobody who could not attend is written.
-      await recordGovernmentEventMemories({
-        key: nextCase.case_id,
-        title: `${courtCaseTypeLabel(config.case_type)} at ${location.name}`,
-        summary: `A ${courtCaseTypeLabel(config.case_type).toLowerCase()} proceeding was held at ${location.name} on ${easternDateLabel()}. The case: ${config.description}`,
-        participants: courtMemoryParticipants(nextCase),
-        location,
-        ownerEmail: currentUser?.email,
-      });
+      // A case that is already under way has its history: only its roles change.
+      if (!updating) {
+        await recordGovernmentEventMemories({
+          key: nextCase.case_id,
+          title: `${courtCaseTypeLabel(config.case_type)} at ${location.name}`,
+          summary: `A ${courtCaseTypeLabel(config.case_type).toLowerCase()} proceeding was held at ${location.name} on ${easternDateLabel()}. The case: ${config.description}`,
+          participants: courtMemoryParticipants(nextCase),
+          location,
+          ownerEmail: currentUser?.email,
+        });
+      }
+      // A paused case that is being continued has now been used, so it is no longer offered.
+      if (config.resumed_case_id) await deleteCourtCaseFile(config.resumed_case_id);
+      // A public case is kept where The Weekly can read it.
+      syncPublicCase(nextCase);
       refreshPresence();
-      return { attendanceIds: nextCase.attendance_ids, tempNpcs: resolved.tempNpcs, remoteParticipants };
+      // Everyone who actually holds a role in the room, so the scene can show each of them
+      // in Who's Here whether or not they came from this scene's own roster.
+      const participants = resolved.assignments
+        .filter((a) => a.characterId && !a.remote)
+        .map((a) => ({ id: a.characterId, name: a.name, avatar_url: personOf(a.characterId)?.avatar_url || null }));
+      return { attendanceIds: nextCase.attendance_ids, tempNpcs: resolved.tempNpcs, remoteParticipants, participants };
     }
 
     const names = (ids = []) => ids.map((id) => nameOf(id)).filter(Boolean);
@@ -372,11 +447,13 @@ export default function useGovernmentVenueScene({
    * existing release, the court's temporary people leave, and the case stops being the
    * active proceeding. Everything already narrated, and any official outcome, is untouched.
    */
-  const concludeProceeding = async (closingLine = null) => {
+  const concludeProceeding = async (closingLine = null, { keepCaseFileStatus = false } = {}) => {
     const key = courtCase?.case_id || cityHallPlan?.purpose || 'event';
     if (concludedRef.current === key) return;
     concludedRef.current = key;
     if (closingLine) addNarrative(closingLine);
+    // A public case's record keeps up with it: the proceeding has ended.
+    if (!keepCaseFileStatus) syncPublicCase(courtCase, 'concluded');
     setCourtCase(null);
     setCityHallPlan(null);
     try { if (storageKey) sessionStorage.removeItem(storageKey); } catch { /* session only */ }
@@ -399,6 +476,22 @@ export default function useGovernmentVenueScene({
       await sendMessage(`[🚪 Adjourn Court]`, true);
     }
     await concludeProceeding('Everyone not held in custody is free to go.');
+  };
+
+  /**
+   * PAUSE COURT CASE — the user deliberately saves this proceeding so it can be continued on a
+   * later visit. The case is saved with its own description, a narrative summary of what has
+   * happened and who held which role; then the session ends, exactly as an adjournment does.
+   * Nothing is ever saved unless the user chooses this.
+   */
+  const pauseCourtCase = async () => {
+    if (!courtCase) return null;
+    const paused = await saveCourtCaseFile({
+      courtCase, location, ownerEmail: currentUser?.email, status: 'paused',
+    });
+    if (!paused) return null;
+    await concludeProceeding('Court is paused — this case is saved and can be continued on a later visit.', { keepCaseFileStatus: true });
+    return paused;
   };
 
   /**
@@ -580,6 +673,7 @@ export default function useGovernmentVenueScene({
     setJudicialModal,
     governmentContextBlock,
     beginVisit,
+    pauseCourtCase,
     releaseAttendance,
     performMarriageCeremony,
     recordMarriageMemories,

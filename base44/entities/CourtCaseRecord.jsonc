@@ -1,0 +1,117 @@
+{
+  "name": "CourtCaseRecord",
+  "type": "object",
+  "description": "One court case the account has deliberately saved: either a case the user paused so it can be continued on a later visit, or a case the user made public so The Weekly may report its developments while it is still under way. It exists only because the user chose Pause Court Case or turned the public option on; nothing here is written for a case the user left alone. It is not a second court system and it never runs a proceeding: the courtroom itself stays in Scenes, and this record only carries the case's own description, its summary and who held which role.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "delete": {
+      "data.owner_email": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account that paused or published this case."
+    },
+    "case_id": {
+      "type": "string",
+      "description": "The proceeding's own identity, as the courtroom created it. One case keeps one identity while it is saved or reported."
+    },
+    "location_id": {
+      "type": "string",
+      "description": "The courthouse the case was heard at, so its paused cases are offered at that court."
+    },
+    "location_name": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string",
+      "description": "How the case identifies itself when the user looks for it again (e.g. 'Criminal Case: Defendant Marcus Bellamy')."
+    },
+    "case_type": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "The original case description exactly as the user entered it when the case was created."
+    },
+    "summary": {
+      "type": "string",
+      "description": "A narrative summary of the meaningful developments in the proceedings \u2014 the actions taken, the evidence and testimony presented, and how far the case got. It is a summary, never a transcript of the dialogue."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ongoing",
+        "paused",
+        "concluded"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "green"
+      ],
+      "description": "ongoing = a public case whose proceedings are under way. paused = the user explicitly paused it and it can be selected to continue on a later visit. concluded = the proceeding ended."
+    },
+    "is_public": {
+      "type": "boolean",
+      "default": false,
+      "description": "True only when the user turned the case's public option on. Off by default; a case that was not made public is never reported."
+    },
+    "roles": {
+      "type": "object",
+      "description": "The courtroom role assignments as they stood, so a paused case carries who held which role.",
+      "additionalProperties": true
+    },
+    "assignments": {
+      "type": "array",
+      "default": [],
+      "description": "The resolved roles with the person holding each one, including the court's own temporary people.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "proceedings": {
+      "type": "array",
+      "default": [],
+      "description": "The courtroom actions actually performed in this case, in order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "paused_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the user explicitly paused the case."
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this record last carried the case's current state."
+    }
+  },
+  "required": [
+    "owner_email",
+    "case_id",
+    "status"
+  ]
+}

@@ -133,6 +133,7 @@ import { sceneRideImageRequest } from "@/lib/sceneTransport";
 import { useRideRefresh } from "@/hooks/useRideRefresh";
 import { useSceneRide } from "@/hooks/useSceneRide";
 import SceneRideBar from "@/components/scene/SceneRideBar";
+import CourtProgressionBar from "@/components/scene/CourtProgressionBar";
 import { useSceneArrest } from "@/hooks/useSceneArrest";
 import SceneMoneyModal from "@/components/scene/SceneMoneyModal";
 import OpenPhoneModal from "@/components/scene/OpenPhoneModal";
@@ -1693,6 +1694,7 @@ export default function Scene() {
     setJudicialModal,
     governmentContextBlock,
     beginVisit: beginGovernmentVisit,
+    pauseCourtCase,
     releaseAttendance: releaseGovernmentAttendance,
     handleGovernmentAction,
     handleJudicialResolved,
@@ -1757,10 +1759,11 @@ export default function Scene() {
         ...remote.map((p) => ({ id: p.id, name: p.name, role: `${p.roleLabel} — appearing remotely`, isNpc: false, npcType: "remote_participant", avatar_url: p.avatar_url })),
       ]);
     }
-    // A role held by someone outside the scene pool (a test-flagged regular NPC) still joins the proceeding.
-    const courtOnly = (prepared.attendanceIds || []).filter((id) => !characters.some((c) => c.id === id))
-      .map((id) => courtCharacters.find((c) => c.id === id)).filter(Boolean)
-      .map((c) => ({ id: c.id, name: c.name, role: "Court participant", isNpc: false, npcType: "court_participant", avatar_url: c.avatar_url || null }));
+    // A role held by someone outside the scene pool — an NPC, a cross-account participant or a
+    // member of the court's staff — still joins the proceeding, by the identity the case
+    // resolved for them.
+    const courtOnly = (prepared.participants || []).filter((p) => p?.id && !characters.some((c) => c.id === p.id))
+      .map((p) => ({ id: p.id, name: p.name, role: "Court participant", isNpc: false, npcType: "court_participant", avatar_url: p.avatar_url || null }));
     if (courtOnly.length > 0) setExtraNpcs((prev) => [...prev.filter((n) => n.npcType !== "court_participant"), ...courtOnly]);
     const cast = [...temps.map((n) => n.id), ...(prepared.attendanceIds || [])];
     if (cast.length > 0) setSelectedNpcIds((prev) => [...new Set([...(prev || []), ...cast])]);
@@ -2340,7 +2343,7 @@ export default function Scene() {
         traitCrimeActions={traitCrimeActions}
         courtCase={courtCase}
         courtRecommendedIds={courtRecommendedIds}
-        onCourtContinue={courtContinue}
+        onPauseCourtCase={pauseCourtCase}
         getCourtActionAuthority={getCourtActionAuthority}
         courtActors={courtActors}
         activeZone={activeZone}
@@ -2402,7 +2405,10 @@ export default function Scene() {
         candidates={observeMode ? observeActors : activityActors} locationMap={locationMap}
         currentUser={currentUser} setMessages={setMessages} queryClient={queryClient} />
 
-      {ride && <SceneRideBar ride={ride} onAdvance={advanceTransportStage} />}{spawnNpcModal}
+      {ride && <SceneRideBar ride={ride} onAdvance={advanceTransportStage} />}
+      {/* The smaller contextual strip beneath the activities: an active proceeding can be
+          carried on by the court itself, exactly as a journey advances its own stages. */}
+      {courtCase && <CourtProgressionBar courtCase={courtCase} onContinue={courtContinue} disabled={actionCooldown} />}{spawnNpcModal}
 
       {privateTarget && <div className="flex items-center justify-between px-3 py-1.5 bg-primary/10 border-t border-primary/30 flex-shrink-0"><span className="text-xs text-primary font-medium">🤫 Private with {privateTarget.name}</span><button onClick={() => { setPrivateTarget(null); setMessages((prev) => [...prev, { id: Date.now().toString(), sender: "narrative", content: `You rejoin the group.`, timestamp: new Date().toISOString() }]); }} className="text-[10px] text-primary/70 hover:text-primary underline">End private chat</button></div>}
 
@@ -2472,7 +2478,7 @@ export default function Scene() {
           shopping activities what this shopper is looking for. */}
       <ShoppingPreferencesGate visit={shoppingVisit} />
       {governmentVenueType && (
-        <GovernmentVenueSetupModal open={showVenueSetup} venueType={governmentVenueType} location={location} characters={governmentVenueType === "courthouse" ? courtCharacters : characters} currentUser={currentUser} onClose={() => setShowVenueSetup(false)} onBegin={handleBeginGovernmentVisit} />
+        <GovernmentVenueSetupModal open={showVenueSetup} venueType={governmentVenueType} location={location} characters={governmentVenueType === "courthouse" ? courtCharacters : characters} currentUser={currentUser} activeCase={governmentVenueType === "courthouse" ? courtCase : null} onClose={() => setShowVenueSetup(false)} onBegin={handleBeginGovernmentVisit} />
       )}
       <SceneLegalAndPersonModals v={{ marriageModal, setMarriageModal, characters, currentUser, location, addGovernmentNarrative, recordMarriageMemories, queryClient, releaseGovernmentAttendance, judicialModal, setJudicialModal, locationsData, handleJudicialResolved, handleJudicialNarrative, courtCase, arrestTransition, followArrest, watchCustody, setArrestTransition, arrestVisitors, setArrestVisitors, goToCustody, arrestPicker, arrestTargets, handleArrest, setArrestPicker, showNextScene, setShowNextScene, nextSceneParticipants, observeMode, handleNextSceneConfirm, pregnancyNotice, setPregnancyNotice, setRecordPregnancyFor, recordPregnancyFor, pendingInvitations, handleAcceptInvite, setPendingInvitations, settings, needsCharacter, closeCharacterNeeds, sportSpacePicker, setSportSpacePicker, handleAction, selectedPeopleHere, setActiveZone, handleUnitChange }} />
     </div>

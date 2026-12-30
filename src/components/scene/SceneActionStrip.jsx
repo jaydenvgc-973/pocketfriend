@@ -83,8 +83,8 @@ export default function SceneActionStrip({
   courtCase,
   // The activities this proceeding has actually reached — guidance only, never a gate.
   courtRecommendedIds = [],
-  // Let the court carry the proceeding on by itself through the existing narrative.
-  onCourtContinue = null,
+  // Pause Court Case — the user deliberately saves this proceeding for a later visit.
+  onPauseCourtCase = null,
   getCourtActionAuthority,
   courtActors,
   activeZone,
@@ -484,19 +484,20 @@ export default function SceneActionStrip({
           {/* Take a Ride is the third strip option, outside every folder: it moves the scene
               into the chosen owner's vehicle, so it is never one of the room's activities. */}
           {!inRide && <RideControl onClick={() => onTakeARide?.()} disabled={actionCooldown} />}
-          {/* The setup is always reachable: cancelling it only leaves the venue unpopulated. */}
-          {governmentVenueType && !courtCase && !cityHallPlan && !inRide && (
-            <button onClick={() => setShowVenueSetup(true)} className="flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center bg-primary/10 border-primary/40 hover:border-primary/60" title={governmentVenueType === "courthouse" ? "Set up the court case and who is in the room" : "Set up what you are here for and who is with you"}>
+          {/* The setup is always reachable: cancelling it only leaves the venue unpopulated, and
+              once a case is under way it reopens that same case so its roles can be filled or
+              changed. Beginning the proceeding stays with Begin Court Case inside the setup. */}
+          {governmentVenueType && !cityHallPlan && !inRide && (
+            <button onClick={() => setShowVenueSetup(true)} className="flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center bg-primary/10 border-primary/40 hover:border-primary/60" title={governmentVenueType === "courthouse" ? (courtCase ? "Review this case and change who holds each role" : "Set up the court case and who is in the room") : "Set up what you are here for and who is with you"}>
               <span className="text-base leading-none">{governmentVenueType === "courthouse" ? "⚖️" : "🏛️"}</span>
-              <span className="w-full text-[9px] text-primary font-medium leading-tight whitespace-normal break-words text-center">{governmentVenueType === "courthouse" ? "Begin Court Case" : "Begin City Hall Visit"}</span>
+              <span className="w-full text-[9px] text-primary font-medium leading-tight whitespace-normal break-words text-center">{governmentVenueType === "courthouse" ? (courtCase ? "Court Case" : "Begin Court Case") : "Begin City Hall Visit"}</span>
             </button>
           )}
-          {/* An active case can be carried on by the court itself: the judge directs the next
-              step and whoever is addressed answers, through the scene's own continuation. */}
-          {courtCase && onCourtContinue && !inRide && (
-            <button onClick={() => onCourtContinue()} disabled={actionCooldown} title="Let the court carry the proceeding on — the judge directs the next step" className="flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center bg-primary/10 border-primary/40 hover:border-primary/60 disabled:opacity-40">
-              <span className="text-base leading-none">⚖️</span>
-              <span className="w-full text-[9px] text-primary font-medium leading-tight whitespace-normal break-words text-center">Let Court Continue</span>
+          {/* Pause Court Case — the case is saved only when the user chooses this. */}
+          {courtCase && onPauseCourtCase && !inRide && (
+            <button onClick={() => onPauseCourtCase()} disabled={actionCooldown} title="Pause this case — it is saved and can be continued on a later visit" className={`flex flex-col items-center justify-center gap-0.5 p-1 w-[54px] min-w-[54px] md:gap-1 md:p-1.5 md:w-[78px] md:min-w-[78px] rounded-xl border transition-all text-center flex-shrink-0 snap-center ${actionCooldown ? "opacity-40 cursor-not-allowed" : "bg-secondary border-border hover:border-primary/30"}`}>
+              <span className="text-base leading-none">⏸️</span>
+              <span className="w-full text-[9px] text-foreground font-medium leading-tight whitespace-normal break-words text-center">Pause Court Case</span>
             </button>
           )}
 
