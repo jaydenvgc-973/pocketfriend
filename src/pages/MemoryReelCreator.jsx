@@ -490,9 +490,10 @@ export default function MemoryReelCreator() {
         // whoever supplied the photograph.
         people_in_image: item.people_in_image || [],
         sender_character_id: item.sender_character_id || null,
-        // Where the moment happened, as the gallery recorded it.
+        // Where the moment happened, as the gallery recorded it — down to the room or area.
         location_name: item.location_name || '',
         location_id: item.location_id || '',
+        zone_name: item.zone_name || '',
         // When it was recorded, kept with the clip so the saved video can say which past day a
         // moment came from, whatever month it is watched in.
         recorded_date: item.recorded_date || item.created_date || null,
@@ -612,6 +613,7 @@ export default function MemoryReelCreator() {
         sender_character_id: c.sender_character_id || null,
         location_name: c.location_name || '',
         location_id: c.location_id || '',
+        zone_name: c.zone_name || '',
         recorded_date: c.recorded_date || c.photo_date || null,
         source_month_key: c.source_month_key || activeJob.source_month_key || monthKey,
         status: 'pending',

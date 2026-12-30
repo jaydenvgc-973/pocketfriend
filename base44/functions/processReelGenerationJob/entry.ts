@@ -769,6 +769,9 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
         // model. The clip's own Media Gallery description supplies what is happening in it; no
         // generic motion list and no appearance reconstruction is applied.
         const motionPrompt = buildMotionPrompt(clipResults[i]?.description, caption);
+        // The instruction this clip was generated from is kept with the clip, so what was asked
+        // for stays recoverable. It records the request — never a claim about what happened.
+        clipResults[i] = { ...clipResults[i], motion_prompt: motionPrompt };
         let providerJobId = clipResults[i]?.provider_job_id || null;
         let providerCredits = clipResults[i]?.provider_credits || null;
 

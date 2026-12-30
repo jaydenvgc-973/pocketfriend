@@ -30,7 +30,10 @@ const VIDEO_DURATION = 4500; // ms budget per animated clip (actual video contro
 function SlideFrame({ clip, index, isActive, onEnded }) {
   const effect = MOTION_EFFECTS[index % MOTION_EFFECTS.length];
   const caption = clip.caption || null;
-  const isVideo = clip.clip_type === 'animated' && clip.clip_url;
+  // A clip generated as footage stays footage even when its video is unavailable: it is reported
+  // as unavailable rather than shown as the photograph it came from.
+  const wantsVideo = clip.clip_type === 'animated';
+  const isVideo = wantsVideo && !!clip.clip_url;
   const videoRef = useRef(null);
 
   useEffect(() => {
@@ -42,7 +45,11 @@ function SlideFrame({ clip, index, isActive, onEnded }) {
 
   return (
     <div className="absolute inset-0 overflow-hidden">
-      {isVideo ? (
+      {wantsVideo && !isVideo ? (
+        <div className="w-full h-full flex items-center justify-center bg-black px-6 text-center">
+          <p className="text-xs text-white/60">This clip&rsquo;s footage is unavailable.</p>
+        </div>
+      ) : isVideo ? (
         <video
           ref={videoRef}
           src={clip.clip_url}

@@ -41,18 +41,44 @@ export function defaultTitleForMonth(monthKey) {
   return label ? `${label} Memories` : "Memory Montage";
 }
 
-/** A date as a person reads it, in Eastern time. A date-only value is never shifted a day. */
+function formatDay(date) {
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/**
+ * A date as a person reads it, in Eastern time — the app's authoritative clock.
+ *
+ * A plain calendar date, and a stored time that carries no zone of its own, are the app's own
+ * Eastern wall clock: their calendar date is preserved exactly as recorded, with no conversion
+ * invented for them. Only a timestamp that states its own zone is converted to Eastern.
+ */
 export function readableDate(value) {
   if (!value) return "";
   const text = String(value);
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(text);
-  const date = dateOnly ? new Date(`${text}T12:00:00Z`) : new Date(text);
+
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (dateOnly) {
+    return formatDay(new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 12)));
+  }
+
+  const wallClock = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(text);
+  const hasOwnZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text);
+  if (wallClock && !hasOwnZone) {
+    return formatDay(new Date(Date.UTC(Number(wallClock[1]), Number(wallClock[2]) - 1, Number(wallClock[3]), 12)));
+  }
+
+  const date = new Date(text);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("en-US", {
     day: "numeric",
     month: "long",
     year: "numeric",
-    ...(dateOnly ? { timeZone: "UTC" } : { timeZone: EASTERN }),
+    timeZone: EASTERN,
   }).format(date);
 }
 
@@ -93,20 +119,18 @@ function depictedNames(clip) {
 }
 
 /**
- * When the moment happened. The precise day is used only when it falls inside the month the
- * montage was created from; otherwise the month itself is stated, so a photograph that was
- * shared later never becomes a claim about when it happened.
+ * When the moment happened.
+ *
+ * The moment's own recorded date is authoritative and is preserved whenever it exists, whatever
+ * month the montage was created from and whether or not a precise time or zone came with it: the
+ * original date of a photograph does not change because it was shared later, or because the
+ * montage was made in a different month. Only when no date exists at all does the montage's own
+ * month stand in for it.
  */
 function whenPhrase(clip, monthLabel) {
-  const recorded = clip?.recorded_date || null;
-  const sourceMonth = clip?.source_month_key || "";
-  // A particular day is stated only when the record carries its own timezone and falls inside the
-  // month the montage was made from. Anything less certain is given as the month and year — a
-  // guessed day is worse than no day.
-  const explicitZone = !!recorded && /([zZ]|[+-]\d{2}:?\d{2})$/.test(String(recorded));
-  if (recorded && explicitZone && sourceMonth && monthKeyOf(recorded) === sourceMonth) {
-    return `on ${readableDate(recorded)}`;
-  }
+  const recorded = clip?.recorded_date || clip?.photo_date || null;
+  const date = readableDate(recorded);
+  if (date) return `on ${date}`;
   return monthLabel ? `in ${monthLabel}` : "";
 }
 
@@ -130,8 +154,16 @@ export function buildMontageAnalysis(job, timing = []) {
     cursor = end;
 
     const scene = stripTechnical(clip.description) || stripTechnical(clip.caption);
+    // What actually happened during the footage, when it has been established. The opening
+    // circumstances alone are where a video begins, not what it shows.
+    const motion = stripTechnical(clip.motion);
     const people = depictedNames(clip);
-    const place = clean(clip.location_name);
+    // The place as the moment records it, down to the room or area when one was recorded.
+    const zone = clean(clip.zone_name);
+    const location = clean(clip.location_name);
+    const place = zone && location && !location.toLowerCase().includes(zone.toLowerCase())
+      ? `${zone} at ${location}`
+      : (location || zone);
     const when = whenPhrase(clip, monthLabel);
     const caption = clean(clip.caption);
 
@@ -143,9 +175,10 @@ export function buildMontageAnalysis(job, timing = []) {
 
     const parts = [];
     if (scene) parts.push(ensureSentence(scene));
+    if (motion) parts.push(ensureSentence(motion));
     if (peopleNotNamed.length) parts.push(`In this moment: ${peopleNotNamed.join(", ")}.`);
     if (place && !placeAlreadySaid) parts.push(`This is at ${place}.`);
-    if (when) parts.push(`This was ${when}.`);
+    if (when) parts.push(`This occurred ${when}.`);
     if (caption) parts.push(`The account holder's own caption for it: "${caption}"`);
     if (!parts.length) parts.push("A moment from the account holder's own collection.");
 

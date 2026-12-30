@@ -5,15 +5,18 @@
  * and the clips that were actually produced, in their established order, with the same captions
  * and the same full composition. Nothing is regenerated and no generative model is involved.
  *
- * Two rules this file must never break:
+ * Three rules this file must never break:
  *
- *   1. A clip that was generated is never replaced by its photograph. If the footage cannot be
- *      played here, assembly fails and says which clip failed — the user decides what to do with
- *      footage they already waited for and paid for.
+ *   1. A clip that was generated is never replaced by its photograph. Its video being missing,
+ *      unreadable or unplayable is a failure to report — never a reason to treat a generated clip
+ *      as an intentional photograph.
  *
  *   2. A rejected playback request is not a played video. A clip counts as assembled only once
- *      its own picture has actually advanced, and its real length — not an assumed one — sets
- *      the timing that the character-facing description is built on.
+ *      its own picture has actually advanced, kept advancing, and reached its own end.
+ *
+ *   3. Every clip is loaded and measured before recording starts, so a loading delay is never
+ *      recorded as footage and the timing the character-facing description is built on is the
+ *      timing the finished file actually has.
  *
  * It runs in the browser because that is where a video can be encoded in this stack; there is no
  * server-side encoder.
@@ -23,8 +26,13 @@ const WIDTH = 720;
 const HEIGHT = 1280;
 const FPS = 30;
 const STILL_SECONDS = 3.2; // a photograph, held — the montage player's own slide length
-const MAX_CLIP_SECONDS = 12; // a guard against a malformed duration, never a presentation choice
+const LOAD_TIMEOUT_MS = 20000;
 const PLAY_START_TIMEOUT_MS = 12000;
+// A picture that stops advancing is a stalled clip. A scene that is naturally still is not: its
+// clock keeps moving even when nothing in the picture changes.
+const STALL_TIMEOUT_MS = 2500;
+// How far short of its own length a clip may end before it is treated as cut short.
+const EARLY_END_TOLERANCE_SECONDS = 1;
 
 const MIME_CANDIDATES = [
   "video/mp4;codecs=avc1.42E01E",
@@ -63,8 +71,13 @@ export function finishedClips(job) {
   );
 }
 
+/**
+ * Whether this clip was generated as footage. This is the clip's intended result and it does not
+ * depend on the video file being reachable: a generated clip whose file is missing is a generated
+ * clip that cannot be assembled, never an intentional photograph.
+ */
 export function isAnimatedClip(clip) {
-  return clip?.clip_type === "animated" && !!clip?.clip_url;
+  return clip?.clip_type === "animated";
 }
 
 function loadImage(url) {
@@ -149,84 +162,158 @@ async function renderStill(ctx, image, seconds, caption, index) {
 }
 
 /**
- * Play one generated clip into the canvas and return the length it actually covered.
- * Throws when the clip cannot be played or its picture never advances.
+ * Load one clip's media before recording begins. A photograph and a generated clip are prepared
+ * the same way, but their intended result is never confused: a generated clip with no reachable
+ * video file fails here instead of quietly becoming its photograph.
  */
-async function renderVideo(ctx, url, caption, clip, index) {
-  const video = document.createElement("video");
-  video.crossOrigin = "anonymous";
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.src = url;
-
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new AssemblyFailure(`The footage for photo ${index + 1} could not be loaded.`, { clipIndex: index, clip })),
-      20000
-    );
-    video.onloadeddata = () => { clearTimeout(timer); resolve(); };
-    video.onerror = () => {
-      clearTimeout(timer);
-      reject(new AssemblyFailure(`The footage for photo ${index + 1} could not be loaded.`, { clipIndex: index, clip }));
-    };
-  });
-
-  if (!video.videoWidth || !video.videoHeight) {
-    throw new AssemblyFailure(`The footage for photo ${index + 1} has no playable picture.`, { clipIndex: index, clip });
-  }
-
-  // A rejected play() is a failure, not something to ignore.
-  try {
-    await video.play();
-  } catch (_) {
-    throw new AssemblyFailure(`The footage for photo ${index + 1} could not be played.`, { clipIndex: index, clip });
-  }
-
-  // The picture must actually move: a frozen first frame is not assembled footage.
-  const startWait = performance.now();
-  while ((video.currentTime || 0) < 0.05) {
-    if (performance.now() - startWait > PLAY_START_TIMEOUT_MS) {
+async function prepareClip(clip, index) {
+  if (isAnimatedClip(clip)) {
+    if (!clip.clip_url) {
       throw new AssemblyFailure(
-        `The footage for photo ${index + 1} did not play, so it was not included.`,
+        `The footage for photo ${index + 1} is missing its video file, so it cannot be included.`,
         { clipIndex: index, clip }
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const video = document.createElement("video");
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = clip.clip_url;
+
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new AssemblyFailure(
+          `The footage for photo ${index + 1} could not be loaded.`,
+          { clipIndex: index, clip }
+        )),
+        LOAD_TIMEOUT_MS
+      );
+      video.onloadeddata = () => { clearTimeout(timer); resolve(); };
+      video.onerror = () => {
+        clearTimeout(timer);
+        reject(new AssemblyFailure(
+          `The footage for photo ${index + 1} could not be loaded.`,
+          { clipIndex: index, clip }
+        ));
+      };
+    });
+
+    if (!video.videoWidth || !video.videoHeight) {
+      throw new AssemblyFailure(
+        `The footage for photo ${index + 1} has no playable picture.`,
+        { clipIndex: index, clip }
+      );
+    }
+
+    // The clip's own length is the only length it is ever given. A length that cannot be read is
+    // a failure to report, never a reason to trim footage to an assumed length.
+    const duration = Number(video.duration);
+    if (!Number.isFinite(duration) || duration <= 0.3) {
+      throw new AssemblyFailure(
+        `The length of the footage for photo ${index + 1} could not be read, so it cannot be included.`,
+        { clipIndex: index, clip }
+      );
+    }
+
+    return { kind: "video", media: video, seconds: duration };
   }
 
-  const reported = Number(video.duration);
-  const limit = Number.isFinite(reported) && reported > 0.3 ? Math.min(reported, MAX_CLIP_SECONDS) : MAX_CLIP_SECONDS;
-  const started = performance.now();
-
-  await new Promise((resolve) => {
-    const step = () => {
-      drawContained(ctx, video);
-      drawCaption(ctx, caption);
-      const elapsed = (performance.now() - started) / 1000;
-      if (video.ended || elapsed >= limit) return resolve();
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  });
-
-  const covered = Math.min((performance.now() - started) / 1000, limit);
-  video.pause();
-  video.removeAttribute("src");
-  video.load?.();
-  return covered;
-}
-
-async function renderClip(ctx, clip, index) {
-  if (isAnimatedClip(clip)) {
-    // Generated footage is included as footage, or assembly fails. It is never swapped for the
-    // photograph it came from.
-    return await renderVideo(ctx, clip.clip_url, clip.caption, clip, index);
-  }
   const image = await loadImage(clip.image_url).catch(() => {
     throw new AssemblyFailure(`Photo ${index + 1} could not be loaded.`, { clipIndex: index, clip });
   });
-  return await renderStill(ctx, image, STILL_SECONDS, clip.caption, index);
+  return { kind: "still", media: image, seconds: STILL_SECONDS };
+}
+
+/**
+ * Play one prepared clip into the canvas for its own real length and return the length it
+ * actually covered. Playback that never starts, stalls partway, errors, or ends well before its
+ * own length is a failure — the footage is never quietly shortened or swapped.
+ */
+async function renderVideo(ctx, prepared, clip, caption, index) {
+  const { media: video, seconds } = prepared;
+
+  try {
+    try {
+      await video.play();
+    } catch (_) {
+      throw new AssemblyFailure(
+        `The footage for photo ${index + 1} could not be played.`,
+        { clipIndex: index, clip }
+      );
+    }
+
+    // The picture must actually move: a frozen first frame is not assembled footage.
+    const startWait = performance.now();
+    while ((video.currentTime || 0) < 0.05) {
+      if (video.error) {
+        throw new AssemblyFailure(
+          `The footage for photo ${index + 1} stopped while playing.`,
+          { clipIndex: index, clip }
+        );
+      }
+      if (performance.now() - startWait > PLAY_START_TIMEOUT_MS) {
+        throw new AssemblyFailure(
+          `The footage for photo ${index + 1} did not play, so it was not included.`,
+          { clipIndex: index, clip }
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+
+    const started = performance.now();
+    let lastTime = video.currentTime || 0;
+    let lastAdvance = performance.now();
+
+    await new Promise((resolve, reject) => {
+      const step = () => {
+        if (video.error) {
+          return reject(new AssemblyFailure(
+            `The footage for photo ${index + 1} stopped while playing.`,
+            { clipIndex: index, clip }
+          ));
+        }
+
+        drawContained(ctx, video);
+        drawCaption(ctx, caption);
+
+        const now = performance.now();
+        const position = video.currentTime || 0;
+
+        if (position > lastTime + 0.001) {
+          lastTime = position;
+          lastAdvance = now;
+        }
+
+        if (video.ended || position >= seconds - 0.02) return resolve();
+
+        if (now - lastAdvance > STALL_TIMEOUT_MS) {
+          return reject(new AssemblyFailure(
+            `The footage for photo ${index + 1} stopped partway through, so it could not be included.`,
+            { clipIndex: index, clip }
+          ));
+        }
+
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+
+    // A clip that ends well short of its own length was cut short somewhere upstream.
+    if (video.ended && (video.currentTime || 0) < seconds - EARLY_END_TOLERANCE_SECONDS) {
+      throw new AssemblyFailure(
+        `The footage for photo ${index + 1} ends before its own length, so it could not be included whole.`,
+        { clipIndex: index, clip }
+      );
+    }
+
+    return Math.min((performance.now() - started) / 1000, seconds);
+  } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load?.();
+  }
 }
 
 /**
@@ -248,6 +335,13 @@ export async function assembleMontageVideo(job, { onProgress } = {}) {
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
+  // Every clip is loaded and measured before a single frame is recorded, so no loading delay or
+  // preparation pause can become part of the saved footage.
+  const prepared = [];
+  for (let index = 0; index < clips.length; index += 1) {
+    prepared.push(await prepareClip(clips[index], index));
+  }
+
   const stream = canvas.captureStream(FPS);
   const recorder = new window.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4000000 });
   const chunks = [];
@@ -262,7 +356,11 @@ export async function assembleMontageVideo(job, { onProgress } = {}) {
   try {
     for (let index = 0; index < clips.length; index += 1) {
       const clip = clips[index];
-      const seconds = await renderClip(ctx, clip, index);
+      const item = prepared[index];
+      const seconds = item.kind === "video"
+        ? await renderVideo(ctx, item, clip, clip.caption, index)
+        : await renderStill(ctx, item.media, item.seconds, clip.caption, index);
+
       timing.push({
         image_id: clip.image_id || null,
         index,
