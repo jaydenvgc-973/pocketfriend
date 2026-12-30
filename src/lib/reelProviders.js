@@ -49,7 +49,7 @@ export function resolveAnimationProvider({ useExperimentalIdentityAnimation, com
     return {
       id: PROVIDER_IDS.BASE44_GENERATE_VIDEO,
       ready: true,
-      reason: 'Using default Base44 GenerateVideo provider. useExperimentalIdentityAnimation=false.',
+      reason: 'Using the Base44 AI Gateway (Veo 3.1 Fast) with the photograph as the explicit first frame. useExperimentalIdentityAnimation=false.',
     };
   }
 

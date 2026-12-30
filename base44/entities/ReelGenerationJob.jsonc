@@ -1,6 +1,47 @@
 {
   "name": "ReelGenerationJob",
   "type": "object",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
   "properties": {
     "owner_email": {
       "type": "string",
@@ -64,6 +105,18 @@
       "format": "date-time",
       "description": "While this is in the future the montage is being processed by one run, so a second caller does not repeat the same generation. Cleared the moment a run hands the rest of the work on."
     },
+    "source_month_key": {
+      "type": "string",
+      "description": "The calendar month the photographs were selected from, as YYYY-MM in Eastern time. It is the month the montage represents, never the month it was made, so a December montage of November photographs keeps November."
+    },
+    "source_month_label": {
+      "type": "string",
+      "description": "That month as a person reads it, e.g. 'November 2026'. It becomes the saved video's default title."
+    },
+    "personal_video_id": {
+      "type": "string",
+      "description": "The saved video this montage became, once it was assembled and stored. Its presence is what shows the montage is already saved, so it is never assembled or stored twice."
+    },
     "selected_image_ids": {
       "type": "array",
       "items": {
@@ -87,7 +140,7 @@
     },
     "clip_results": {
       "type": "array",
-      "description": "Per-image clip output, in the montage's own order: { image_id, image_url, clip_url, clip_type, caption, status, error, animate, identity_validation, animation_provider, subject_identity }. A finished clip is kept exactly as it was recorded and is never regenerated.",
+      "description": "Per-image clip output, in the montage's own order: { image_id, image_url, clip_url, clip_type, caption, description, photo_date, depicted_characters, status, error, animate, identity_validation, animation_provider, subject_identity }. A finished clip is kept exactly as it was recorded and is never regenerated.",
       "items": {
         "type": "object"
       },
@@ -142,7 +195,7 @@
     "use_experimental_identity_animation": {
       "type": "boolean",
       "default": false,
-      "description": "True when this montage was submitted to the experimental external ComfyUI provider instead of the default Base44 GenerateVideo provider."
+      "description": "True when this montage was submitted to the experimental external ComfyUI provider instead of the default Base44 AI Gateway provider."
     },
     "animation_provider": {
       "type": "string",

@@ -6,6 +6,7 @@ import { sanitizeVideoInput } from "@/lib/videoEmbedSanitizer";
 import { analyzeSharedLinkForCharacter } from "@/lib/analyzeLinkForCharacterContext";
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
 import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
+import { listPersonalVideos } from "@/lib/personalVideos";
 
 /**
  * WatchVideoPanel
@@ -31,6 +32,9 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [televisionVideo, setTelevisionVideo] = useState(null);
   const [televisionVideos, setTelevisionVideos] = useState([]);
+  // The account's own saved montages, offered beside the published videos. Only this account's
+  // are ever listed, and the file itself stays private to it.
+  const [personalVideos, setPersonalVideos] = useState([]);
 
   // The videos actually published to Digi TV, so a room can watch one of those instead of a
   // pasted link. They play their own uploaded file, and what the characters know of one is
@@ -39,6 +43,9 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
     let alive = true;
     base44.entities.TelevisionVideo.filter({ is_published: true }, "-published_at", 40)
       .then((list) => { if (alive) setTelevisionVideos(list || []); })
+      .catch(() => {});
+    listPersonalVideos()
+      .then((list) => { if (alive) setPersonalVideos(list || []); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -180,6 +187,39 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
             Characters will understand the video through the same link analysis
             used in Chat — they can discuss what they genuinely learn from it.
           </p>
+
+          {personalVideos.length > 0 && (
+            <div className="pt-3 border-t border-zinc-800 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <Film className="w-3.5 h-3.5 text-primary" />
+                <p className="text-xs font-medium text-white/90">Your Personal Videos</p>
+              </div>
+              <p className="text-[11px] text-white/45">
+                Memory Montages you have saved. Only you can play these; everyone watching sees
+                what has actually played so far.
+              </p>
+              <div className="space-y-1.5">
+                {personalVideos.map((video) => (
+                  <button
+                    key={video.id}
+                    onClick={() => startTelevisionVideo(video)}
+                    className="w-full flex items-center gap-2 p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-primary/50 text-left"
+                  >
+                    <span className="w-12 h-8 rounded bg-black overflow-hidden flex-shrink-0">
+                      {video.thumbnail_url
+                        ? <img src={video.thumbnail_url} alt="" className="w-full h-full object-cover" />
+                        : <span className="w-full h-full flex items-center justify-center"><Film className="w-3 h-3 text-white/30" /></span>}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs text-white truncate">{video.title}</span>
+                      <span className="block text-[10px] text-white/45 truncate">{video.source_month_label || "Personal video"}</span>
+                    </span>
+                    <Play className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {televisionVideos.length > 0 && (
             <div className="pt-3 border-t border-zinc-800 space-y-2">

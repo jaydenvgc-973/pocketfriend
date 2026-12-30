@@ -7,6 +7,8 @@ import FeaturedProgrammingSlideshow from "@/components/television/FeaturedProgra
 import { selectFeaturedProgramming } from "@/lib/featuredProgramming";
 import TelevisionPlayer from "@/components/television/TelevisionPlayer";
 import TelevisionVideoLibrary from "@/components/television/video/TelevisionVideoLibrary";
+import PersonalVideosLibrary from "@/components/television/PersonalVideosLibrary";
+import { listPersonalVideos } from "@/lib/personalVideos";
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
 import VideoUploadForm from "@/components/television/video/VideoUploadForm";
 import { buildVideoAwarenessContext } from "@/lib/televisionVideoAwareness";
@@ -35,6 +37,10 @@ export default function Television() {
   const [characters, setCharacters] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [videos, setVideos] = useState([]);
+  // The account's own saved montages. They are personal videos, not programming: they are never
+  // scheduled, broadcast or shown to anyone else, so they are read and shown apart from `videos`.
+  const [personalVideos, setPersonalVideos] = useState([]);
+  const [personalLoading, setPersonalLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(null);
   const [active, setActive] = useState(null);
@@ -85,6 +91,11 @@ export default function Television() {
       const videoList = await loadVideos(user);
       if (cancelled) return;
       setVideos(videoList);
+
+      const personal = user ? await listPersonalVideos() : [];
+      if (cancelled) return;
+      setPersonalVideos(personal || []);
+      setPersonalLoading(false);
 
       if (requestedProgramId) {
         const found = list.find((p) => p.id === requestedProgramId)
@@ -305,6 +316,11 @@ export default function Television() {
               onDelete={(video) => setConfirmDeleteId(video.id)}
               onTogglePublish={togglePublish}
               onRetryAnalysis={isAdmin ? retryAnalysis : undefined}
+            />
+            <PersonalVideosLibrary
+              videos={personalVideos}
+              loading={personalLoading}
+              onChanged={async () => setPersonalVideos(await listPersonalVideos())}
             />
           </>
         )}

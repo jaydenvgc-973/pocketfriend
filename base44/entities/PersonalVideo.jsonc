@@ -1,0 +1,183 @@
+{
+  "name": "PersonalVideo",
+  "type": "object",
+  "description": "One completed Memory Montage, saved once for the account that made it. It holds the finished video file itself \u2014 the photographs and already-generated clips assembled in order \u2014 never a second render and never a copy per screen. It is the single record behind both My Memory Montages and DiGi TV \u2192 Personal Videos, and it belongs to its owner alone: the file is held in private storage and played through a short-lived signed link, so no other account can read the record or fetch the footage.",
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "owner_email": {
+      "type": "string",
+      "description": "The account that created the montage and owns this video."
+    },
+    "title": {
+      "type": "string",
+      "description": "The video's title. Defaults to the selected source month and year, and the owner may rename it at any time from either library."
+    },
+    "source_month_key": {
+      "type": "string",
+      "description": "The calendar month the montage was created from, as YYYY-MM in Eastern time. It is the month of the photographs, never the month it was assembled."
+    },
+    "source_month_label": {
+      "type": "string",
+      "description": "That month as a person reads it, e.g. 'November 2026'."
+    },
+    "job_id": {
+      "type": "string",
+      "description": "The generation job this video was assembled from. It is how a montage is recognised as already saved, so it is never assembled or stored twice."
+    },
+    "video_file_uri": {
+      "type": "string",
+      "description": "The finished video in this app's private storage. A private file uri, never a URL: a signed link is minted for playback or download only, so the file is not publicly retrievable."
+    },
+    "video_file_name": {
+      "type": "string",
+      "description": "The stored file's own name, kept for the device download."
+    },
+    "mime_type": {
+      "type": "string"
+    },
+    "duration_seconds": {
+      "type": "number",
+      "description": "The length of the finished video, from the clips it was assembled from."
+    },
+    "photo_count": {
+      "type": "number",
+      "description": "How many photographs are in it."
+    },
+    "thumbnail_url": {
+      "type": "string",
+      "description": "The first photograph, used as the video's cover."
+    },
+    "description": {
+      "type": "string",
+      "description": "What this video is, in plain language: a personal memory montage of a particular month, assembled on a particular date, showing recorded moments rather than anything happening now."
+    },
+    "characters": {
+      "type": "array",
+      "default": [],
+      "description": "The established characters actually depicted in it, by canonical id.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "appearing",
+              "featured"
+            ],
+            "enumColors": [
+              "blue",
+              "pink"
+            ]
+          }
+        },
+        "required": [
+          "character_id"
+        ]
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "description": "What the video shows, in the same shape the existing Digi TV character-viewing system already reads: one entry per moment, with the second it starts at. Written at assembly time from the photographs' own descriptions and dates \u2014 never by a second video analysis, and never from animation instructions that the footage may contradict.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "none"
+          ],
+          "enumColors": [
+            "green",
+            "gray"
+          ],
+          "default": "complete"
+        },
+        "segments": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number",
+                "description": "Seconds into the finished video."
+              },
+              "end": {
+                "type": "number"
+              },
+              "visual": {
+                "type": "string",
+                "description": "What is on screen at that point, including when the photograph was originally taken."
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "visual"
+            ]
+          }
+        },
+        "visual_summary": {
+          "type": "string"
+        }
+      }
+    },
+    "assembled_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the finished file was produced."
+    }
+  },
+  "required": [
+    "owner_email",
+    "title",
+    "video_file_uri"
+  ]
+}

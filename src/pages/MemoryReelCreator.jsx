@@ -25,7 +25,9 @@ import {
   ChevronDown, ChevronUp, Image, RefreshCw, StopCircle, Edit3
 } from "lucide-react";
 import ReelPlayer from "@/components/moments/ReelPlayer";
+import MyMemoryMontages from "@/components/moments/MyMemoryMontages";
 import { montageMonthOptions, monthLabel, fetchMontageImages, fetchMontageMemories } from "@/lib/montageMedia";
+import { saveCompletedMontage, findPersonalVideoForJob, downloadPersonalVideo } from "@/lib/personalVideos";
 
 // ── STATUS LABELS ─────────────────────────────────────────────────────────────
 const STATUS_LABELS = {
@@ -126,68 +128,6 @@ function ImageCard({ item, onToggle, onAnimateToggle, onCaptionChange }) {
         )}
       </div>
     </motion.div>
-  );
-}
-
-// ── CHARACTER PICKER ──────────────────────────────────────────────────────────
-function CharacterPicker({ characters, onSelect, onClose }) {
-  const [picked, setPicked] = useState(null);
-  const [message, setMessage] = useState("");
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4" onClick={onClose}>
-      <motion.div
-        initial={{ y: 40, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 40, opacity: 0 }}
-        onClick={e => e.stopPropagation()}
-        className="w-full max-w-sm bg-card border border-border rounded-3xl overflow-hidden"
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Send className="w-4 h-4 text-primary" /> Send to Character
-          </h3>
-          <button onClick={onClose} className="p-1 hover:bg-secondary rounded-lg">
-            <X className="w-4 h-4 text-muted-foreground" />
-          </button>
-        </div>
-        <div className="max-h-56 overflow-y-auto divide-y divide-border">
-          {characters.map(c => (
-            <button
-              key={c.id}
-              onClick={() => setPicked(c)}
-              className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-secondary transition-colors text-left ${picked?.id === c.id ? "bg-primary/10" : ""}`}
-            >
-              {c.avatar_url
-                ? <img src={c.avatar_url} alt={c.name} className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
-                : <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-                    <span className="text-xs font-bold text-primary">{c.name?.[0]}</span>
-                  </div>
-              }
-              <p className="text-sm font-medium text-foreground">{c.name}</p>
-              {picked?.id === c.id && <CheckSquare className="w-4 h-4 text-primary ml-auto" />}
-            </button>
-          ))}
-        </div>
-        <div className="p-4 space-y-3 border-t border-border">
-          <input
-            type="text"
-            value={message}
-            onChange={e => setMessage(e.target.value)}
-            placeholder="Add a message (optional)..."
-            maxLength={200}
-            className="w-full bg-secondary text-foreground text-sm rounded-xl px-3 py-2 outline-none border border-transparent focus:border-primary/50 placeholder:text-muted-foreground"
-          />
-          <button
-            onClick={() => picked && onSelect(picked, message)}
-            disabled={!picked}
-            className="w-full h-10 rounded-2xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 flex items-center justify-center gap-2"
-          >
-            <Send className="w-4 h-4" /> Send Montage
-          </button>
-        </div>
-      </motion.div>
-    </div>
   );
 }
 
@@ -341,10 +281,17 @@ export default function MemoryReelCreator() {
   const resumeRef = useRef(null);
 
   // Post-completion UI
-  const [showCharPicker, setShowCharPicker] = useState(false);
-  const [sendStatus, setSendStatus] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Saving the finished montage as one video, and the saved video itself.
+  const [savingVideo, setSavingVideo] = useState(false);
+  const [downloadingVideo, setDownloadingVideo] = useState(false);
+  const [saveProgress, setSaveProgress] = useState(0);
+  const [saveError, setSaveError] = useState(null);
+  const [saveAttempt, setSaveAttempt] = useState(0);
+  const [savedVideo, setSavedVideo] = useState(null);
+  const [showLibrary, setShowLibrary] = useState(false);
 
   // Partial preview
   const [showPartialPreview, setShowPartialPreview] = useState(false);
@@ -430,6 +377,43 @@ export default function MemoryReelCreator() {
     };
   }, []);
 
+  // ── SAVE THE FINISHED MONTAGE AS ONE VIDEO ──────────────────────────────────
+  // A completed montage is assembled once, from the clips and photographs it already has, and
+  // saved to this account. Both libraries read that one record, so it is never stored twice and
+  // never assembled twice — a montage already saved is simply shown as saved.
+  const savingRef = useRef(null);
+  useEffect(() => {
+    const job = activeJob;
+    if (!job || job.status !== 'complete' || !currentUser?.email) return;
+    const attemptKey = `${job.id}:${saveAttempt}`;
+    if (savingRef.current === attemptKey) return;
+    savingRef.current = attemptKey;
+    let cancelled = false;
+    setSavingVideo(true);
+    setSaveError(null);
+    setSaveProgress(0);
+    (async () => {
+      try {
+        const existing = await findPersonalVideoForJob(job.id);
+        if (existing) {
+          if (!cancelled) setSavedVideo(existing);
+          return;
+        }
+        const saved = await saveCompletedMontage({
+          job,
+          ownerEmail: currentUser.email,
+          onProgress: (pct) => { if (!cancelled) setSaveProgress(pct); },
+        });
+        if (!cancelled) setSavedVideo(saved);
+      } catch (err) {
+        if (!cancelled) setSaveError(err?.message || 'This montage could not be saved as a video.');
+      } finally {
+        if (!cancelled) setSavingVideo(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeJob?.id, activeJob?.status, currentUser?.email]);
+
   // ── RETRIEVAL ────────────────────────────────────────────────────────────────
   // Photographs come from the Media Gallery itself, for the selected calendar month, so every
   // source the gallery already holds is eligible — Media Grid, chat, text, Scene, Story Event,
@@ -505,6 +489,13 @@ export default function MemoryReelCreator() {
         caption: item.caption || '',
         // The photograph's own account of what is happening in it directs the animation.
         description: item.description || '',
+        // When the photograph was actually taken. Kept with the clip so the saved video can
+        // always say which past day a moment came from, whatever month it is watched in.
+        photo_date: item.created_date || null,
+        // Who is actually in the photograph, by canonical id.
+        depicted_characters: item.character_id
+          ? [{ character_id: item.character_id, character_name: item.character_name || '' }]
+          : [],
         status: 'pending',
       }));
 
@@ -513,6 +504,10 @@ export default function MemoryReelCreator() {
         owner_email: currentUser.email,
         status: 'queued',
         progress_percent: 0,
+        // The month of the photographs, never the month it was made: a montage built in
+        // December from November photographs is "November 2026 Memories".
+        source_month_key: monthKey,
+        source_month_label: monthLabel(monthKey),
         selected_image_ids: selectedItems.map(i => i.id),
         selected_image_urls: selectedItems.map(i => i.image_url),
         selected_character_ids: [...new Set(selectedItems.map(i => i.character_id).filter(Boolean))],
@@ -609,6 +604,11 @@ export default function MemoryReelCreator() {
         clip_type: 'static',
         animate: c.animate,
         caption: c.caption || '',
+        // What the photograph is and when it was taken travel with the restarted montage, so
+        // the saved video still knows each moment's own day.
+        description: c.description || '',
+        photo_date: c.photo_date || null,
+        depicted_characters: c.depicted_characters || [],
         status: 'pending',
       }));
 
@@ -616,6 +616,8 @@ export default function MemoryReelCreator() {
         owner_email: currentUser.email,
         status: 'queued',
         progress_percent: 0,
+        source_month_key: activeJob.source_month_key || monthKey,
+        source_month_label: activeJob.source_month_label || monthLabel(monthKey),
         selected_image_ids: activeJob.selected_image_ids || [],
         selected_image_urls: activeJob.selected_image_urls || [],
         selected_character_ids: activeJob.selected_character_ids || [],
@@ -664,67 +666,10 @@ export default function MemoryReelCreator() {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
   };
 
-  // ── SEND TO CHARACTER ─────────────────────────────────────────────────────
-  const handleSendToCharacter = async (char, caption) => {
-    if (!activeJob?.clip_results?.length || !currentUser?.email) return;
-    setShowCharPicker(false);
-    setSendStatus('sending');
-
-    try {
-      const convos = await base44.entities.Conversation.filter(
-        { character_ids: [char.id], owner_email: currentUser.email },
-        "-updated_date", 5
-      ).catch(() => []);
-
-      let convoId = convos[0]?.id;
-      if (!convoId) {
-        const newConvo = await base44.entities.Conversation.create({
-          title: `Chat with ${char.name}`,
-          type: "direct",
-          character_ids: [char.id],
-          owner_email: currentUser.email,
-        });
-        convoId = newConvo.id;
-      }
-
-      await base44.entities.Message.create({
-        conversation_id: convoId,
-        sender_type: "user",
-        content: caption || `I made a memory montage featuring ${activeJob.char_names}! 🎬✨`,
-        image_url: activeJob.thumbnail_url || null,
-        timestamp: new Date().toISOString(),
-        generation_context: {
-          subject_type: "memory_reel",
-          thumbnail_url: activeJob.thumbnail_url,
-          sender_user_id: currentUser.id,
-          recipient_character_id: char.id,
-          owner_email: currentUser.email,
-          media_type: "memory_reel",
-          related_character_ids: activeJob.selected_character_ids || [],
-          clip_results: activeJob.clip_results,
-          source: "moments_memory_reel_creator",
-          created_at: new Date().toISOString(),
-        },
-      });
-
-      const memText = `${currentUser.full_name || "The user"} sent me a memory montage they created on ${new Date().toLocaleDateString()}. It featured ${activeJob.char_names}. ${caption ? `They wrote: "${caption}"` : ""}`;
-      await base44.entities.CharacterMemory.create({
-        character_id: char.id,
-        memory_type: "event",
-        memory_text: memText,
-        memory_summary: `Received a memory montage from the user featuring ${activeJob.char_names}.`,
-        importance_score: 7,
-        confidence_score: 1.0,
-        permanence: "long_term",
-        validation_status: "confirmed",
-      }).catch(() => {});
-
-      setSendStatus('sent');
-    } catch (err) {
-      setSendStatus('error');
-    }
-  };
-
+  // ── (Removed) SEND TO CHARACTER ───────────────────────────────────────────
+  // A finished montage is no longer delivered into a character chat. It is saved to My Memory
+  // Montages and DiGi TV → Personal Videos, and watched with characters through the existing
+  // Watch Party in Scenes.
   // ── DELETE ─────────────────────────────────────────────────────────────────
   const handleDeleteReel = async () => {
     if (!activeJob) return;
@@ -733,11 +678,35 @@ export default function MemoryReelCreator() {
       await base44.entities.ReelGenerationJob.delete(activeJob.id).catch(() => {});
       setActiveJob(null);
       setShowDeleteConfirm(false);
-      setSendStatus(null);
     } finally {
       setDeleting(false);
     }
   };
+
+  // ── SAVE THE FINISHED VIDEO TO THE DEVICE ──────────────────────────────────
+  const saveVideoToDevice = async () => {
+    if (!savedVideo || downloadingVideo) return;
+    setDownloadingVideo(true);
+    setSaveError(null);
+    try {
+      await downloadPersonalVideo(savedVideo);
+    } catch (err) {
+      setSaveError(err?.message || "This video could not be downloaded.");
+    } finally {
+      setDownloadingVideo(false);
+    }
+  };
+
+  // ── MY MEMORY MONTAGES ────────────────────────────────────────────────────
+  // The same saved videos DiGi TV → Personal Videos shows: one record, two places.
+  if (showLibrary) {
+    return (
+      <MyMemoryMontages
+        onBack={() => setShowLibrary(false)}
+        onCreate={() => { setShowLibrary(false); setActiveJob(null); }}
+      />
+    );
+  }
 
   // ── INACTIVE START SCREEN ─────────────────────────────────────────────────
   if (!activated) {
@@ -790,6 +759,13 @@ export default function MemoryReelCreator() {
             >
               <Play className="w-4 h-4" />
               Start Creating
+            </button>
+            <button
+              onClick={() => setShowLibrary(true)}
+              className="w-full py-3 rounded-2xl border border-border text-foreground text-sm font-medium flex items-center justify-center gap-2 hover:border-primary/40 transition-colors"
+            >
+              <Film className="w-4 h-4" />
+              My Memory Montages
             </button>
             {characters.length === 0 && (
               <p className="text-[10px] text-muted-foreground text-center">You need at least one active character.</p>
@@ -1076,37 +1052,40 @@ export default function MemoryReelCreator() {
                 </div>
               )}
 
-              {/* Send status feedback */}
-              {sendStatus === 'sent' && (
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-400 flex items-center gap-2">
-                  <CheckSquare className="w-4 h-4" /> Montage sent to character!
+              {/* The finished montage is saved as one video, in both libraries. */}
+              {savingVideo && (
+                <div className="rounded-xl bg-primary/10 border border-primary/30 px-3 py-2 text-xs text-primary flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Preparing your video… {saveProgress > 0 ? `${saveProgress}%` : ""}
                 </div>
               )}
-              {sendStatus === 'error' && (
-                <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4" /> Send failed. Please try again.
+              {saveError && (
+                <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 text-xs text-destructive flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {saveError}
+                </div>
+              )}
+              {savedVideo && (
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-400 flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4" /> Saved to My Memory Montages and DiGi TV → Personal Videos
                 </div>
               )}
 
               {/* Actions */}
               <div className="grid grid-cols-3 gap-2">
-                <a
-                  href={activeJob.thumbnail_url || "#"}
-                  download="memory_reel_thumb.jpg"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
-                >
-                  <Download className="w-4 h-4" />
-                  Save
-                </a>
                 <button
-                  onClick={() => { setSendStatus(null); setShowCharPicker(true); }}
-                  disabled={sendStatus === 'sending'}
-                  className="flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl bg-secondary border border-border text-foreground text-xs font-medium hover:border-primary/40 transition-colors disabled:opacity-50"
+                  onClick={saveVideoToDevice}
+                  disabled={!savedVideo || downloadingVideo}
+                  className="flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:opacity-40"
                 >
-                  {sendStatus === 'sending' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Send
+                  {downloadingVideo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  Save to Device
+                </button>
+                <button
+                  onClick={() => setShowLibrary(true)}
+                  className="flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl bg-secondary border border-border text-foreground text-xs font-medium hover:border-primary/40 transition-colors"
+                >
+                  <Film className="w-4 h-4" />
+                  My Montages
                 </button>
                 <button
                   onClick={() => setShowDeleteConfirm(true)}
@@ -1133,7 +1112,7 @@ export default function MemoryReelCreator() {
                       <div className={`w-2 h-2 rounded-full flex-shrink-0 ${provider === 'comfyui_external' ? (providerReady ? 'bg-amber-400' : 'bg-zinc-500') : 'bg-blue-400'}`} />
                       <p className="text-[10px] text-muted-foreground flex-1">
                         Animation provider: <span className="text-foreground font-medium">
-                          {provider === 'comfyui_external' ? 'ComfyUI External (experimental)' : 'Base44 GenerateVideo (default)'}
+                          {provider === 'comfyui_external' ? 'ComfyUI External (experimental)' : 'Base44 AI Gateway · Veo 3.1 Fast'}
                         </span>
                       </p>
                     </div>
@@ -1256,17 +1235,6 @@ export default function MemoryReelCreator() {
                 </div>
               </motion.div>
             </div>
-          )}
-        </AnimatePresence>
-
-        {/* Character picker */}
-        <AnimatePresence>
-          {showCharPicker && (
-            <CharacterPicker
-              characters={characters}
-              onSelect={handleSendToCharacter}
-              onClose={() => setShowCharPicker(false)}
-            />
           )}
         </AnimatePresence>
 
@@ -1476,13 +1444,13 @@ export default function MemoryReelCreator() {
             <div className="flex items-center gap-2">
               <div className={`w-2 h-2 rounded-full flex-shrink-0 ${useExperimentalIdentityAnimation ? 'bg-amber-400' : 'bg-blue-400'}`} />
               <p className="text-xs font-semibold text-foreground">
-                {useExperimentalIdentityAnimation ? 'ComfyUI External (experimental)' : 'Base44 GenerateVideo (default)'}
+                {useExperimentalIdentityAnimation ? 'ComfyUI External (experimental)' : 'Base44 AI Gateway · Veo 3.1 Fast'}
               </p>
             </div>
             <p className="text-[10px] text-muted-foreground leading-relaxed">
               {useExperimentalIdentityAnimation
                 ? 'Will call your external ComfyUI server (COMFYUI_SERVER_URL). If server is not configured or workflow fails, clips will be static slides with the exact server error recorded. No silent fallback to Base44.'
-                : 'Uses Base44 GenerateVideo cloud API with source-locked image-to-video. No external server required. Identity drift validation runs after each clip.'
+                : 'Uses the Base44 AI Gateway (Veo 3.1 Fast) with the photograph submitted as the explicit first frame, so the generated footage starts from that exact photograph. No external server required.'
               }
             </p>
             <p className="text-[10px] font-mono text-muted-foreground/70">
