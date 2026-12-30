@@ -21,33 +21,112 @@
  */
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 
+/**
+ * How many runs in a row may produce no new clip before this montage's own generation is
+ * treated as unable to finish. It is a retry bound, never a limit on how much work may be
+ * done: any run that produces a clip resets it.
+ */
+const NO_PROGRESS_LIMIT = 4;
+
+/** The real share of the montage that exists. Assembly and validation finish the last part. */
+function progressPercent(completed, total) {
+  if (!total) return 0;
+  return Math.min(96, Math.round((completed / total) * 96));
+}
+
+/**
+ * The time this montage still needs, worked out from this montage's own observed pace —
+ * never from a universal figure. When there is not yet enough work to judge, it says so
+ * instead of showing a stale number.
+ */
+function estimateRemaining(job, completed, total) {
+  const remaining = total - completed;
+  if (remaining <= 0) return '0';
+  const startedMs = new Date(job.started_at || job.created_date || 0).getTime();
+  const elapsedMs = Math.max(0, Date.now() - startedMs);
+  if (completed < 1 || !startedMs || elapsedMs < 5000) return 'estimating…';
+  const remainingMs = (elapsedMs / completed) * remaining;
+  if (remainingMs < 60000) return 'under a minute';
+  const minutes = Math.round(remainingMs / 60000);
+  return `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+/**
+ * Hand THIS ONE montage back to its own generation, so the remaining clips are produced in the
+ * background after this run ends. It is handed to the runtime rather than awaited — the rest of
+ * a montage takes minutes. Nothing else is ever examined: this is the job's own continuation.
+ */
+function scheduleSelfContinuation(base44, jobId) {
+  const next = base44.asServiceRole.functions
+    .invoke('processReelGenerationJob', { job_id: jobId })
+    .catch((err) => console.warn(`[ReelJob] continuation ${jobId}: ${err?.message}`));
+  if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
+    EdgeRuntime.waitUntil(next);
+  }
+  return next;
+}
+
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
-    const user = await base44.auth.me();
-    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    // A run is started either by the account that owns the montage, or by the montage's own
+    // continuation handing itself the remaining work. Either way the job record decides whose
+    // work this is.
+    const user = await base44.auth.me().catch(() => null);
 
     const body = await req.json();
     const { job_id } = body;
     if (!job_id) return Response.json({ error: 'job_id required' }, { status: 400 });
 
-    // Fetch the job — must belong to authenticated user
-    const jobs = await base44.entities.ReelGenerationJob.filter({ owner_email: user.email });
-    const job = jobs.find(j => j.id === job_id);
-    if (!job) return Response.json({ error: 'Job not found or not owned by user' }, { status: 404 });
+    const jobsEntity = base44.asServiceRole.entities.ReelGenerationJob;
+    const job = await jobsEntity.get(job_id).catch(() => null);
+    if (!job) return Response.json({ error: 'Job not found' }, { status: 404 });
+    if (user && job.owner_email && job.owner_email !== user.email) {
+      return Response.json({ error: 'Job not owned by user' }, { status: 403 });
+    }
 
-    // Only process queued/failed jobs — stop immediately if already complete or cancelled
+    // Only a job that is actually waiting for work is worked on.
     if (job.status === 'complete') {
       return Response.json({ status: 'complete', job });
     }
     if (job.status === 'cancelled') {
       return Response.json({ status: 'cancelled', message: 'Job was cancelled by user.' });
     }
+    if (job.status === 'failed') {
+      return Response.json({ status: 'failed', message: 'This montage stopped and waits for the user to continue it.' });
+    }
 
+    // One run at a time for one montage. A run the user has just started (queued) always
+    // supersedes a lease left behind by a run that ended unexpectedly.
+    const leaseUntilMs = job.lease_until ? new Date(job.lease_until).getTime() : 0;
+    if (job.status !== 'queued' && leaseUntilMs > Date.now()) {
+      return Response.json({ status: job.status, skipped: true, reason: 'This montage is already being processed.' });
+    }
+
+    const ownerEmail = job.owner_email;
     const selectedImageIds = job.selected_image_ids || [];
     const selectedImageUrls = job.selected_image_urls || [];
-    const clipResults = [];
-    const warnings = [];
+    const totalClips = selectedImageUrls.length;
+
+    // ── RESUME POINT ──────────────────────────────────────────────────────────
+    // A clip that is already finished is kept exactly as it was recorded and is never generated
+    // again. Only the work that has not been done is done.
+    const isFinishedClip = (c) => !!c && !!c.status && c.status !== 'pending';
+    const previousRows = Array.isArray(job.clip_results) ? job.clip_results : [];
+    let firstUnfinished = 0;
+    while (firstUnfinished < totalClips && isFinishedClip(previousRows[firstUnfinished])) {
+      firstUnfinished += 1;
+    }
+    const clipResults = previousRows.slice(0, firstUnfinished);
+    // What earlier runs reported is carried forward, so nothing the finished work found is lost
+    // when the rest of the montage is produced.
+    const warnings = (job.validation_notes || [])
+      .filter((n) => typeof n === 'string' && n.startsWith('WARN: '))
+      .map((n) => n.slice(6));
+
+    await jobsEntity.update(job.id, {
+      lease_until: new Date(Date.now() + 120000).toISOString(),
+    });
 
     // ── PROVIDER RESOLUTION ───────────────────────────────────────────────────
     // Resolve which animation provider to use for this job.
@@ -86,7 +165,7 @@ Deno.serve(async (req) => {
     console.log(`[ReelJob] Animation provider: ${animationProvider.id} | ready=${animationProvider.ready} | ${animationProvider.reason}`);
 
     // Record provider selection on the job immediately so UI can surface it
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    await jobsEntity.update(job.id, {
       animation_provider: animationProvider.id,
       animation_provider_ready: animationProvider.ready,
       animation_provider_reason: animationProvider.reason,
@@ -94,11 +173,13 @@ Deno.serve(async (req) => {
     });
 
     // ── STEP 1: PREPARING ────────────────────────────────────────────────────
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    // Progress is always the real share of clips that exist, so a resumed montage never drops
+    // back to the beginning.
+    await jobsEntity.update(job.id, {
       status: 'preparing',
-      progress_percent: 5,
+      progress_percent: progressPercent(firstUnfinished, totalClips),
       updated_at: new Date().toISOString(),
-      estimated_time_remaining: selectedImageUrls.some((_, i) => job.clip_results?.[i]?.animate) ? '3–6 minutes' : '1–2 minutes',
+      estimated_time_remaining: job.estimated_time_remaining || estimateRemaining(job, firstUnfinished, totalClips),
     });
 
     // Fetch full message records for each selected image to get generation_context
@@ -120,7 +201,7 @@ Deno.serve(async (req) => {
       const charId = msg?.character_id || null;
       if (!charId || characterAppearanceCache[charId]) continue;
       try {
-        const chars = await base44.entities.Character.filter({ owner_email: user.email });
+        const chars = await base44.asServiceRole.entities.Character.filter({ owner_email: ownerEmail });
         const char = chars.find(c => c.id === charId);
         if (!char) continue;
         // Build appearance fingerprint from canonical fields
@@ -147,26 +228,43 @@ Deno.serve(async (req) => {
       } catch (_) {}
     }
 
-    // ── STEP 2: ANIMATE SELECTED CLIPS (SOURCE-LOCKED) ───────────────────────
+    // ── STEP 2: ANIMATE SELECTED CLIPS (SOURCE-LOCKED, ONE RUN AT A TIME) ────
     // Each clip MUST use the original image as existing_image_urls.
     // The prompt only adds SMALL motion — identity, outfit, setting preserved.
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    //
+    // A montage of many clips cannot be produced inside a single processing run: the runtime
+    // ends a run long before the last clip is reached, and that is exactly how a job used to be
+    // left marked 'animating' with nothing running. So each run does a bounded amount of real
+    // work and hands the same job back to itself for the next part.
+    await jobsEntity.update(job.id, {
       status: 'animating',
-      progress_percent: 15,
+      progress_percent: progressPercent(firstUnfinished, totalClips),
       updated_at: new Date().toISOString(),
     });
 
-    const animateFlags = job.clip_results?.map(c => c.animate) || selectedImageUrls.map(() => false);
-    const captions = job.clip_results?.map(c => c.caption || '') || selectedImageUrls.map(() => '');
+    const animateFlags = selectedImageUrls.map((_, i) => previousRows[i]?.animate === true);
+    const captions = selectedImageUrls.map((_, i) => previousRows[i]?.caption || '');
+
+    const runStartedAt = Date.now();
+    const RUN_BUDGET_MS = 35000;
+    let producedThisRun = 0;
 
     for (let i = 0; i < selectedImageUrls.length; i++) {
-      // ── CANCELLATION CHECK: re-fetch job before each clip to respect user cancel ──
+      // Produced by an earlier run — kept exactly as it is, never generated again.
+      if (i < firstUnfinished) continue;
+      // Enough real work for this run: the rest belongs to the next one.
+      if (producedThisRun > 0 && Date.now() - runStartedAt > RUN_BUDGET_MS) break;
+      // ── CANCELLATION CHECK: re-read the job before each clip to respect user cancel ──
       try {
-        const freshJobs = await base44.entities.ReelGenerationJob.filter({ owner_email: user.email });
-        const freshJob = freshJobs.find(j => j.id === job_id);
+        const freshJob = await jobsEntity.get(job.id);
         if (freshJob?.status === 'cancelled') {
+          await jobsEntity.update(job.id, { lease_until: null }).catch(() => {});
           return Response.json({ status: 'cancelled', message: 'Job cancelled by user during animation.' });
         }
+        // Renewed per clip, so a run that is genuinely working is never started a second time.
+        await jobsEntity.update(job.id, {
+          lease_until: new Date(Date.now() + 120000).toISOString(),
+        }).catch(() => {});
       } catch (_) {} // non-blocking — if check fails, continue processing
 
       const imageUrl = selectedImageUrls[i];

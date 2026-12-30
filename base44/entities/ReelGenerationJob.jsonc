@@ -15,13 +15,54 @@
         "assembling",
         "validating",
         "complete",
-        "failed"
+        "failed",
+        "cancelled"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "yellow",
+        "blue",
+        "blue",
+        "green",
+        "red",
+        "gray"
       ],
       "default": "queued"
     },
     "progress_percent": {
       "type": "number",
-      "default": 0
+      "default": 0,
+      "description": "The real share of this montage that has actually been produced: finished clips, then assembly and validation."
+    },
+    "completed_clips": {
+      "type": "number",
+      "default": 0,
+      "description": "How many of this montage's clips have actually been produced and decided. Written from the work itself, never from elapsed time."
+    },
+    "total_clips": {
+      "type": "number",
+      "description": "How many clips this montage is made of \u2014 one per selected image."
+    },
+    "continuation_count": {
+      "type": "number",
+      "default": 0,
+      "description": "How many times this montage's own generation has handed itself the remaining work. It records activity; it never limits it."
+    },
+    "no_progress_count": {
+      "type": "number",
+      "default": 0,
+      "description": "How many runs in a row produced no new clip. Any run that produces a clip resets it, and only a run that produces nothing counts."
+    },
+    "last_progress_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When a clip was last actually produced for this montage."
+    },
+    "lease_until": {
+      "type": "string",
+      "format": "date-time",
+      "description": "While this is in the future the montage is being processed by one run, so a second caller does not repeat the same generation. Cleared the moment a run hands the rest of the work on."
     },
     "selected_image_ids": {
       "type": "array",
@@ -46,7 +87,7 @@
     },
     "clip_results": {
       "type": "array",
-      "description": "Per-image clip output: { image_id, image_url, clip_url, clip_type, caption, status, error }",
+      "description": "Per-image clip output, in the montage's own order: { image_id, image_url, clip_url, clip_type, caption, status, error, animate, identity_validation, animation_provider, subject_identity }. A finished clip is kept exactly as it was recorded and is never regenerated.",
       "items": {
         "type": "object"
       },
@@ -85,7 +126,8 @@
       "format": "date-time"
     },
     "estimated_time_remaining": {
-      "type": "string"
+      "type": "string",
+      "description": "Informational only, and worked out from this montage's own observed pace. It never cancels, fails or restarts anything."
     },
     "char_names": {
       "type": "string"
@@ -96,6 +138,21 @@
         "type": "string"
       },
       "default": []
+    },
+    "use_experimental_identity_animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when this montage was submitted to the experimental external ComfyUI provider instead of the default Base44 GenerateVideo provider."
+    },
+    "animation_provider": {
+      "type": "string",
+      "description": "The animation provider this montage's clips were actually generated with."
+    },
+    "animation_provider_ready": {
+      "type": "boolean"
+    },
+    "animation_provider_reason": {
+      "type": "string"
     }
   },
   "required": [
