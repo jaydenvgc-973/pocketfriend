@@ -138,7 +138,7 @@ const userReactions = (m) => reactionsOf(m).filter((r) => r.reactor_type === 'us
 /**
  * Everything the objectives are measured from, worked out once per run.
  */
-function buildFacts({ messages, conversations, convoCharacter, activities, achievements, storyEvents, sceneInteractions, lifeEvents }) {
+function buildFacts({ messages, conversations, convoCharacter, activities, achievements, storyEvents, sceneInteractions, lifeEvents, eventParticipations }) {
   const userMsgs = messages.filter((m) => m.sender_type === 'user');
   const charMsgs = messages.filter((m) => m.sender_type === 'character');
 
@@ -261,7 +261,11 @@ function buildFacts({ messages, conversations, convoCharacter, activities, achie
     tv_watched: signalCount('tv_video_completed') * 2 + signalCount('tv_program_completed'),
     plane_ride: signalCount('plane_ride'),
     bus_ride: signalCount('bus_ride'),
-    community_event_attended: signalCount('community_event_attended'),
+    // Attendance is the participation record the app already writes for a character who was
+    // really at a community event, or the recorded activity itself.
+    community_event_attended: (eventParticipations || []).some((p) => p.event_id)
+      ? Math.max(1, signalCount('community_event_attended'))
+      : signalCount('community_event_attended'),
     app_game_played: signalCount('app_game_played'),
   };
 
@@ -320,7 +324,9 @@ function buildFacts({ messages, conversations, convoCharacter, activities, achie
   })();
 
   const reactionOnlyDay = (() => {
-    const reactionDays = new Set(signalList.filter((a) => a.signal === 'photo_reacted').map((a) => dayKeyOf(new Date(a.occurred_at))));
+    const reactionDays = new Set(signalList
+      .filter((a) => a.signal === 'photo_reacted' || a.signal === 'reaction_given')
+      .map((a) => dayKeyOf(new Date(a.occurred_at))));
     return [...reactionDays].some((d) => !daySet.has(d));
   })();
 
@@ -609,12 +615,13 @@ async function syncOne(base44, email, { retroactive = false } = {}) {
   }
   messages.sort((a, b) => at(b) - at(a));
 
-  const [activities, achievements, storyEvents, sceneInteractions, characters] = await Promise.all([
+  const [activities, achievements, storyEvents, sceneInteractions, characters, eventParticipations] = await Promise.all([
     sr.entities.MomentActivity.filter({ owner_email: email }, '-occurred_at', 500).catch(() => []),
     sr.entities.UserAchievement.filter({ owner_email: email }, '-unlocked_at', 300).catch(() => []),
     sr.entities.StoryEvent.filter({ owner_email: email }, '-event_date', 120).catch(() => []),
     sr.entities.SceneInteraction.filter({ owner_email: email }, '-occurred_at', 200).catch(() => []),
     sr.entities.Character.filter({ owner_email: email }, null, 300).catch(() => []),
+    sr.entities.EventParticipation.filter({ owner_email: email }, '-created_date', 200).catch(() => []),
   ]);
 
   const characterIds = (characters || []).map((c) => c.id).filter(Boolean);
@@ -636,6 +643,7 @@ async function syncOne(base44, email, { retroactive = false } = {}) {
     storyEvents: storyEvents || [],
     sceneInteractions: sceneInteractions || [],
     lifeEvents,
+    eventParticipations: eventParticipations || [],
   });
 
   // ── Current standing, objective by objective ───────────────────────────────

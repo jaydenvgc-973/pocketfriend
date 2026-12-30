@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, X, AlertTriangle } from "lucide-react";
 import { mintVideoPlaybackUrl } from "@/lib/televisionVideoAwareness";
+import { recordMomentActivity } from "@/lib/momentActivity";
 
 /**
  * TelevisionVideoPlayer — an uploaded video, actually playing.

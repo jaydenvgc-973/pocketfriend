@@ -4,6 +4,7 @@ import { buildTransportNarrative, transportStageImageRequest, sceneRideImageRequ
 import { isMethodBlockedAtDestination } from "@/lib/destinationTransport";
 import { activityBehaviorFor } from "@/lib/sceneActivityBehavior";
 import { readCarriedJourney, buildArrivalPayload } from "@/lib/sceneCarriedJourney";
+import { recordMomentActivity } from "@/lib/momentActivity";
 
 /**
  * useSceneRide — Take a Ride as a scene that happens inside the car.
@@ -227,6 +228,17 @@ export function useSceneRide({
     const lastStage = (ride.stages || []).length - 1;
     if ((ride.stageIndex || 0) >= lastStage) return;
     const nextRide = { ...ride, stageIndex: (ride.stageIndex || 0) + 1 };
+    // Reaching the vehicle is the point of actually being aboard — the plane ride or the bus
+    // ride itself, not the intention to take one.
+    if (nextRide.stageIndex === lastStage) {
+      const mode = String(ride.transport?.id || '').toLowerCase();
+      if (mode === 'plane' || mode === 'bus') {
+        recordMomentActivity(mode === 'plane' ? 'plane_ride' : 'bus_ride', {
+          subjectId: nextRide.hubName || ride.transport?.hub || '',
+          dedupKey: `${mode === 'plane' ? 'plane_ride' : 'bus_ride'}::${Date.now()}`,
+        });
+      }
+    }
     setRide(nextRide);
     const shot = transportStageImageRequest(withHub(nextRide));
     if (shot) drawImage(shot);

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { base44 } from "@/api/base44Client";
 import RadioPlayer from "@/components/music/RadioPlayer";
 import RadioMiniPlayer from "@/components/music/RadioMiniPlayer";
+import { recordMomentActivity } from "@/lib/momentActivity";
 import ProtectedAudio from "@/components/music/ProtectedAudio";
 
 /**

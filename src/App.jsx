@@ -70,6 +70,7 @@ import EditCharacterPublicRelations from './pages/EditCharacterPublicRelations';
 import AchievementUnlockModal from './components/achievements/AchievementUnlockModal';
 import AvatarMilestonePrompt from './components/character/AvatarMilestonePrompt';
 import FirstCharacterOnboardingModal from './components/character/FirstCharacterOnboardingModal';
+import StoryEventReadyWatcher from './components/moments/StoryEventReadyWatcher';
 import AvatarHydrationProvider from '@/components/common/AvatarHydrationProvider';
 import { LocationEditProvider } from '@/components/location/LocationEditConflictManager';
 import { ForegroundPriorityProvider } from '@/lib/ForegroundPriorityContext';
@@ -317,6 +318,7 @@ function App() {
               </Router>
             <HolidayPopup isEnabled={holidaysEnabled} />
             <AchievementUnlockModal />
+            <StoryEventReadyWatcher />
             <Toaster />
             </QueryClientProvider>
           </LocationEditProvider>
