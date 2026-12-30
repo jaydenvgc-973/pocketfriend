@@ -1,7 +1,7 @@
 {
   "name": "CourtCaseRecord",
   "type": "object",
-  "description": "One court case the account has deliberately saved: either a case the user paused so it can be continued on a later visit, or a case the user made public so The Weekly may report its developments while it is still under way. It exists only because the user chose Pause Court Case or turned the public option on; nothing here is written for a case the user left alone. It is not a second court system and it never runs a proceeding: the courtroom itself stays in Scenes, and this record only carries the case's own description, its summary and who held which role.",
+  "description": "One court case the account has deliberately saved: either a case the user paused so it can be continued on a later visit, or a case the user made public so The Weekly may report its developments while it is still under way. It exists only because the user chose Pause Court Case or turned the public option on; nothing here is written for a case the user left alone. It is not a second court system and it never runs a proceeding: the courtroom itself stays in Scenes, and this record only carries the case's own description, the narrative account of what happened in it and who held which role.",
   "rls": {
     "create": {
       "data.owner_email": "{{user.email}}"
@@ -54,7 +54,11 @@
     },
     "summary": {
       "type": "string",
-      "description": "A narrative summary of the meaningful developments in the proceedings \u2014 the actions taken, the evidence and testimony presented, and how far the case got. It is a summary, never a transcript of the dialogue."
+      "description": "The narrative account of the proceedings: what each side argued, the evidence and what it showed, the testimony, the admissions, contradictions, objections and rulings, the decisions made and where the case stopped. It is written from the courtroom's actual exchanges, never from the activities that were pressed, and it covers the whole case including earlier sessions. It is a summary, never a transcript of the dialogue."
+    },
+    "transcript": {
+      "type": "string",
+      "description": "The courtroom's own record of this case's latest session, kept so nothing said or done is lost: the account is written from it, and when the written account could not be produced the record itself is preserved here. It is the proceeding's own words, not a second summary and not a list of activities."
     },
     "status": {
       "type": "string",

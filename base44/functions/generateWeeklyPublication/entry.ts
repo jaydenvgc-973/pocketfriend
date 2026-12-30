@@ -510,6 +510,9 @@ Deno.serve(async (req) => {
         venue: c.location_name || null,
         description: `A court case at ${c.location_name || 'the courthouse'}. The case: ${c.description || ''}`,
         narrative: c.summary || null,
+        // When the written account could not be produced, the courtroom's own record of the
+        // latest session is what the paper receives — never a list of activities.
+        transcript: c.summary ? null : (c.transcript || null),
         // Only people with a real character record are listed, so the paper can name exactly
         // who took part and nobody else.
         participants: (c.assignments || [])

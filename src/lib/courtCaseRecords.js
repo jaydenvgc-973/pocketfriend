@@ -23,7 +23,7 @@ export function courtCaseLabel(courtCase) {
   return described ? `${type}: ${described.slice(0, 60)}` : type;
 }
 
-function caseFile(courtCase, location, ownerEmail, status, summary) {
+function caseFile(courtCase, location, ownerEmail, status, summary, transcript) {
   return {
     owner_email: ownerEmail,
     case_id: courtCase.case_id,
@@ -34,9 +34,12 @@ function caseFile(courtCase, location, ownerEmail, status, summary) {
     // The case's own description. What happened in earlier sessions is carried by the
     // summary, so it is never folded into the description again.
     description: originalCaseDescription(courtCase),
-    // The narrative summary of the proceeding itself, written from what was actually said and
+    // The narrative account of the proceeding itself, written from what was actually said and
     // done in the courtroom — never from the activities that were pressed.
     summary: typeof summary === 'string' ? summary : '',
+    // The courtroom's own record of the latest session, kept so nothing said or done is lost
+    // even when the written account could not be produced.
+    transcript: typeof transcript === 'string' ? transcript : '',
     status,
     is_public: courtCase.public_case === true,
     roles: courtCase.roles || {},
@@ -52,14 +55,22 @@ function caseFile(courtCase, location, ownerEmail, status, summary) {
  * it, or when a public case reaches a further development — updates that same record instead
  * of collecting copies.
  */
-export async function saveCourtCaseFile({ courtCase, location, ownerEmail, status = 'ongoing', summary = '' }) {
+export async function saveCourtCaseFile({ courtCase, location, ownerEmail, status = 'ongoing', summary = '', transcript = '' }) {
   if (!courtCase?.case_id || !ownerEmail) return null;
-  const payload = caseFile(courtCase, location, ownerEmail, status, summary);
+  const payload = caseFile(courtCase, location, ownerEmail, status, summary, transcript);
   const existing = await base44.entities.CourtCaseRecord.filter({
     owner_email: ownerEmail,
     case_id: courtCase.case_id,
   });
-  if (existing?.[0]) return await base44.entities.CourtCaseRecord.update(existing[0].id, payload);
+  if (existing?.[0]) {
+    const current = existing[0];
+    // What is already preserved is never replaced by nothing: an account that could not be
+    // written this time, or a session with no record of its own, leaves the saved summary and
+    // the saved courtroom record as they were.
+    if (!payload.summary && current.summary) payload.summary = current.summary;
+    if (!payload.transcript && current.transcript) payload.transcript = current.transcript;
+    return await base44.entities.CourtCaseRecord.update(current.id, payload);
+  }
   return await base44.entities.CourtCaseRecord.create(payload);
 }
 

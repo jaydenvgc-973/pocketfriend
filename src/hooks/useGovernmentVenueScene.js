@@ -230,31 +230,43 @@ export default function useGovernmentVenueScene({
   // a public case, and it always describes the case as it currently stands — its summary is
   // the substantive account of the proceedings, so the paper can report what actually
   // happened rather than a list of steps.
-  const publicSyncRef = useRef(false);
+  //
+  // A development is never dropped because a save was already running: the newest state waits
+  // its turn and is written as soon as the running save finishes.
+  const publicSyncRef = useRef({ running: false, pending: null });
 
-  /** The narrative summary of this case as it now stands, written from the room's own record. */
-  const buildCaseSummary = async (court) => {
-    try {
-      return await summarizeCourtCase(court, messages);
-    } catch {
-      // A summary that could not be written never becomes a fabricated one: the case keeps
-      // the account it already had.
-      return String(court?.prior_summary || '');
-    }
-  };
-
-  const syncPublicCase = (court, status = "ongoing", { force = false } = {}) => {
+  const syncPublicCase = (court, status = "ongoing") => {
     if (!court?.public_case || !currentUser?.email) return;
-    // One save at a time. A development that arrives while a save is running is carried by
-    // the next one, because the summary is always written from the room's current record.
-    if (!force && publicSyncRef.current) return;
-    publicSyncRef.current = true;
-    buildCaseSummary(court)
-      .then((summary) => saveCourtCaseFile({
-        courtCase: court, location, ownerEmail: currentUser.email, status, summary,
-      }))
-      .catch(() => {})
-      .finally(() => { publicSyncRef.current = false; });
+    const state = publicSyncRef.current;
+    // The room's record travels with the state being saved, so a queued save writes the
+    // courtroom as it stood at that moment.
+    state.pending = { court, status, messages };
+    if (state.running) return;
+    state.running = true;
+    (async () => {
+      try {
+        while (state.pending) {
+          const next = state.pending;
+          state.pending = null;
+          let written = { summary: String(next.court?.prior_summary || ''), transcript: '' };
+          try {
+            written = await summarizeCourtCase(next.court, next.messages);
+          } catch {
+            // The case keeps the account it already had, and the record below is still saved.
+          }
+          await saveCourtCaseFile({
+            courtCase: next.court,
+            location,
+            ownerEmail: currentUser.email,
+            status: next.status,
+            summary: written.summary,
+            transcript: written.transcript,
+          }).catch(() => {});
+        }
+      } finally {
+        state.running = false;
+      }
+    })();
   };
 
   /**
@@ -492,7 +504,7 @@ export default function useGovernmentVenueScene({
     if (closingLine) addNarrative(closingLine);
     // A public case's record keeps up with it: the proceeding has ended, and its final
     // account of what happened is written.
-    if (!keepCaseFileStatus) syncPublicCase(courtCase, 'concluded', { force: true });
+    if (!keepCaseFileStatus) syncPublicCase(courtCase, 'concluded');
     setCourtCase(null);
     setCityHallPlan(null);
     try { if (storageKey) sessionStorage.removeItem(storageKey); } catch { /* session only */ }
@@ -527,12 +539,17 @@ export default function useGovernmentVenueScene({
     if (!courtCase) return null;
     // The case file carries the account of what actually happened in the room: the arguments,
     // the evidence and what it showed, the testimony, the rulings and the point the case
-    // stopped at — together with the summary of any earlier session of this same case.
-    const summary = await buildCaseSummary(courtCase);
+    // stopped at — together with the account of any earlier session of this same case.
+    const { summary, failed, transcript } = await summarizeCourtCase(courtCase, messages);
     const paused = await saveCourtCaseFile({
-      courtCase, location, ownerEmail: currentUser?.email, status: 'paused', summary,
+      courtCase, location, ownerEmail: currentUser?.email, status: 'paused', summary, transcript,
     });
     if (!paused) return null;
+    // A pause is never presented as a preserved account when the account could not be
+    // written: the record of this session travels with the case, and the user is told.
+    if (failed) {
+      addNotice('The written summary of this session could not be produced just now. The courtroom record of what was said and done has been kept with the case, so nothing from this session is lost.');
+    }
     await concludeProceeding('Court is paused — this case is saved and can be continued on a later visit.', { keepCaseFileStatus: true });
     return paused;
   };
