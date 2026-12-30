@@ -1,30 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { X, Star } from "lucide-react";
+import { X, Star, AlertTriangle } from "lucide-react";
 import StoryEventReadyModal from "./StoryEventReadyModal";
 import { recordMomentActivity } from "@/lib/momentActivity";
 
 /**
- * StoryEventReadyWatcher — "Your Story Event Is Ready!"
+ * StoryEventReadyWatcher — "Your Story Event Is Ready!" and "Your Story Event Could Not Be
+ * Completed".
  *
- * A Story Event generates on its own. This notices the moment one finishes, on whatever page
- * the account happens to be on, and shows the completion notice with both ways of reading it:
- * in place over the current page, or later from the calendar on Moments.
+ * A Story Event generates on its own, and it can also stop on its own: when its automatic
+ * recovery has genuinely been exhausted, the generation process records that outcome on the
+ * event. This notices either outcome, on whatever page the account happens to be on, and shows
+ * the matching notice over the current page.
  *
  * It is driven by the Story Event's own change subscription — the same
  * base44.entities.StoryEvent.subscribe() the Story Event viewer uses. Nothing here runs on a
  * timer, and no records are re-read on a schedule: a notice appears because the event itself
- * changed to complete. One read on arrival catches events that finished while the app was
+ * changed. One read on arrival catches events that reached their outcome while the app was
  * closed; after that, every notice comes from a change.
  *
- * EVERY completed event gets its own notice. There is no age limit and no count limit: the
- * unnotified events wait in a queue and are shown one after another, and an event is only
- * recorded as notified once its notice has actually been put on screen.
+ * Two outcomes are tracked separately, so acknowledging one never suppresses the other: an
+ * event whose failure was acknowledged and then finished by hand still receives its completion
+ * notice. Each event is recorded as notified only once its notice has actually been displayed.
  */
 
-const NOTIFIED_KEY = "story_event_ready_notified_v1";
+const READY_KEY = "story_event_ready_notified_v1";
+const FAILED_KEY = "story_event_failed_notified_v1";
+
+/**
+ * A failure is announced only when the automatic recovery itself was exhausted. That is the
+ * record the generation process writes when it stops after four recovery attempts that made no
+ * progress; a failure from any other cause is not a confirmed recovery failure and is not
+ * announced as one.
+ */
+const isExhaustedFailure = (event) =>
+  event?.status === "failed"
+  && String(event.generation_error || "").startsWith("Generation stopped after");
 
 function readMap(key) {
   try {
@@ -44,12 +58,14 @@ function writeMap(key, value) {
 }
 
 export default function StoryEventReadyWatcher() {
-  // Events whose notice has been shown or is waiting to be shown, oldest completion first.
+  // Notices waiting to be shown, oldest outcome first.
   const [queue, setQueue] = useState([]);
   const [viewing, setViewing] = useState(false);
   const [userEmail, setUserEmail] = useState(null);
-  const notified = useRef(readMap(NOTIFIED_KEY));
+  const ready = useRef(readMap(READY_KEY));
+  const failed = useRef(readMap(FAILED_KEY));
   const queued = useRef(new Set());
+  const navigate = useNavigate();
 
   useEffect(() => {
     base44.auth.me()
@@ -57,28 +73,34 @@ export default function StoryEventReadyWatcher() {
       .catch(() => setUserEmail(null));
   }, []);
 
-  /** Queue one completed event's notice. Its completion is the activity Moments recognizes. */
+  /** Queue one event's notice. Only a completed event is completion credit for Moments. */
   const announce = useCallback((event) => {
-    if (!event?.id || queued.current.has(event.id) || notified.current[event.id]) return;
-    queued.current.add(event.id);
-    recordMomentActivity("story_event_completed", {
-      subjectId: event.id,
-      dedupKey: `story_event_completed::${event.id}`,
-      meta: { title: event.title || null },
-    });
-    setQueue((current) => [...current, event].sort((a, b) => {
-      const at = (e) => new Date(e.updated_date || e.created_date || 0).getTime();
-      return at(a) - at(b);
-    }));
+    if (!event?.id) return;
+    const kind = event.status === "complete"
+      ? "ready"
+      : isExhaustedFailure(event) ? "failed" : null;
+    if (!kind) return;
+    const key = `${kind}:${event.id}`;
+    if (queued.current.has(key)) return;
+    if ((kind === "ready" ? ready.current : failed.current)[event.id]) return;
+    queued.current.add(key);
+    if (kind === "ready") {
+      recordMomentActivity("story_event_completed", {
+        subjectId: event.id,
+        dedupKey: `story_event_completed::${event.id}`,
+        meta: { title: event.title || null },
+      });
+    }
+    setQueue((current) => [...current, { kind, event }]);
   }, []);
 
-  // The one read on arrival: every completed event this account has not been told about yet,
-  // whenever it finished. Its notice waits its turn in the queue.
+  // The one read on arrival: every event that reached an outcome this account has not been told
+  // about yet, whenever it happened. Its notice waits its turn in the queue.
   useEffect(() => {
     if (!userEmail) return;
     let cancelled = false;
     base44.entities.StoryEvent
-      .filter({ owner_email: userEmail, status: "complete" }, "-updated_date", 200)
+      .filter({ owner_email: userEmail, status: { $in: ["complete", "failed"] } }, "updated_date", 200)
       .then((events) => {
         if (cancelled) return;
         (events || []).forEach((event) => announce(event));
@@ -94,32 +116,46 @@ export default function StoryEventReadyWatcher() {
       const event = change?.data;
       if (!event?.id) return;
       if (event.owner_email && event.owner_email !== userEmail) return;
-      if (event.status !== "complete") return;
+      if (event.status !== "complete" && event.status !== "failed") return;
       announce(event);
     });
     return unsubscribe;
   }, [userEmail, announce]);
 
-  const readyEvent = queue[0] || null;
+  const notice = queue[0] || null;
+  const noticeEvent = notice?.event || null;
 
   /** This notice has been seen: it is recorded as notified only now, and the next one follows. */
   const dismiss = () => {
     setViewing(false);
-    if (readyEvent?.id) {
-      notified.current[readyEvent.id] = Date.now();
-      writeMap(NOTIFIED_KEY, notified.current);
-      queued.current.delete(readyEvent.id);
+    if (noticeEvent?.id) {
+      const map = notice.kind === "ready" ? ready.current : failed.current;
+      map[noticeEvent.id] = Date.now();
+      writeMap(notice.kind === "ready" ? READY_KEY : FAILED_KEY, map);
+      queued.current.delete(`${notice.kind}:${noticeEvent.id}`);
     }
     setQueue((current) => current.slice(1));
   };
 
-  if (!readyEvent) return null;
+  /**
+   * Straight to the event itself: Moments opens on the event's own day with that event already
+   * open, so its generated content and the existing manual recovery control are in front of the
+   * account without anything to search for.
+   */
+  const goToEvent = () => {
+    const id = noticeEvent?.id;
+    const date = noticeEvent?.event_date || "";
+    dismiss();
+    if (id) navigate(`/moments?storyEventId=${encodeURIComponent(id)}${date ? `&storyEventDate=${encodeURIComponent(date)}` : ""}`);
+  };
 
-  if (viewing) {
+  if (!noticeEvent) return null;
+
+  if (viewing && notice.kind === "ready") {
     return (
       <StoryEventReadyModal
-        eventId={readyEvent.id}
-        title={readyEvent.title}
+        eventId={noticeEvent.id}
+        title={noticeEvent.title}
         onClose={dismiss}
       />
     );
@@ -137,19 +173,34 @@ export default function StoryEventReadyWatcher() {
             <X className="w-4 h-4" />
           </button>
           <div className="w-12 h-12 mx-auto rounded-2xl bg-primary/20 flex items-center justify-center mb-3">
-            <Star className="w-6 h-6 text-primary" />
+            {notice.kind === "ready"
+              ? <Star className="w-6 h-6 text-primary" />
+              : <AlertTriangle className="w-6 h-6 text-primary" />}
           </div>
-          <h2 className="text-base font-bold text-foreground">Your Story Event Is Ready!</h2>
-          <p className="text-sm font-semibold text-primary mt-1 break-words">{readyEvent.title}</p>
+          <h2 className="text-base font-bold text-foreground">
+            {notice.kind === "ready" ? "Your Story Event Is Ready!" : "Your Story Event Could Not Be Completed"}
+          </h2>
+          <p className="text-sm font-semibold text-primary mt-1 break-words">{noticeEvent.title}</p>
         </div>
 
         <p className="px-5 pb-5 text-xs text-muted-foreground text-center leading-relaxed">
-          Your Story Event is complete and available to read. You can also find it in the calendar on your Moments page.
+          {notice.kind === "ready"
+            ? "Your Story Event is complete and available to read. You can also find it in the calendar on your Moments page."
+            : "Your Story Event could not finish generating after multiple automatic attempts. Your progress has been saved. You can open the Story Event and generate the remaining items."}
         </p>
 
         <div className="px-5 pb-5 flex gap-2">
-          <Button onClick={() => setViewing(true)} className="flex-1 rounded-xl">View Now</Button>
-          <Button onClick={dismiss} variant="secondary" className="flex-1 rounded-xl">View Later</Button>
+          {notice.kind === "ready" ? (
+            <>
+              <Button onClick={() => setViewing(true)} className="flex-1 rounded-xl">View Now</Button>
+              <Button onClick={dismiss} variant="secondary" className="flex-1 rounded-xl">View Later</Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={goToEvent} className="flex-1 rounded-xl">Go to Story Event</Button>
+              <Button onClick={dismiss} variant="secondary" className="flex-1 rounded-xl">View Later</Button>
+            </>
+          )}
         </div>
       </div>
     </div>,

@@ -267,7 +267,7 @@ function parseBirthday(bdStr) {
 }
 
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────────
-export default function MomentsCalendar({ characters = [], currentUser = null, userSettings = null, userBirthday = null, communityEvents = [], appLocations = [], onEventCreated }) {
+export default function MomentsCalendar({ characters = [], currentUser = null, userSettings = null, userBirthday = null, communityEvents = [], appLocations = [], openStoryEvent = null, onEventCreated }) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [userEvents, setUserEvents] = useState([]); // mirrors persisted CommunityEvent records owned by user
   const [selectedDay, setSelectedDay] = useState(null);
@@ -461,6 +461,20 @@ export default function MomentsCalendar({ characters = [], currentUser = null, u
     });
     return unsub;
   }, []);
+
+  // A Story Event notice opens one event directly: the calendar moves to its month, selects its
+  // day and opens that event, so nothing has to be found by hand. The event's own record is what
+  // the viewer reads, so the successfully generated content and the manual recovery control are
+  // exactly the ones already in use.
+  useEffect(() => {
+    if (!openStoryEvent?.id) return;
+    const day = openStoryEvent.date ? new Date(`${openStoryEvent.date}T12:00:00`) : null;
+    const valid = day && !Number.isNaN(day.getTime()) ? day : new Date();
+    setCurrentMonth(valid);
+    setSelectedDay(valid);
+    setPanelMode('story_view');
+    setViewingStoryEventId(openStoryEvent.id);
+  }, [openStoryEvent?.id]);
 
   const handleDayClick = (date) => {
     setSelectedDay(date);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { base44 } from "@/api/base44Client";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wrench, Film, Loader2, CheckCircle2, Images } from "lucide-react";
@@ -23,6 +23,20 @@ const CATEGORIES = Object.keys(CATEGORY_LABELS);
 
 export default function Moments() {
   usePageContext({ page: 'moments' });
+
+  // A Story Event notice can send the account straight to one event. Its own identity and date
+  // arrive in the link, so the calendar opens on that day with that event already open. The
+  // link is read once on arrival and cleared, so a later refresh is the ordinary Moments page.
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [openStoryEvent] = useState(() => {
+    const id = new URLSearchParams(window.location.search).get("storyEventId");
+    if (!id) return null;
+    return { id, date: new URLSearchParams(window.location.search).get("storyEventDate") };
+  });
+  useEffect(() => {
+    if (searchParams.get("storyEventId")) navigate("/moments", { replace: true });
+  }, []);
 
   // Opens at the top on every navigation to this page. Runs once on mount only —
   // ordinary interaction, content updates and rendering never reset the position.
@@ -315,6 +329,7 @@ export default function Moments() {
           userBirthday={userSettings?.user_birthday || null}
           communityEvents={communityEvents}
           appLocations={appLocations}
+          openStoryEvent={openStoryEvent}
           onEventCreated={() => {
             // Invalidate so Homepage CommunityEventsStrip re-fetches and shows the new event
             queryClient.invalidateQueries({ queryKey: ['communityEvents'] });
