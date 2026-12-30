@@ -336,6 +336,9 @@ export default function MemoryReelCreator() {
   const [jobSubmitting, setJobSubmitting] = useState(false);
   const [jobError, setJobError] = useState(null);
   const pollTimerRef = useRef(null);
+  // Remembers which state of the job has already been handed back to its own generation, so a
+  // stalled montage is resumed once per state and never repeatedly.
+  const resumeRef = useRef(null);
 
   // Post-completion UI
   const [showCharPicker, setShowCharPicker] = useState(false);
@@ -373,42 +376,53 @@ export default function MemoryReelCreator() {
     base44.entities.ReelGenerationJob
       .filter({ owner_email: currentUser.email }, "-created_date", 5)
       .then(jobs => {
-        // Find the most recent non-deleted job that is in-progress or complete
-        const live = jobs.find(j =>
-          j.status !== 'failed' ||
-          (j.status === 'complete')
-        );
+        // The montage the account was last working on is the one that comes back: one still
+        // being produced, then one that finished, then one that stopped with footage that can
+        // still be watched and continued.
         const inProgress = jobs.find(j => ['queued','preparing','animating','assembling','validating'].includes(j.status));
         const complete = jobs.find(j => j.status === 'complete');
-        if (inProgress) {
-          setActiveJob(inProgress);
-          setActivated(true);
-          startPolling(inProgress.id);
-        } else if (complete) {
-          setActiveJob(complete);
-          setActivated(true);
-        }
+        const stopped = jobs.find(j =>
+          j.status === 'failed' &&
+          (j.clip_results || []).some(c => c?.status && c.status !== 'pending')
+        );
+        const job = inProgress || complete || stopped;
+        if (!job) return;
+        setActiveJob(job);
+        setActivated(true);
+        if (inProgress) startPolling(inProgress.id);
       })
       .catch(() => {});
   }, [currentUser?.email]);
 
   // ── POLLING ─────────────────────────────────────────────────────────────────
+  // The montage reports its own state; this only reads it, and stops the moment the montage is
+  // finished, stopped or cancelled. A job whose progress has not advanced for two minutes is
+  // handed back to its own generation once, so a run the runtime ended early can never leave
+  // the montage showing as processing with nothing producing it.
   const startPolling = useCallback((jobId) => {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     pollTimerRef.current = setInterval(async () => {
       try {
         const jobs = await base44.entities.ReelGenerationJob.filter({ owner_email: currentUser?.email }, "-created_date", 5);
         const job = jobs.find(j => j.id === jobId);
-        if (job) {
-          setActiveJob(job);
-          if (['complete', 'failed', 'cancelled'].includes(job.status)) {
-            clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
+        if (!job) return;
+        setActiveJob(job);
+        if (['complete', 'failed', 'cancelled'].includes(job.status)) {
+          clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+          return;
+        }
+        const lastAdvance = new Date(job.last_progress_at || job.updated_date || 0).getTime();
+        const key = `${job.id}:${job.updated_date}`;
+        if (Date.now() - lastAdvance > 120000 && resumeRef.current !== key) {
+          resumeRef.current = key;
+          base44.functions.invoke('processReelGenerationJob', { job_id: job.id }).catch(() => {});
         }
       } catch (_) {}
     }, POLL_INTERVAL);
   }, [currentUser?.email]);
+
+
 
   useEffect(() => {
     return () => {
@@ -529,12 +543,13 @@ export default function MemoryReelCreator() {
   // ── RETRY failed job ────────────────────────────────────────────────────────
   const handleRetry = async () => {
     if (!activeJob) return;
-    // Reset the job to queued
+    // Continue the existing montage: the clips already produced are kept, and only the clips
+    // that were never produced are generated.
     await base44.entities.ReelGenerationJob.update(activeJob.id, {
       status: 'queued',
-      progress_percent: 0,
       error_message: null,
-      validation_notes: [],
+      no_progress_count: 0,
+      lease_until: null,
       updated_at: new Date().toISOString(),
     }).catch(() => {});
     const refreshed = await base44.entities.ReelGenerationJob.filter({ owner_email: currentUser.email }, "-created_date", 5);
@@ -811,6 +826,16 @@ export default function MemoryReelCreator() {
     const statusInfo = STATUS_LABELS[activeJob.status] || STATUS_LABELS.queued;
     const clips = (activeJob.clip_results || []).filter(c => c.image_url);
 
+    // What has actually been produced. A clip is playable once it has been decided — real
+    // generated footage, or a finished photo slide. 'pending' means it has not been produced yet.
+    const totalClips = (activeJob.selected_image_urls || []).length || clips.length;
+    const playableClips = (activeJob.clip_results || []).filter(
+      c => c?.image_url && c.status && c.status !== 'pending'
+    );
+    const playableShare = totalClips > 0 ? playableClips.length / totalClips : 0;
+    // The preview opens once at least a quarter of this montage is actually playable.
+    const canPreviewPartial = playableShare >= 0.25 && playableClips.length > 0;
+
     return (
       <div className="min-h-screen bg-background pb-24">
         <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-background/90 backdrop-blur-xl sticky top-0 z-50">
@@ -830,38 +855,28 @@ export default function MemoryReelCreator() {
 
         <div className="px-4 py-5 space-y-6">
 
-          {/* Partial preview button — appears at 25%+ with at least one validated clip */}
-          {isProcessing && (() => {
-            const validatedClips = (activeJob.clip_results || []).filter(c =>
-              c.image_url && (c.status === 'success' || c.status === 'static' || c.clip_type === 'static')
-            );
-            const pct = activeJob.progress_percent || 0;
-            const canPreview = pct >= 25 && validatedClips.length > 0;
-            if (!canPreview) return null;
-            return (
-              <div className="rounded-xl border border-primary/40 bg-primary/8 px-4 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Play className="w-4 h-4 text-primary flex-shrink-0" />
-                  <p className="text-xs text-foreground">
-                    <span className="font-semibold">{validatedClips.length} clip{validatedClips.length !== 1 ? 's' : ''}</span> ready to preview
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowPartialPreview(v => !v)}
-                  className="flex-shrink-0 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
-                >
-                  {showPartialPreview ? 'Close' : 'Preview Video'}
-                </button>
+          {/* Partial preview button — appears once a quarter of the montage is playable */}
+          {isProcessing && canPreviewPartial && (
+            <div className="rounded-xl border border-primary/40 bg-primary/8 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Play className="w-4 h-4 text-primary flex-shrink-0" />
+                <p className="text-xs text-foreground">
+                  <span className="font-semibold">{playableClips.length} of {totalClips}</span> clips ready to preview
+                </p>
               </div>
-            );
-          })()}
+              <button
+                onClick={() => setShowPartialPreview(v => !v)}
+                className="flex-shrink-0 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
+              >
+                {showPartialPreview ? 'Close' : 'Preview Video'}
+              </button>
+            </div>
+          )}
 
           {/* Partial preview panel */}
           <AnimatePresence>
             {showPartialPreview && isProcessing && (() => {
-              const validatedClips = (activeJob.clip_results || []).filter(c =>
-                c.image_url && (c.status === 'success' || c.status === 'static' || c.clip_type === 'static')
-              );
+              const validatedClips = playableClips;
               if (validatedClips.length === 0) return null;
               return (
                 <motion.div
@@ -893,11 +908,18 @@ export default function MemoryReelCreator() {
                 <Loader2 className="w-5 h-5 text-primary animate-spin flex-shrink-0" />
                 <div>
                   <p className="text-sm font-semibold text-foreground">{statusInfo.label}</p>
-                  {activeJob.estimated_time_remaining && activeJob.estimated_time_remaining !== '0' && (
-                    <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {playableClips.length} of {totalClips} clips produced
+                  </p>
+                  {activeJob.estimated_time_remaining === 'estimating…' ? (
+                    <p className="text-xs text-muted-foreground/70 mt-0.5">
+                      Working out the remaining time from what has been produced so far
+                    </p>
+                  ) : activeJob.estimated_time_remaining && activeJob.estimated_time_remaining !== '0' ? (
+                    <p className="text-xs text-muted-foreground/70 mt-0.5">
                       Est. {activeJob.estimated_time_remaining} remaining
                     </p>
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -970,9 +992,17 @@ export default function MemoryReelCreator() {
                   ))}
                 </div>
               )}
+              {playableClips.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    {playableClips.length} of {totalClips} clips were produced — this footage is kept
+                  </p>
+                  <ReelPlayer clips={playableClips} autoPlay={false} />
+                </div>
+              )}
               <div className="flex gap-2">
                 <button onClick={handleRetry} className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium flex items-center justify-center gap-2">
-                  <RefreshCw className="w-4 h-4" /> Retry
+                  <RefreshCw className="w-4 h-4" /> {playableClips.length > 0 ? 'Continue Generation' : 'Retry'}
                 </button>
                 <button
                   onClick={() => setShowDeleteConfirm(true)}

@@ -39,13 +39,22 @@ function progressPercent(completed, total) {
  * never from a universal figure. When there is not yet enough work to judge, it says so
  * instead of showing a stale number.
  */
-function estimateRemaining(job, completed, total) {
+function estimateRemaining(job, completed, total, paceMsPerClip = 0) {
   const remaining = total - completed;
   if (remaining <= 0) return '0';
-  const startedMs = new Date(job.started_at || job.created_date || 0).getTime();
-  const elapsedMs = Math.max(0, Date.now() - startedMs);
-  if (completed < 1 || !startedMs || elapsedMs < 5000) return 'estimating…';
-  const remainingMs = (elapsedMs / completed) * remaining;
+  // The pace of the work being done right now is the only reliable measure. Only before this
+  // run has finished a clip does the montage's own average have to stand in for it.
+  let perClipMs = paceMsPerClip;
+  if (!perClipMs) {
+    const startedMs = new Date(job.started_at || job.created_date || 0).getTime();
+    const elapsedMs = Math.max(0, Date.now() - startedMs);
+    if (completed < 1 || !startedMs || elapsedMs < 5000) return 'estimating…';
+    perClipMs = elapsedMs / completed;
+  }
+  const remainingMs = perClipMs * remaining;
+  // A figure this large cannot be relied on — for example after a montage waited a long time
+  // before being continued — so it says so instead of showing a number nothing supports.
+  if (remainingMs > 30 * 60000) return 'estimating…';
   if (remainingMs < 60000) return 'under a minute';
   const minutes = Math.round(remainingMs / 60000);
   return `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
@@ -113,11 +122,24 @@ Deno.serve(async (req) => {
     // again. Only the work that has not been done is done.
     const isFinishedClip = (c) => !!c && !!c.status && c.status !== 'pending';
     const previousRows = Array.isArray(job.clip_results) ? job.clip_results : [];
+    // The montage's own plan: every clip in its own order, each with its animate choice and
+    // caption. A clip that is already finished keeps its recorded result, and a clip that has
+    // not been produced keeps its plan — so nothing about the montage is lost while the
+    // remaining work is done.
+    const clipResults = selectedImageUrls.map((url, i) => previousRows[i] || {
+      image_id: selectedImageIds[i],
+      image_url: url,
+      clip_url: null,
+      clip_type: 'static',
+      animate: false,
+      caption: '',
+      status: 'pending',
+    });
+    const finishedCount = () => clipResults.filter(isFinishedClip).length;
     let firstUnfinished = 0;
-    while (firstUnfinished < totalClips && isFinishedClip(previousRows[firstUnfinished])) {
+    while (firstUnfinished < totalClips && isFinishedClip(clipResults[firstUnfinished])) {
       firstUnfinished += 1;
     }
-    const clipResults = previousRows.slice(0, firstUnfinished);
     // What earlier runs reported is carried forward, so nothing the finished work found is lost
     // when the rest of the montage is produced.
     const warnings = (job.validation_notes || [])
@@ -248,6 +270,8 @@ Deno.serve(async (req) => {
     const runStartedAt = Date.now();
     const RUN_BUDGET_MS = 35000;
     let producedThisRun = 0;
+    // This run's own observed pace, so the remaining time follows the work actually happening.
+    const paceMs = () => (producedThisRun > 0 ? (Date.now() - runStartedAt) / producedThisRun : 0);
 
     for (let i = 0; i < selectedImageUrls.length; i++) {
       // Produced by an earlier run — kept exactly as it is, never generated again.
@@ -586,7 +610,7 @@ Deno.serve(async (req) => {
           // Record identity_validation as null — ComfyUI path does not run Base44 identity check
           // unless it actually returned a video URL above
           if (clipType !== 'animated') {
-            clipResults.push({
+            clipResults[i] = {
               image_id: imageId,
               image_url: imageUrl,
               clip_url: null,
@@ -603,11 +627,15 @@ Deno.serve(async (req) => {
                 linked_character_id: msgRecord?.character_id || null,
                 identity_confidence: 'not_attempted',
               },
-            });
-            const pct = 15 + Math.round(((i + 1) / selectedImageUrls.length) * 55);
-            await base44.entities.ReelGenerationJob.update(job.id, {
+            };
+            producedThisRun += 1;
+            await jobsEntity.update(job.id, {
               clip_results: clipResults,
-              progress_percent: pct,
+              completed_clips: finishedCount(),
+              total_clips: totalClips,
+              progress_percent: progressPercent(finishedCount(), totalClips),
+              last_progress_at: new Date().toISOString(),
+              estimated_time_remaining: estimateRemaining(job, finishedCount(), totalClips, paceMs()),
               updated_at: new Date().toISOString(),
             });
             continue; // skip Base44 GenerateVideo block entirely for this clip
@@ -797,7 +825,7 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
         ? [charAppearanceForClip.avatar_url, ...(charAppearanceForClip.reference_image_urls || [])].filter(Boolean)
         : [];
 
-      clipResults.push({
+      clipResults[i] = {
         image_id: imageId,
         image_url: imageUrl,
         clip_url: clipUrl,
@@ -820,14 +848,70 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
           character_fingerprint: charAppearanceForClip?.fingerprint || null,
           identity_confidence: charAppearanceForClip?.fingerprint ? 'high' : (imageUrl ? 'source_only' : 'low'),
         },
-      });
+      };
 
-      // Update progress
-      const pct = 15 + Math.round(((i + 1) / selectedImageUrls.length) * 55);
-      await base44.entities.ReelGenerationJob.update(job.id, {
+      // Real progress: the share of this montage's clips that now exist.
+      producedThisRun += 1;
+      await jobsEntity.update(job.id, {
         clip_results: clipResults,
-        progress_percent: pct,
+        completed_clips: finishedCount(),
+        total_clips: totalClips,
+        progress_percent: progressPercent(finishedCount(), totalClips),
+        last_progress_at: new Date().toISOString(),
+        estimated_time_remaining: estimateRemaining(job, finishedCount(), totalClips, paceMs()),
         updated_at: new Date().toISOString(),
+      });
+    }
+
+    // ── THIS RUN'S WORK IS DONE ───────────────────────────────────────────────
+    // If clips remain, the same job is handed back to itself for the next part. Whether the
+    // chain carries on is decided by PROGRESS: a run that produced clips resets the count, and
+    // only runs that produce nothing at all can end it. The time estimate never ends a run.
+    const doneClips = finishedCount();
+    if (doneClips < totalClips) {
+      const produced = doneClips > firstUnfinished;
+      const noProgress = produced ? 0 : Number(job.no_progress_count || 0) + 1;
+      const attempts = Number(job.continuation_count || 0) + 1;
+
+      if (noProgress >= NO_PROGRESS_LIMIT) {
+        // Several runs in a row produced nothing new. The montage is not left claiming to be
+        // running: everything already produced stays available and can be previewed, and the
+        // remaining work waits for the user's own decision.
+        await jobsEntity.update(job.id, {
+          status: 'failed',
+          clip_results: clipResults,
+          completed_clips: doneClips,
+          total_clips: totalClips,
+          progress_percent: progressPercent(doneClips, totalClips),
+          continuation_count: attempts,
+          no_progress_count: noProgress,
+          lease_until: null,
+          estimated_time_remaining: null,
+          error_message: `Generation stopped: ${doneClips} of ${totalClips} clips were produced, and ${NO_PROGRESS_LIMIT} runs in a row produced no new clip. The footage already generated is kept and can be previewed.`,
+          updated_at: new Date().toISOString(),
+        });
+        return Response.json({ status: 'failed', completed_clips: doneClips, total_clips: totalClips });
+      }
+
+      await jobsEntity.update(job.id, {
+        status: 'animating',
+        clip_results: clipResults,
+        completed_clips: doneClips,
+        total_clips: totalClips,
+        progress_percent: progressPercent(doneClips, totalClips),
+        continuation_count: attempts,
+        no_progress_count: noProgress,
+        lease_until: null,
+        last_progress_at: produced ? new Date().toISOString() : job.last_progress_at || null,
+        estimated_time_remaining: estimateRemaining(job, doneClips, totalClips, paceMs()),
+        updated_at: new Date().toISOString(),
+      });
+      scheduleSelfContinuation(base44, job.id);
+      return Response.json({
+        status: 'animating',
+        completed_clips: doneClips,
+        total_clips: totalClips,
+        continued: true,
       });
     }
 
@@ -836,9 +920,11 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
     // The client-side ReelPlayer renders these as a real TikTok-style montage.
     // We do NOT call GenerateVideo for the overall reel — that would invent new footage.
     // The canonical output IS the ordered clip_results with image_urls + clip_urls.
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    await jobsEntity.update(job.id, {
       status: 'assembling',
-      progress_percent: 75,
+      progress_percent: 97,
+      completed_clips: finishedCount(),
+      total_clips: totalClips,
       updated_at: new Date().toISOString(),
     });
 
@@ -846,9 +932,11 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
     const thumbnailUrl = selectedImageUrls[0] || null;
 
     // ── STEP 4: VALIDATING ────────────────────────────────────────────────────
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    await jobsEntity.update(job.id, {
       status: 'validating',
-      progress_percent: 88,
+      progress_percent: 98,
+      completed_clips: finishedCount(),
+      total_clips: totalClips,
       updated_at: new Date().toISOString(),
     });
 
@@ -889,13 +977,17 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
     }
 
     if (!validationPassed) {
-      await base44.entities.ReelGenerationJob.update(job.id, {
+      await jobsEntity.update(job.id, {
         status: 'failed',
         progress_percent: 100,
         validation_passed: false,
         validation_notes: validationNotes,
         error_message: 'Reel failed source validation. Check validation_notes for details.',
         clip_results: clipResults,
+        completed_clips: finishedCount(),
+        total_clips: totalClips,
+        lease_until: null,
+        estimated_time_remaining: null,
         updated_at: new Date().toISOString(),
         completed_at: new Date().toISOString(),
       });
@@ -908,14 +1000,17 @@ If preserved=false, drift_detected must be true. If the video appears to show a 
     }
 
     // ── COMPLETE ───────────────────────────────────────────────────────────────
-    await base44.entities.ReelGenerationJob.update(job.id, {
+    await jobsEntity.update(job.id, {
       status: 'complete',
       progress_percent: 100,
       validation_passed: true,
       validation_notes: validationNotes,
       clip_results: clipResults,
+      completed_clips: finishedCount(),
+      total_clips: totalClips,
       thumbnail_url: thumbnailUrl,
       estimated_time_remaining: '0',
+      lease_until: null,
       updated_at: new Date().toISOString(),
       completed_at: new Date().toISOString(),
     });
