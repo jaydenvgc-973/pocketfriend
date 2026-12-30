@@ -498,11 +498,31 @@ IMAGE PROMPTS FOR A BALL
 - A ball image reads as a ball: a floor people perform on, competitors mid-walk or mid-dip, a judging presence, and spectators reacting to them. The venue's own reference photographs remain the only authority for the room's architecture, decor, and lighting — never invent interior detail.
 `;
 
+/**
+ * Hand THIS ONE event back to its own generation process, so a run that was interrupted or left
+ * required work missing carries on in the background. It is handed to the runtime rather than
+ * awaited — a full generation takes minutes. Nothing else is ever examined: this is the event's
+ * own continuation, never a sweep of anyone else's events.
+ */
+function scheduleSelfContinuation(base44, eventId) {
+  const next = base44.asServiceRole.functions
+    .invoke('generateStoryEvent', { event_id: eventId })
+    .catch((err) => console.warn(`[generateStoryEvent] continuation ${eventId}: ${err?.message}`));
+  if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
+    EdgeRuntime.waitUntil(next);
+  }
+  return next;
+}
+
 Deno.serve(async (req) => {
   let eventId = null;
   let base44 = null;
   let narrativePersisted = false; // true after Step 1b succeeds — prevents outer catch from setting 'failed'
   const requiredFailures = []; // tracks REQUIRED effect failures — prevents premature 'complete'
+  // How many times this same generation has already continued itself. It lives in the event's
+  // own record, so the continuation is bounded and stops on its own — never an endless chain.
+  let continuationCount = 0;
+  const MAX_CONTINUATIONS = 3;
   try {
     base44 = createClientFromRequest(req);
     const body = await req.json();
@@ -520,6 +540,14 @@ Deno.serve(async (req) => {
     if (event.status !== 'generating') {
       return Response.json({ success: true, skipped: true, reason: `status is ${event.status}` });
     }
+
+    // ── THIS GENERATION CONTINUES ITSELF ──────────────────────────────────────
+    // A run that finishes with required work still missing hands the same event back to itself,
+    // so an interrupted or partly failed event carries on in the background until it is whole.
+    // The number of continuations is read from the event's own record, so the chain ends.
+    continuationCount = Number(
+      (String(event.generation_error || '').match(/\[continuation (\d+) of \d+\]/) || [])[1] || 0,
+    );
 
     // ── IDEMPOTENT RE-ENTRY DETECTION ──────────────────────────────────────────
     // Canonical evidence of completed core narrative persistence:
@@ -2078,11 +2106,15 @@ Deno.serve(async (req) => {
       const failSummary = requiredFailures.map(f =>
         `${f.step}${f.character_id ? `(${f.character_id})` : ''}${f.count ? `[${f.count}]` : ''}: ${f.error || 'verification failed'}`
       ).join('; ');
+      const nextContinuation = continuationCount + 1;
+      const willContinue = nextContinuation <= MAX_CONTINUATIONS;
       await base44.asServiceRole.entities.StoryEvent.update(eventId, {
         status: 'generating',
-        generation_error: `Required effects incomplete: ${failSummary}`,
+        generation_error: `Required effects incomplete: ${failSummary}${willContinue ? ` [continuation ${nextContinuation} of ${MAX_CONTINUATIONS}]` : ''}`,
       });
       console.warn(`[generateStoryEvent] ⏳ COMMIT GATE BLOCKED: event ${eventId} remains 'generating' — ${requiredFailures.length} required effect failure(s): ${failSummary}`);
+      // The same event, continued by its own generation process — not a sweep of anyone else's.
+      if (willContinue) scheduleSelfContinuation(base44, eventId);
     }
 
     return Response.json({
@@ -2132,12 +2164,16 @@ Deno.serve(async (req) => {
       // Case B: downstream effect crashed after narrative persisted.
       // Preserve narrative + successful effects. Surface the exact failure.
       // Stay 'generating' for idempotent re-entry.
+      const nextContinuation = continuationCount + 1;
+      const willContinue = nextContinuation <= MAX_CONTINUATIONS;
       try {
         await base44.asServiceRole.entities.StoryEvent.update(eventId, {
           status: 'generating',
-          generation_error: `Downstream effect error: ${error.message || 'unknown error'}`,
+          generation_error: `Downstream effect error: ${error.message || 'unknown error'}${willContinue ? ` [continuation ${nextContinuation} of ${MAX_CONTINUATIONS}]` : ''}`,
         });
       } catch (_) {}
+      // The narrative exists; the missing work is finished by this event's own continuation.
+      if (willContinue) scheduleSelfContinuation(base44, eventId);
     }
     return Response.json({ error: error.message, narrativePersisted }, { status: 500 });
   }

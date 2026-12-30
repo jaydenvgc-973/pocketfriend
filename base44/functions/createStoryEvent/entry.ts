@@ -80,8 +80,8 @@ Deno.serve(async (req) => {
     // ── GENERATION BEGINS NOW, ON THE SERVER ────────────────────────────────
     // The event starts generating the moment it exists, so leaving the page — or never
     // opening it — cannot leave the event waiting. The response returns straight away; the
-    // generation is handed to the runtime to finish. Its own re-entry is idempotent, so the
-    // recovery sweep can safely pick up anything the runtime did not finish.
+    // generation is handed to the runtime to finish, and that run continues itself for this
+    // event until it is whole. Nothing else is ever scanned.
     const generation = base44.functions
       .invoke('generateStoryEvent', { event_id: record.id })
       .catch((err) => console.warn('[createStoryEvent] generation kickoff:', err?.message));

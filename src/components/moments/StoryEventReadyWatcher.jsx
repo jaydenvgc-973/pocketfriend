@@ -3,30 +3,27 @@ import { createPortal } from "react-dom";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { X, Star } from "lucide-react";
-import StoryEventViewer from "./StoryEventViewer";
+import StoryEventReadyModal from "./StoryEventReadyModal";
 import { recordMomentActivity } from "@/lib/momentActivity";
 
 /**
  * StoryEventReadyWatcher — "Your Story Event Is Ready!"
  *
- * A Story Event generates on its own, and this notices when the whole thing is finished,
- * on whatever page the account happens to be on. It shows the completion notice once per
- * event, with both ways of reading it: in place over the current page, or later from the
- * calendar on Moments.
+ * A Story Event generates on its own. This notices the moment one finishes, on whatever page
+ * the account happens to be on, and shows the completion notice once per event with both ways
+ * of reading it: in place over the current page, or later from the calendar on Moments.
  *
- * It also watches for an event that has genuinely stopped making progress and hands it back
- * to the existing generation pipeline — the same idempotent re-entry the Retry control uses,
- * which only continues what is missing. It never notifies for an event that is not complete.
+ * It is driven by the Story Event's own change subscription — the same
+ * base44.entities.StoryEvent.subscribe() the Story Event viewer uses. Nothing here runs on a
+ * timer, and no records are re-read on a schedule: a notice appears because the event itself
+ * changed to complete. One read on arrival catches an event that finished while the app was
+ * closed; after that, every notice comes from a change.
  */
 
 const NOTIFIED_KEY = "story_event_ready_notified_v1";
-const RESUME_KEY = "story_event_resume_attempts_v1";
-const POLL_MS = 20000;
 // An event this recently finished is worth announcing even if it finished while the app was
 // closed. Anything older is already in the calendar and is not announced on arrival.
 const ANNOUNCE_WINDOW_MS = 30 * 60 * 1000;
-// A generating event that has not moved for this long is handed back to generation.
-const STALL_MS = 4 * 60 * 1000;
 
 function readMap(key) {
   try {
@@ -51,8 +48,6 @@ export default function StoryEventReadyWatcher() {
   const [viewing, setViewing] = useState(false);
   const [userEmail, setUserEmail] = useState(null);
   const notified = useRef(readMap(NOTIFIED_KEY));
-  const resumeAttempts = useRef(readMap(RESUME_KEY));
-  const baselined = useRef(false);
 
   useEffect(() => {
     base44.auth.me()
@@ -60,69 +55,59 @@ export default function StoryEventReadyWatcher() {
       .catch(() => setUserEmail(null));
   }, []);
 
-  const check = useCallback(async () => {
-    if (!userEmail) return;
-    const events = await base44.entities.StoryEvent
-      .filter({ owner_email: userEmail }, "-updated_date", 20)
-      .catch(() => []);
-
-    const now = Date.now();
-    let completedCandidate = null;
-
-    (events || []).forEach((event) => {
-      if (!event?.id) return;
-
-      if (event.status === "complete") {
-        if (notified.current[event.id]) return;
-        const finishedAt = new Date(event.updated_date || event.created_date || 0).getTime();
-        const recent = Number.isFinite(finishedAt) && now - finishedAt < ANNOUNCE_WINDOW_MS;
-        // The first look at an account does not announce everything that ever finished —
-        // only what has just finished. Everything older is already waiting in the calendar.
-        const announce = baselined.current ? true : recent;
-        notified.current[event.id] = now;
-        if (!announce) return;
-        if (!completedCandidate) completedCandidate = event;
-        // The completion itself is the activity Moments recognizes.
-        recordMomentActivity("story_event_completed", {
-          subjectId: event.id,
-          dedupKey: `story_event_completed::${event.id}`,
-          meta: { title: event.title || null },
-        });
-        return;
-      }
-
-      // Still generating: if it has stopped moving, hand it back to generation — once, and
-      // not again for a while, so a genuinely long event is never restarted.
-      if (event.status === "generating") {
-        const touched = new Date(event.updated_date || event.created_date || 0).getTime();
-        const lastTry = resumeAttempts.current[event.id] || 0;
-        if (Number.isFinite(touched) && now - touched > STALL_MS && now - lastTry > 10 * 60 * 1000) {
-          resumeAttempts.current[event.id] = now;
-          base44.functions.invoke("generateStoryEvent", { event_id: event.id }).catch(() => {});
-        }
-      }
-    });
-
+  /** Announce one completed event, once. Its completion is the activity Moments recognizes. */
+  const announce = useCallback((event) => {
+    if (!event?.id || notified.current[event.id]) return;
+    notified.current[event.id] = Date.now();
     writeMap(NOTIFIED_KEY, notified.current);
-    writeMap(RESUME_KEY, resumeAttempts.current);
-    baselined.current = true;
-    if (completedCandidate) setReadyEvent((current) => current || completedCandidate);
-  }, [userEmail]);
+    recordMomentActivity("story_event_completed", {
+      subjectId: event.id,
+      dedupKey: `story_event_completed::${event.id}`,
+      meta: { title: event.title || null },
+    });
+    setReadyEvent((current) => current || event);
+  }, []);
 
+  // The one read on arrival: an event that finished while the app was closed is still worth
+  // announcing, but only if it finished just now. Everything older waits in the calendar.
   useEffect(() => {
     if (!userEmail) return;
-    check();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      check();
-    }, POLL_MS);
-    const onVisible = () => { if (document.visibilityState === "visible") check(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [userEmail, check]);
+    let cancelled = false;
+    base44.entities.StoryEvent
+      .filter({ owner_email: userEmail, status: "complete" }, "-updated_date", 10)
+      .then((events) => {
+        if (cancelled) return;
+        const now = Date.now();
+        (events || []).forEach((event) => {
+          if (!event?.id) return;
+          const finishedAt = new Date(event.updated_date || event.created_date || 0).getTime();
+          if (!Number.isFinite(finishedAt) || now - finishedAt >= ANNOUNCE_WINDOW_MS) {
+            // Seen, but not announced: it is already waiting in the calendar.
+            if (!notified.current[event.id]) {
+              notified.current[event.id] = now;
+              writeMap(NOTIFIED_KEY, notified.current);
+            }
+            return;
+          }
+          announce(event);
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [userEmail, announce]);
+
+  // Every later notice comes from the event's own change subscription.
+  useEffect(() => {
+    if (!userEmail) return;
+    const unsubscribe = base44.entities.StoryEvent.subscribe((change) => {
+      const event = change?.data;
+      if (!event?.id) return;
+      if (event.owner_email && event.owner_email !== userEmail) return;
+      if (event.status !== "complete") return;
+      announce(event);
+    });
+    return unsubscribe;
+  }, [userEmail, announce]);
 
   const dismiss = () => {
     setViewing(false);
@@ -131,14 +116,24 @@ export default function StoryEventReadyWatcher() {
 
   if (!readyEvent) return null;
 
+  if (viewing) {
+    return (
+      <StoryEventReadyModal
+        eventId={readyEvent.id}
+        title={readyEvent.title}
+        onClose={dismiss}
+      />
+    );
+  }
+
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70">
       <div className="w-full max-w-sm bg-card border border-primary/30 rounded-3xl overflow-hidden shadow-2xl">
         <div className="relative px-5 pt-6 pb-4 text-center bg-gradient-to-b from-primary/15 to-transparent">
           <button
             onClick={dismiss}
             aria-label="Close"
-            className="absolute top-3 right-3 p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+            className="absolute top-3 right-3 p-2 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
@@ -158,24 +153,6 @@ export default function StoryEventReadyWatcher() {
           <Button onClick={dismiss} variant="secondary" className="flex-1 rounded-xl">View Later</Button>
         </div>
       </div>
-
-      {viewing && (
-        <div className="fixed inset-0 z-[121] bg-background flex flex-col">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
-            <span className="text-sm font-semibold text-foreground truncate">{readyEvent.title}</span>
-            <button
-              onClick={dismiss}
-              aria-label="Close story event"
-              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
-            <StoryEventViewer eventId={readyEvent.id} />
-          </div>
-        </div>
-      )}
     </div>,
     document.body,
   );

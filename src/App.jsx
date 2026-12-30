@@ -310,6 +310,7 @@ function App() {
                 <PlayAsCharacterBanner />
                 <AvatarMilestonePrompt />
                 <FirstCharacterOnboardingModal />
+                <StoryEventReadyWatcher />
                 <AvatarHydrationProvider>
                   <AuthenticatedApp holidaysEnabled={holidaysEnabled} />
                 </AvatarHydrationProvider>
@@ -318,7 +319,6 @@ function App() {
               </Router>
             <HolidayPopup isEnabled={holidaysEnabled} />
             <AchievementUnlockModal />
-            <StoryEventReadyWatcher />
             <Toaster />
             </QueryClientProvider>
           </LocationEditProvider>

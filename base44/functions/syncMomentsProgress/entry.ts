@@ -13,6 +13,9 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
  * It also records one activity when a call site reports one (a photo reacted to, a court case
  * begun, a song finished), and awards the achievements that belong to those activities.
  *
+ * It runs because something happened — an activity was recorded, a message was sent, or the
+ * Moments page was opened — and for the account that did it. It never sweeps other accounts.
+ *
  * Time is the app's own: America/New_York decides which day and which week an activity
  * belongs to. UTC is never used to place anything.
  *
@@ -23,9 +26,17 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 
 const ET = 'America/New_York';
 
-const dayKeyOf = (date) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: ET, year: 'numeric', month: '2-digit', day: '2-digit' })
-    .format(date);
+// One formatter, built once. Building an Intl formatter per call allocates heavily — reading a
+// whole history day by day would exhaust the function's memory.
+let DAY_FORMAT = null;
+const dayKeyOf = (date) => {
+  if (!DAY_FORMAT) {
+    DAY_FORMAT = new Intl.DateTimeFormat('en-CA', {
+      timeZone: ET, year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+  }
+  return DAY_FORMAT.format(date);
+};
 
 /** The ISO week (Monday-based) an Eastern date falls in, as YYYY-Www. */
 function weekKeyOf(date) {
@@ -356,9 +367,17 @@ function computeDaily(facts, day, dayActivities) {
   const dayChar = charMsgs.filter((m) => dayKeyOf(new Date(at(m))) === day);
 
   const charactersToday = new Set(dayUser.map((m) => charOf(m)).filter(Boolean));
-  const reactionSignals = dayActivities.filter((a) => a.signal === 'photo_reacted').length;
+
+  // ONE PHOTO, ONE REACTION. Reacting to a photo is recorded as its own occurrence, and the
+  // photo's message also carries the reaction. Both describe the same act, so the photo's
+  // identity decides: a photo already counted from its recorded occurrence is never counted
+  // again from its message. An occurrence with no photo identity of its own is still counted
+  // once on its own, and a reaction that predates the recording still counts from its message.
+  const photoSignals = dayActivities.filter((a) => a.signal === 'photo_reacted');
+  const reactedPhotoIds = new Set(photoSignals.map((a) => a.subject_id).filter(Boolean));
+  const unidentifiedPhotoSignals = photoSignals.filter((a) => !a.subject_id).length;
   const reactionFallback = dayChar.filter(
-    (m) => m.image_url && userReactions(m).length > 0,
+    (m) => m.image_url && userReactions(m).length > 0 && !reactedPhotoIds.has(m.id),
   ).length;
 
   const replyQuickly = (() => {
@@ -411,7 +430,7 @@ function computeDaily(facts, day, dayActivities) {
   return {
     send_5_messages: charactersToday.size,
     reply_quickly: replyQuickly,
-    react_to_photos: reactionSignals + reactionFallback,
+    react_to_photos: reactedPhotoIds.size + unidentifiedPhotoSignals + reactionFallback,
     trigger_reactions: triggerReactions,
     start_new_convo: startNewConvo,
     reconnect,
@@ -552,19 +571,6 @@ Deno.serve(async (req) => {
       targets = [body.target_email];
     } else if (caller) {
       targets = [caller.email];
-    } else if (body.scope === 'all_active') {
-      // The scheduled run: the accounts that were actually active, so a day or week that
-      // turned over while the app was closed still closes properly.
-      const recentActivities = await base44.asServiceRole.entities.MomentActivity
-        .filter({ occurred_at: { $gte: new Date(Date.now() - 2 * 86400000).toISOString() } }, '-occurred_at', 200)
-        .catch(() => []);
-      const recentConvos = await base44.asServiceRole.entities.Conversation
-        .filter({ last_message_date: { $gte: new Date(Date.now() - 2 * 86400000).toISOString() } }, '-last_message_date', 200)
-        .catch(() => []);
-      const emails = new Set();
-      (recentActivities || []).forEach((a) => a.owner_email && emails.add(a.owner_email));
-      (recentConvos || []).forEach((c) => c.owner_email && emails.add(c.owner_email));
-      targets = [...emails].slice(0, 40);
     } else {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }

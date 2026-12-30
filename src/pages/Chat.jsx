@@ -95,6 +95,7 @@ import { resolveAuthenticatedUser } from "@/lib/resolveAuthenticatedUser";
 import { buildWorldPhoneRetrievalContext } from "@/lib/worldPhoneRetrievalContext";
 import { enforceSubjectNamesInPrompt } from "@/lib/subjectNameEnforcer";
 import { buildPreviousCharacterTexts, isExactDuplicateResponse, buildAntiRepeatPromptSuffix } from "@/lib/duplicateResponseGuard";
+import { requestMomentsRefresh } from "@/lib/momentActivity";
 
 export default function Chat({ chatTypeOverride } = {}) {
   const { characterId } = useParams();
@@ -812,6 +813,9 @@ export default function Chat({ chatTypeOverride } = {}) {
       return;
     }
     if (!userMsg || !userMsg.id) { setSendError("Message failed to save. Try again."); return; }
+    // Sending a message is itself qualifying activity for the Moments objectives. The message
+    // that was just saved is what the progress engine reads, so it is simply asked to read again.
+    requestMomentsRefresh();
     console.log(`[STALE_TEST] 1_USER_MSG | id=${userMsg.id} | content="${text}" | timestamp=${userMsg.timestamp}`);
     setMessages(prev => prev.some(m => m.id === userMsg.id) ? prev : [...prev, userMsg]);
 

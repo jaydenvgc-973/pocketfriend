@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, X, Tv } from "lucide-react";
 import { base44 } from "@/api/base44Client";
+import { recordMomentActivity } from "@/lib/momentActivity";
 import {
   loadVoices,
   buildVoiceAssignments,
@@ -117,8 +118,17 @@ export default function TelevisionPlayer({ program, onClose, compact = false }) 
       if (finished) return;
       finished = true;
       setProgress(1);
-      if (safeIndex < segments.length - 1) setIndex((current) => current + 1);
-      else setPlaying(false);
+      if (safeIndex < segments.length - 1) {
+        setIndex((current) => current + 1);
+      } else {
+        // The last segment finished, so the program itself has played to its end — a complete
+        // watch, which is what the objective asks for. The completion is the activity.
+        setPlaying(false);
+        recordMomentActivity("tv_program_completed", {
+          subjectId: program?.id,
+          dedupKey: `tv_program_completed::${program?.id}`,
+        });
+      }
     };
 
     setProgress(0);
