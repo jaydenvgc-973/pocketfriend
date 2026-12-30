@@ -16,6 +16,7 @@ import { courtParticipationMode, isRemoteRefusal, actualLocationName } from "@/l
 import { recordGovernmentEventMemories, easternDateLabel } from "@/lib/governmentEventMemory";
 import { recordCourtAction } from "@/lib/courtroomProgression";
 import { saveCourtCaseFile, deleteCourtCaseFile } from "@/lib/courtCaseRecords";
+import { summarizeCourtCase } from "@/lib/courtCaseSummary";
 import { getActiveSceneSpaceId } from "@/lib/activeSceneSpace";
 import { getWorkplaceById } from "@/lib/locationWorkspaces";
 import { getUnitById } from "@/lib/residentialUnits";
@@ -97,6 +98,9 @@ export default function useGovernmentVenueScene({
   displayName,
   currentUser,
   queryClient,
+  // The room's own record. A case's narrative summary is written from what was actually said
+  // and done in the courtroom while that case was running.
+  messages = [],
   setMessages,
   sendMessage,
   runObserveBeat,
@@ -223,10 +227,34 @@ export default function useGovernmentVenueScene({
     .join(" ");
 
   // A case the user made public is kept where The Weekly can read it. It is written only for
-  // a public case, and it always describes the case as it currently stands.
-  const syncPublicCase = (court, status = "ongoing") => {
+  // a public case, and it always describes the case as it currently stands — its summary is
+  // the substantive account of the proceedings, so the paper can report what actually
+  // happened rather than a list of steps.
+  const publicSyncRef = useRef(false);
+
+  /** The narrative summary of this case as it now stands, written from the room's own record. */
+  const buildCaseSummary = async (court) => {
+    try {
+      return await summarizeCourtCase(court, messages);
+    } catch {
+      // A summary that could not be written never becomes a fabricated one: the case keeps
+      // the account it already had.
+      return String(court?.prior_summary || '');
+    }
+  };
+
+  const syncPublicCase = (court, status = "ongoing", { force = false } = {}) => {
     if (!court?.public_case || !currentUser?.email) return;
-    saveCourtCaseFile({ courtCase: court, location, ownerEmail: currentUser.email, status }).catch(() => {});
+    // One save at a time. A development that arrives while a save is running is carried by
+    // the next one, because the summary is always written from the room's current record.
+    if (!force && publicSyncRef.current) return;
+    publicSyncRef.current = true;
+    buildCaseSummary(court)
+      .then((summary) => saveCourtCaseFile({
+        courtCase: court, location, ownerEmail: currentUser.email, status, summary,
+      }))
+      .catch(() => {})
+      .finally(() => { publicSyncRef.current = false; });
   };
 
   /**
@@ -308,6 +336,16 @@ export default function useGovernmentVenueScene({
         attendance_ids: resolved.attendanceIds,
         refused_attendance: unavailableRefusals.map((r) => ({ characterId: r.id, name: personOf(r.id)?.name || null, reason: r.reason })),
         proceedings: updating ? (courtCase.proceedings || []) : [],
+        // The moment this case opened. Its summary is written from the courtroom's own record
+        // of this proceeding, never from what happened earlier in the visit.
+        started_at: updating
+          ? (courtCase.started_at || new Date().toISOString())
+          : new Date().toISOString(),
+        // A case continued from a pause carries the summary of its earlier sessions, so the
+        // file reads as one case and the new session is folded into it.
+        prior_summary: updating
+          ? (courtCase.prior_summary || '')
+          : String(config.resumed_summary || ''),
       };
       // Only the people actually placed at the venue hold this event's presence lock.
       attendanceRef.current = resolved.attendanceIds;
@@ -452,8 +490,9 @@ export default function useGovernmentVenueScene({
     if (concludedRef.current === key) return;
     concludedRef.current = key;
     if (closingLine) addNarrative(closingLine);
-    // A public case's record keeps up with it: the proceeding has ended.
-    if (!keepCaseFileStatus) syncPublicCase(courtCase, 'concluded');
+    // A public case's record keeps up with it: the proceeding has ended, and its final
+    // account of what happened is written.
+    if (!keepCaseFileStatus) syncPublicCase(courtCase, 'concluded', { force: true });
     setCourtCase(null);
     setCityHallPlan(null);
     try { if (storageKey) sessionStorage.removeItem(storageKey); } catch { /* session only */ }
@@ -486,8 +525,12 @@ export default function useGovernmentVenueScene({
    */
   const pauseCourtCase = async () => {
     if (!courtCase) return null;
+    // The case file carries the account of what actually happened in the room: the arguments,
+    // the evidence and what it showed, the testimony, the rulings and the point the case
+    // stopped at — together with the summary of any earlier session of this same case.
+    const summary = await buildCaseSummary(courtCase);
     const paused = await saveCourtCaseFile({
-      courtCase, location, ownerEmail: currentUser?.email, status: 'paused',
+      courtCase, location, ownerEmail: currentUser?.email, status: 'paused', summary,
     });
     if (!paused) return null;
     await concludeProceeding('Court is paused — this case is saved and can be continued on a later visit.', { keepCaseFileStatus: true });

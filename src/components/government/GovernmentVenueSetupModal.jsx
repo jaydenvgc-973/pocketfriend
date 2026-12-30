@@ -354,8 +354,11 @@ export default function GovernmentVenueSetupModal({
         role_people: rolePeople,
         // The case already under way, so this saves its roles instead of starting another.
         court_case_id: activeCase?.case_id || null,
-        // The paused case being continued, which is used up once the proceeding resumes.
+        // The paused case being continued, which is used up once the proceeding resumes. Its
+        // narrative summary travels with it, so the continued case keeps the account of what
+        // happened in its earlier sessions.
         resumed_case_id: resumed?.id || null,
+        resumed_summary: resumed?.summary || '',
       });
       onClose?.();
       return;

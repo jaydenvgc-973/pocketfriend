@@ -1,6 +1,6 @@
 import { base44 } from "@/api/base44Client";
 import { courtCaseTypeLabel } from "@/lib/governmentVenues";
-import { summarizeCourtCase } from "@/lib/courtroomProgression";
+import { originalCaseDescription } from "@/lib/courtCaseSummary";
 
 /**
  * courtCaseRecords.js
@@ -23,7 +23,7 @@ export function courtCaseLabel(courtCase) {
   return described ? `${type}: ${described.slice(0, 60)}` : type;
 }
 
-function caseFile(courtCase, location, ownerEmail, status) {
+function caseFile(courtCase, location, ownerEmail, status, summary) {
   return {
     owner_email: ownerEmail,
     case_id: courtCase.case_id,
@@ -31,8 +31,12 @@ function caseFile(courtCase, location, ownerEmail, status) {
     location_name: location?.name || courtCase.location_name || null,
     label: courtCaseLabel(courtCase),
     case_type: courtCase.case_type || 'other',
-    description: courtCase.description || '',
-    summary: summarizeCourtCase(courtCase),
+    // The case's own description. What happened in earlier sessions is carried by the
+    // summary, so it is never folded into the description again.
+    description: originalCaseDescription(courtCase),
+    // The narrative summary of the proceeding itself, written from what was actually said and
+    // done in the courtroom — never from the activities that were pressed.
+    summary: typeof summary === 'string' ? summary : '',
     status,
     is_public: courtCase.public_case === true,
     roles: courtCase.roles || {},
@@ -48,9 +52,9 @@ function caseFile(courtCase, location, ownerEmail, status) {
  * it, or when a public case reaches a further development — updates that same record instead
  * of collecting copies.
  */
-export async function saveCourtCaseFile({ courtCase, location, ownerEmail, status = 'ongoing' }) {
+export async function saveCourtCaseFile({ courtCase, location, ownerEmail, status = 'ongoing', summary = '' }) {
   if (!courtCase?.case_id || !ownerEmail) return null;
-  const payload = caseFile(courtCase, location, ownerEmail, status);
+  const payload = caseFile(courtCase, location, ownerEmail, status, summary);
   const existing = await base44.entities.CourtCaseRecord.filter({
     owner_email: ownerEmail,
     case_id: courtCase.case_id,

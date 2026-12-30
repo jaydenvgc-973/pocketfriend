@@ -114,54 +114,6 @@ export function courtActionLabel(actionId) {
   return COURT_ACTION_LABELS[actionId] || null;
 }
 
-const STAGE_LABEL = {
-  convened: 'opening',
-  open: 'opening',
-  plea: 'plea',
-  opening: 'opening statements',
-  evidence: 'evidence',
-  closing: 'closing arguments',
-  decided: 'findings',
-  sentenced: 'sentencing',
-  adjourned: 'adjournment',
-};
-
-/**
- * A NARRATIVE SUMMARY OF THIS CASE — what the court would need to continue from here.
- *
- * It is written from the proceeding's own record: the roles, the actions actually taken and
- * the stage the case reached. It is deliberately a summary and never a transcript: the
- * individual dialogue of the room is not copied into it.
- */
-export function summarizeCourtCase(courtCase) {
-  if (!courtCase) return '';
-  const lines = [];
-  const roles = (courtCase.assignments || [])
-    .map((a) => `${a.roleLabel}: ${a.name}${a.remote ? ' (taking part remotely)' : ''}`);
-  if (roles.length > 0) lines.push(`Courtroom roles: ${roles.join('; ')}.`);
-
-  // The actions taken, in order, with repeats counted — never each exchange.
-  const order = [];
-  const counts = new Map();
-  courtProceedings(courtCase).forEach((step) => {
-    const label = courtActionLabel(step?.id);
-    if (!label) return;
-    if (!counts.has(label)) { counts.set(label, 0); order.push(label); }
-    counts.set(label, counts.get(label) + 1);
-  });
-  if (order.length > 0) {
-    lines.push(`In earlier proceedings the court ${order
-      .map((label) => (counts.get(label) > 1 ? `${label} (${counts.get(label)} times)` : label))
-      .join(', then ')}.`);
-  } else {
-    lines.push('The case had been called and the proceedings had not gone beyond that.');
-  }
-
-  const stage = courtProceedingStage(courtCase);
-  if (stage) lines.push(`The case had reached the ${STAGE_LABEL[stage] || stage} stage.`);
-  return lines.join(' ');
-}
-
 /** How far this proceeding has actually got, in the words a courtroom would use. */
 export function courtProceedingStage(courtCase) {
   if (!courtCase) return null;

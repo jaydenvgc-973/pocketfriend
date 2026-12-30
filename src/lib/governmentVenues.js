@@ -242,6 +242,11 @@ export function buildCourtCaseContext(courtCase, { userPresent = true, userName 
   lines.push('════════════════════════════════════');
   lines.push(`Case type: ${courtCaseTypeLabel(courtCase.case_type)}`);
   if (courtCase.description) lines.push(`The case is about: ${courtCase.description}`);
+  // A case continued from a pause already has a history: the room picks up from what was
+  // actually established rather than arguing it again.
+  if (courtCase.prior_summary) {
+    lines.push(`WHAT ALREADY HAPPENED IN THIS CASE — established in earlier sessions, and never repeated, re-argued or contradicted: ${courtCase.prior_summary}`);
+  }
   lines.push('• This proceeding is whatever stage it has actually reached: an initial appearance, an arraignment, a bail or detention hearing, a preliminary hearing, a pretrial matter, a plea, a trial, a sentencing or a post-trial matter. The stage is read from what has already happened in this room, and the scene continues from there.');
   lines.push('• A proceeding that is not a trial never turns into one: an initial appearance addresses charges, rights, representation and custody; an arraignment takes the plea; a bail hearing decides release conditions or continued detention; a preliminary hearing decides whether the case proceeds; a pretrial matter resolves motions and evidence disputes; a plea hearing takes the plea; a sentencing hearing sentences. Never open a trial, seat a jury or call witnesses in a proceeding that is not a trial.');
   const assignments = courtCase.assignments || [];

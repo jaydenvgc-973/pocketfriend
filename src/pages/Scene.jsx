@@ -1710,6 +1710,9 @@ export default function Scene() {
     displayName,
     currentUser,
     queryClient,
+    // The room's own record, so a case's narrative summary is written from what was actually
+    // said and done in the courtroom.
+    messages,
     setMessages,
     sendMessage,
     runObserveBeat,
