@@ -10,7 +10,7 @@
  *
  * ACTIVATION FLOW:
  * Moments → "Create Memory Reel" → inactive start screen → "Start Building Reel"
- * → only then queries 30 days of media → user selects → "Create Vid" → background job
+ * → only then queries the selected month of media → user selects → "Create Vid" → background job
  * → user can navigate away → returns and resumes job → ReelPlayer on completion
  */
 
@@ -26,7 +26,10 @@ import {
 } from "lucide-react";
 import ReelPlayer from "@/components/moments/ReelPlayer";
 import MyMemoryMontages from "@/components/moments/MyMemoryMontages";
-import { montageMonthOptions, monthLabel, fetchMontageImages, fetchMontageMemories } from "@/lib/montageMedia";
+import {
+  montageMonthOptions, monthLabel, fetchMontageImages, fetchMontageMemories,
+  fetchAvailableMonths, adminMonthOptions,
+} from "@/lib/montageMedia";
 import { saveCompletedMontage, downloadPersonalVideo } from "@/lib/personalVideos";
 
 // ── STATUS LABELS ─────────────────────────────────────────────────────────────
@@ -264,9 +267,11 @@ export default function MemoryReelCreator() {
   const [memories, setMemories] = useState([]);
   const [loadError, setLoadError] = useState(null);
 
-  // The calendar month being created from: the current month, or the one before it.
-  const [monthOptions] = useState(() => montageMonthOptions());
+  // The calendar month being created from: the current month or the one before it, and — for an
+  // administrator — any month their own Media Gallery holds, back to its first photograph.
+  const [monthOptions, setMonthOptions] = useState(() => montageMonthOptions());
   const [monthKey, setMonthKey] = useState(() => montageMonthOptions()[0].key);
+  const [loadingMonths, setLoadingMonths] = useState(false);
   const [galleryPage, setGalleryPage] = useState(1);
   const [hasMoreImages, setHasMoreImages] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -316,6 +321,28 @@ export default function MemoryReelCreator() {
       : [],
     enabled: !!currentUser?.email,
   });
+
+  // Eligibility is the account's own administrator role — never a fixed list of addresses — so any
+  // account holding it is offered its whole history, and an account that loses it returns to the
+  // established two-month window.
+  const isAdministrator = currentUser?.role === "admin";
+
+  useEffect(() => {
+    if (!isAdministrator) {
+      const established = montageMonthOptions();
+      setMonthOptions(established);
+      setMonthKey((key) => (established.some((option) => option.key === key) ? key : established[0].key));
+      return;
+    }
+    if (!activated) return;
+    let cancelled = false;
+    setLoadingMonths(true);
+    fetchAvailableMonths()
+      .then((months) => { if (!cancelled) setMonthOptions(adminMonthOptions(months)); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingMonths(false); });
+    return () => { cancelled = true; };
+  }, [activated, isAdministrator]);
 
   // On mount: check for an existing in-progress or completed job
   useEffect(() => {
@@ -1316,12 +1343,14 @@ export default function MemoryReelCreator() {
         {/* Month selector — the current calendar month or the one before it. */}
         <div>
           <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Month</p>
-          <div className="flex gap-2">
+          <div className={`flex gap-2 ${monthOptions.length > 2 ? "overflow-x-auto pb-1 scrollbar-hide" : ""}`}>
             {monthOptions.map((option) => (
               <button
                 key={option.key}
                 onClick={() => setMonthKey(option.key)}
-                className={`flex-1 min-h-11 px-3 rounded-xl text-xs font-medium border transition-colors ${
+                className={`min-h-11 px-3 rounded-xl text-xs font-medium border transition-colors ${
+                  monthOptions.length > 2 ? "flex-shrink-0" : "flex-1"
+                } ${
                   monthKey === option.key
                     ? "bg-primary text-primary-foreground border-primary"
                     : "bg-secondary/40 text-muted-foreground border-border hover:border-primary/40"
@@ -1331,6 +1360,13 @@ export default function MemoryReelCreator() {
               </button>
             ))}
           </div>
+          {isAdministrator && (
+            <p className="text-[10px] text-muted-foreground/70 mt-2">
+              {loadingMonths
+                ? "Loading every month in your Media Gallery…"
+                : "Every month in your own Media Gallery is available."}
+            </p>
+          )}
         </div>
 
         {loadError && (

@@ -58,6 +58,40 @@ export function montageMonthOptions() {
   return [current, shiftMonth(current, -1)].map((key) => ({ key, label: monthLabel(key) }));
 }
 
+/**
+ * Every month this account's own Media Gallery actually holds photographs for, newest first.
+ *
+ * Read through the gallery's own month index — the same one its folder screen uses — which
+ * returns a count and a cover per month and never the images themselves. An account with years
+ * of history therefore offers its months without loading a single photograph.
+ */
+export async function fetchAvailableMonths() {
+  const res = await base44.functions.invoke("fetchMediaGalleryPage", { mode: "months" });
+  const data = res?.data || {};
+  if (data.error) throw new Error(data.error);
+  return (data.months || [])
+    .filter((bucket) => /^\d{4}-\d{2}$/.test(String(bucket?.key || "")))
+    .map((bucket) => ({ key: bucket.key, label: bucket.label || monthLabel(bucket.key), count: Number(bucket.imageCount) || 0 }))
+    .sort((a, b) => b.key.localeCompare(a.key));
+}
+
+/**
+ * The months an administrator may create from: this month first, then every month their gallery
+ * holds, across every year. The current month is always offered even before it holds anything,
+ * so a new month never has to wait for its first photograph.
+ */
+export function adminMonthOptions(months = []) {
+  const current = monthKeyForDate(new Date());
+  const seen = new Set();
+  const options = [];
+  for (const key of [current, ...months.map((month) => month.key)]) {
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    options.push({ key, label: monthLabel(key) });
+  }
+  return options;
+}
+
 /** A generous window around a month, so a record's own date decides its month, not this range. */
 function paddedMonthWindow(key) {
   const [year, month] = key.split("-").map(Number);
