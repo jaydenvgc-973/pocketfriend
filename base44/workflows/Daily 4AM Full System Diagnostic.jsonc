@@ -33,7 +33,26 @@
             "function_name": "dailyFullSystemDiagnostic",
             "args": {}
           },
-          "then": "end"
+          "then": "refresh_chronological_profile_fields",
+          "x-base44": {
+            "title": "Full system diagnostic"
+          }
+        }
+      },
+      {
+        "refresh_chronological_profile_fields": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "syncCharacterProfileFields",
+            "args": {
+              "mode": "refresh"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Keep birth year and age current",
+            "description": "A birthday that has passed since the age was last written is corrected"
+          }
         }
       }
     ]

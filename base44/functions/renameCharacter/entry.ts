@@ -34,9 +34,16 @@ Deno.serve(async (req) => {
     // ─────────────────────────────────────────────────────────
 
     // 1. Update character name
-    await base44.entities.Character.update(characterId, {
-      name: newDisplayName,
-    });
+    //    The other name fields on the record are mirrors of the name when they hold it: a
+    //    rename updates those copies so nothing keeps showing the previous name. A field
+    //    holding something else is a deliberate separate label and is left alone.
+    const namePayload: Record<string, any> = { name: newDisplayName };
+    for (const field of ['display_name', 'primary_name', 'full_name']) {
+      if (char[field] && String(char[field]).trim() === String(oldName || '').trim()) {
+        namePayload[field] = newDisplayName;
+      }
+    }
+    await base44.entities.Character.update(characterId, namePayload);
 
     // 2. Create alias for old name
     await base44.entities.CharacterAlias.create({

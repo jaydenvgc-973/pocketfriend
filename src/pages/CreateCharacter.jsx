@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { motion, AnimatePresence } from "framer-motion";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
+import { chronologicalProfileFields } from "@/lib/characterAgeSystem";
 import { generateRandomName } from "@/lib/namePoolUtils";
 import { issueStarterOutfits } from "@/lib/starterOutfits";
 import ReferencePhotoUploader from "@/components/character/ReferencePhotoUploader";
@@ -443,6 +444,9 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
         current_situation: randomLiving,
         emotional_state: "calm",
         birthday: birthday || undefined,
+        // A recorded birthday establishes the birth year and the current age, so they are
+        // written with it instead of being worked out again on each screen.
+        ...chronologicalProfileFields(birthday),
         zodiac_sign: randomZodiac,
         avatar_url: avatarResult?.url,
         memories: generatedMemories?.memories?.length > 0 ? generatedMemories.memories : undefined,
@@ -724,6 +728,7 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
         emotional_state: "calm",
         reference_image_urls: referenceUrls.length > 0 ? referenceUrls : undefined,
         birthday: data.birthday || undefined,
+        ...chronologicalProfileFields(data.birthday),
         avatar_url: finalAvatarUrl,
         memories: finalMemories,
         criminal_record: data.criminal_record || undefined,

@@ -18,6 +18,7 @@ import CharacterFeelingsCard from "@/components/character/CharacterFeelingsCard"
 import CharacterFinancialSummary from "@/components/character/CharacterFinancialSummary";
 import { registerForegroundTask, FOREGROUND_TASKS } from "@/lib/foregroundPriority";
 import { lfcRead } from "@/lib/localFirstCache";
+import { chronologicalProfileFields, parseBirthday } from "@/lib/characterAgeSystem";
 import { Loader2 } from "lucide-react";
 import { buildDuplicatePayload } from "@/lib/duplicateCharacter";
 import { EditableTextField, EditableSelectField, EditableEthnicityField, NonEditableField } from "@/components/character/ProfileFieldEditor";
@@ -77,11 +78,14 @@ const ZODIAC_SIGNS = {
 
 function calculateAge(dateString) {
   if (!dateString) return null;
+  // A recorded birthday is a calendar date, not an instant. Reading it as one keeps the day
+  // that was recorded, instead of letting a timezone move it to the day before.
+  const recorded = parseBirthday(dateString);
+  if (!recorded) return null;
   const today = new Date();
-  const birth = new Date(dateString);
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || m === 0 && today.getDate() < birth.getDate()) age--;
+  let age = today.getFullYear() - recorded.year;
+  const m = (today.getMonth() + 1) - recorded.month;
+  if (m < 0 || (m === 0 && today.getDate() < recorded.day)) age--;
   return age;
 }
 
@@ -476,7 +480,11 @@ export default function CharacterProfile() {
       // saved age (or their age range) can support one.
       const birthdate = calculateBirthdateForAge({ zodiacSign: sign, age: character.age, ageRange: character.age_range });
       const update = { zodiac_sign: sign };
-      if (birthdate && !character.birthday) update.birthday = birthdate;
+      if (birthdate && !character.birthday) {
+        update.birthday = birthdate;
+        // The generated birthday establishes the birth year and the age on the record too.
+        Object.assign(update, chronologicalProfileFields(birthdate));
+      }
       await base44.entities.Character.update(character.id, update);
       refetch();
     } catch (error) {

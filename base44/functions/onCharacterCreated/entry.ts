@@ -94,6 +94,43 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── CHRONOLOGICAL PROFILE FIELDS ─────────────────────────────────────────
+    // A recorded birthday establishes the character's birth year and their current age, and
+    // both belong on the record itself. Every creation pathway passes through here, so the
+    // fields are written once, here, for whichever pathway created the character. Only these
+    // two fields are touched, and nothing is derived without a recorded birthday.
+    try {
+      const birthday = character.data?.birthday || character.birthday || null;
+      if (birthday) {
+        const born = String(birthday).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (born) {
+          const birthYear = Number(born[1]);
+          const birthMonth = Number(born[2]);
+          const birthDay = Number(born[3]);
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+          }).formatToParts(new Date());
+          const read = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+          const today = { year: read('year'), month: read('month'), day: read('day') };
+          let age = today.year - birthYear;
+          if (today.month < birthMonth || (today.month === birthMonth && today.day < birthDay)) age -= 1;
+
+          const chronological: Record<string, any> = {};
+          if (Number(character.data?.birth_year ?? character.birth_year) !== birthYear) {
+            chronological.birth_year = birthYear;
+          }
+          if (age >= 0 && Number(character.data?.age ?? character.age) !== age) {
+            chronological.age = age;
+          }
+          if (Object.keys(chronological).length > 0) {
+            await base44.asServiceRole.entities.Character.update(character.id, chronological);
+          }
+        }
+      }
+    } catch (chronoErr: any) {
+      console.error('[onCharacterCreated] Failed to record birth year and age:', chronoErr?.message);
+    }
+
     const isNPC = ['npc_regular', 'npc_family_member', 'npc_fictitious'].includes(characterType);
     const isActive = characterType === 'active_created_character';
 

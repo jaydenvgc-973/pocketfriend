@@ -10,6 +10,7 @@ import BottomNav from "@/components/BottomNav";
 import VoiceSettings from "@/components/character/VoiceSettings";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
+import { chronologicalProfileFields } from "@/lib/characterAgeSystem";
 import { useSettingsCharacters } from "@/hooks/useSettingsCharacters";
 import SettingsCharacterList from "@/components/settings/SettingsCharacterList";
 
@@ -128,6 +129,9 @@ Make it feel like a real person, not a description. No flowery language.`
       voice_enabled: form.voice_enabled,
       voice_name: form.voice_name,
       voice_style_note: form.voice_style_note,
+      // The birthday is the authority for the birth year and the age: changing it here
+      // updates both, and clearing it leaves the recorded values as they were.
+      ...chronologicalProfileFields(form.birthday),
     };
 
     // Only include system_prompt if it's under size limit

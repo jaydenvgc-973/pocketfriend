@@ -1,6 +1,7 @@
 import React from "react";
 import { format } from "date-fns";
 import { User } from "lucide-react";
+import { parseBirthday } from "@/lib/characterAgeSystem";
 import HousingStatusField from "@/components/character/HousingStatusField";
 import HomeLocationField from "@/components/character/HomeLocationField";
 import RelationshipStatusRow from "@/components/character/RelationshipStatusRow";
@@ -25,7 +26,12 @@ function Field({ label, children }) {
 }
 
 export default function MainIdentityBlock({ character, currentUser, avatarLookupCharacters = [], ageLabel, zodiacData, zodiacSign }) {
-  const birthdayLabel = character?.birthday ? format(new Date(character.birthday), "MMM d") : "Not set";
+  // A recorded birthday is a calendar date, not an instant: it is shown as the date that was
+  // recorded, so no timezone can move it to the day before.
+  const recordedBirthday = parseBirthday(character?.birthday);
+  const birthdayLabel = recordedBirthday
+    ? format(new Date(recordedBirthday.year, recordedBirthday.month - 1, recordedBirthday.day), "MMM d")
+    : "Not set";
 
   return (
     <div className="bg-card border border-border rounded-2xl p-4">

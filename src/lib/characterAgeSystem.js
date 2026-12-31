@@ -220,3 +220,56 @@ export function getPotentialSupervisors(childCharacter, otherCharacters = []) {
     return age === null || age >= 15;
   });
 }
+
+// ── CHRONOLOGICAL PROFILE FIELDS ─────────────────────────────────────────────
+// A recorded birthday establishes two things that belong on the character record itself:
+// the birth year, and the current chronological age. Writing them where the birthday is
+// written keeps the record accurate for every reader, instead of each surface working the
+// age out separately. `appearance_age` is a different thing entirely and is never touched
+// here.
+//
+// The app's own time is America/New_York, so a birthday rolls over at midnight Eastern.
+
+const EASTERN = 'America/New_York';
+
+function easternDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: EASTERN,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(date);
+  const read = (type) => Number(parts.find((part) => part.type === type)?.value || 0);
+  return { year: read('year'), month: read('month'), day: read('day') };
+}
+
+/** A recorded birthday as its own year / month / day, read without any timezone shift. */
+export function parseBirthday(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value).trim();
+  const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return { year, month, day };
+    return null;
+  }
+  const parsed = new Date(text);
+  if (isNaN(parsed.getTime())) return null;
+  return { year: parsed.getUTCFullYear(), month: parsed.getUTCMonth() + 1, day: parsed.getUTCDate() };
+}
+
+/**
+ * The birth year and current age a birthday establishes, ready to write onto the character.
+ * Returns {} when there is no readable birthday — nothing is ever invented from an age range.
+ */
+export function chronologicalProfileFields(birthday, now = new Date()) {
+  const born = parseBirthday(birthday);
+  if (!born) return {};
+  const today = easternDateParts(now);
+  let age = today.year - born.year;
+  if (today.month < born.month || (today.month === born.month && today.day < born.day)) age -= 1;
+  if (age < 0) return { birth_year: born.year };
+  return { birth_year: born.year, age };
+}
