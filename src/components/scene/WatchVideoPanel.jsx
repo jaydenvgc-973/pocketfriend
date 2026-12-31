@@ -302,17 +302,23 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
       {/* A Digi TV video plays its own uploaded file, and reports how far it has got so what
           the characters know stays level with what has actually played. */}
       {televisionVideo && (
-        <div className="flex-1 relative">
-          <TelevisionVideoPlayer
-            video={televisionVideo}
-            onPositionChange={(position) => onWatchPosition?.(position)}
-          />
+        // The video is held inside the scene's own media area, whichever video it is: a Memory
+        // Montage is a tall vertical file, so it is letterboxed in this frame rather than being
+        // allowed to take its own height and push the conversation off the screen.
+        <div className="flex-1 relative min-h-0">
+          <div className="absolute inset-0">
+            <TelevisionVideoPlayer
+              video={televisionVideo}
+              onPositionChange={(position) => onWatchPosition?.(position)}
+            />
+          </div>
         </div>
       )}
 
       {/* Video player — iframe for providers, video tag for direct media */}
       {sanitized && !televisionVideo && (
-        <div className="flex-1 relative">
+        <div className="flex-1 relative min-h-0">
+          <div className="absolute inset-0">
           {sanitized.type === "iframe" ? (
             <iframe
               src={sanitized.embedUrl}
@@ -330,6 +336,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
               playsInline
             />
           )}
+          </div>
         </div>
       )}
     </div>

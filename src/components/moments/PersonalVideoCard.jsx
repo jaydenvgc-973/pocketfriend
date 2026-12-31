@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import { Play, Pencil, Download, Trash2, Check, X, Loader2, Film, CalendarDays, Clock } from "lucide-react";
 import TelevisionVideoPlayer from "@/components/television/video/TelevisionVideoPlayer";
 import DeletePersonalVideoModal from "@/components/moments/DeletePersonalVideoModal";
@@ -157,28 +157,26 @@ export default function PersonalVideoCard({ video, onChanged }) {
         </div>
       </div>
 
-      <AnimatePresence>
-        {playing && (
-          <div className="fixed inset-0 z-[60] bg-black/90 flex flex-col" onClick={() => setPlaying(false)}>
-            <div className="flex items-center justify-between px-3 py-2.5 border-b border-white/10">
-              <p className="text-sm text-white truncate">{video?.title}</p>
-              <button onClick={() => setPlaying(false)} className="p-2 min-h-11 min-w-11 text-white/70" aria-label="Close video">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="flex-1 min-h-0 flex items-center justify-center"
-              onClick={(event) => event.stopPropagation()}
+      {/* The montage plays inside its own card, on the page it was opened from, with the same
+          player every other video uses. Watching it never takes the screen away: the page, the
+          list and everything else stay in reach, and stopping it restores the card as it was. */}
+      {playing && (
+        <div className="border-t border-border bg-black">
+          <div className="flex items-center justify-between px-3 py-1.5">
+            <p className="text-xs text-white/90 truncate">{video?.title}</p>
+            <button
+              onClick={() => setPlaying(false)}
+              className="p-2 min-h-11 min-w-11 text-white/70 hover:text-white"
+              aria-label="Stop watching"
             >
-              <div className="w-full max-w-md" style={{ maxHeight: "82vh" }}>
-                <TelevisionVideoPlayer video={video} onClose={() => setPlaying(false)} />
-              </div>
-            </motion.div>
+              <X className="w-4 h-4" />
+            </button>
           </div>
-        )}
-      </AnimatePresence>
+          <div className="w-full" style={{ height: "min(55vh, 460px)" }}>
+            <TelevisionVideoPlayer video={video} />
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {confirmingDelete && (
