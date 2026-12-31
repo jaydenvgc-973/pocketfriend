@@ -31,6 +31,9 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
   const [videoType, setVideoType] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [televisionVideo, setTelevisionVideo] = useState(null);
+  // A saved Memory Montage is presented to fill the media area, while an uploaded Digi TV
+  // programme keeps its own letterboxed presentation. Both are the same player.
+  const [watchingPersonalVideo, setWatchingPersonalVideo] = useState(false);
   const [televisionVideos, setTelevisionVideos] = useState([]);
   // The account's own saved montages, offered beside the published videos. Only this account's
   // are ever listed, and the file itself stays private to it.
@@ -76,7 +79,8 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
     }
   };
 
-  const startTelevisionVideo = (video) => {
+  const startTelevisionVideo = (video, { personal = false } = {}) => {
+    setWatchingPersonalVideo(personal);
     setTelevisionVideo(video);
     onStarted?.({ provider: "digitv", title: video.title, televisionVideo: video });
     onAnalysisComplete?.({
@@ -132,6 +136,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
   const handleClose = () => {
     setSanitized(null);
     setTelevisionVideo(null);
+    setWatchingPersonalVideo(false);
     setRawInput("");
     setTitle("");
     setVideoType("");
@@ -228,7 +233,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
                 {personalVideos.map((video) => (
                   <button
                     key={video.id}
-                    onClick={() => startTelevisionVideo(video)}
+                    onClick={() => startTelevisionVideo(video, { personal: true })}
                     className="w-full flex items-center gap-2 p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-primary/50 text-left"
                   >
                     <span className="w-12 h-8 rounded bg-black overflow-hidden flex-shrink-0">
@@ -309,6 +314,7 @@ export default function WatchVideoPanel({ onClose, onStarted, onStopped, onAnaly
           <div className="absolute inset-0">
             <TelevisionVideoPlayer
               video={televisionVideo}
+              fit={watchingPersonalVideo ? "cover" : "contain"}
               onPositionChange={(position) => onWatchPosition?.(position)}
             />
           </div>

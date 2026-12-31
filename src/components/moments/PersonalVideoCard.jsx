@@ -173,7 +173,7 @@ export default function PersonalVideoCard({ video, onChanged }) {
             </button>
           </div>
           <div className="w-full" style={{ height: "min(55vh, 460px)" }}>
-            <TelevisionVideoPlayer video={video} />
+            <TelevisionVideoPlayer video={video} fit="cover" />
           </div>
         </div>
       )}

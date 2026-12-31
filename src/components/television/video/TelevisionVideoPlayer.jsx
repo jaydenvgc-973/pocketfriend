@@ -13,7 +13,17 @@ import { recordMomentActivity } from "@/lib/momentActivity";
  * While it plays it reports how far it has got, so what a character knows is what has actually
  * played and not what is still to come.
  */
-export default function TelevisionVideoPlayer({ video, onClose, onPositionChange, autoPlay = true }) {
+/**
+ * `fit` decides how the footage sits in the space it is given.
+ *   "contain" — the whole frame is visible, letterboxed (an uploaded 16:9 programme).
+ *   "cover"   — the footage fills the space and is cropped proportionally (a Memory Montage,
+ *               whose saved file is a tall frame with the photograph in the middle: filling the
+ *               space crops that surrounding padding away instead of shrinking the picture into
+ *               a small square surrounded by black).
+ * Neither stretches the picture, and both keep the browser's own play, seek, volume, full-screen
+ * and picture-in-picture controls working on the same video element.
+ */
+export default function TelevisionVideoPlayer({ video, onClose, onPositionChange, autoPlay = true, fit = "contain" }) {
   const elementRef = useRef(null);
   // How far it has got is reported once per whole second, not on every frame the browser
   // hands over, so nothing downstream is asked to rebuild itself several times a second.
@@ -21,6 +31,27 @@ export default function TelevisionVideoPlayer({ video, onClose, onPositionChange
   const [url, setUrl] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Full-screen is the browser's own control on this same element. While it is expanded the whole
+  // frame is shown, so the composition is never cropped; on return the filled embedded
+  // presentation resumes. The element is never recreated, so the position and the playing state
+  // carry through both ways and the viewing session is never interrupted.
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return undefined;
+    const enter = () => setExpanded(true);
+    const leave = () => setExpanded(false);
+    const sync = () => setExpanded(document.fullscreenElement === element);
+    element.addEventListener("webkitbeginfullscreen", enter);
+    element.addEventListener("webkitendfullscreen", leave);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      element.removeEventListener("webkitbeginfullscreen", enter);
+      element.removeEventListener("webkitendfullscreen", leave);
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  }, [url]);
 
   useEffect(() => {
     let alive = true;
@@ -93,7 +124,7 @@ export default function TelevisionVideoPlayer({ video, onClose, onPositionChange
             });
           }}
           onError={() => setError("This video could not be played.")}
-          className="w-full h-full bg-black"
+          className={`w-full h-full bg-black ${fit === "cover" && !expanded ? "object-cover" : "object-contain"}`}
         />
       )}
 
