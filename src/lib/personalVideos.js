@@ -11,6 +11,7 @@
 
 import { base44 } from "@/api/base44Client";
 import { assembleMontageVideo, finishedClips, isAnimatedClip } from "@/lib/montageAssembly";
+import { comprehendAnimatedClips, clipsNeedingComprehension } from "@/lib/montageComprehension";
 
 const EASTERN = "America/New_York";
 
@@ -251,6 +252,30 @@ export async function findPersonalVideoForJob(jobId) {
 // ── SAVING ───────────────────────────────────────────────────────────────────
 
 /**
+ * A montage whose movement could not be established when it was made is brought up to date the
+ * next time it is opened. Only the description characters read is completed: nothing is
+ * re-assembled, no file is stored again and no footage is regenerated. The timing the saved file
+ * already has is reused, so the description stays in step with what actually plays.
+ */
+async function reconcileSavedComprehension(record, job) {
+  const pending = clipsNeedingComprehension(job);
+  if (!pending.length) return record;
+
+  const refreshed = await comprehendAnimatedClips(job).catch(() => null);
+  if (!refreshed) return record;
+  if (clipsNeedingComprehension(refreshed).length >= pending.length) return record;
+
+  const timing = (record.analysis?.segments || []).map((segment, index) => ({
+    index,
+    start: segment.start,
+    end: segment.end,
+  }));
+  const analysis = buildMontageAnalysis(refreshed, timing);
+  const updated = await base44.entities.PersonalVideo.update(record.id, { analysis }).catch(() => null);
+  return updated || record;
+}
+
+/**
  * Assemble the montage's finished file once, store it privately, and save it to this account.
  * Called automatically when a montage completes, and again by the user's own retry after a
  * failed assembly — which reuses the footage already generated and costs nothing.
@@ -259,9 +284,13 @@ export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
   if (!job?.id) throw new Error("There is no montage to save.");
   if (!ownerEmail) throw new Error("This montage has no account to be saved to.");
 
+  // A montage the owner deliberately deleted is never assembled or stored again, whoever asks and
+  // however the creator is reopened.
+  if (job.save_state === "deleted") return null;
+
   if (job.personal_video_id) {
     const saved = await base44.entities.PersonalVideo.get(job.personal_video_id).catch(() => null);
-    if (saved) return saved;
+    if (saved) return await reconcileSavedComprehension(saved, job);
   }
 
   const existing = await findPersonalVideoForJob(job.id);
@@ -271,14 +300,20 @@ export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
       save_state: "saved",
       save_error: null,
     }).catch(() => {});
-    return existing;
+    return await reconcileSavedComprehension(existing, job);
   }
 
   await base44.entities.ReelGenerationJob.update(job.id, { save_state: "saving", save_error: null }).catch(() => {});
 
+  // Before the file is assembled, the movement of every animated clip is established from the
+  // footage itself, so the saved video's own account of what happens is what the footage shows.
+  // A clip that cannot be examined is left without movement — reported, never invented — and the
+  // montage is still saved.
+  const comprehended = await comprehendAnimatedClips(job).catch(() => job);
+
   let assembled;
   try {
-    assembled = await assembleMontageVideo(job, { onProgress });
+    assembled = await assembleMontageVideo(comprehended, { onProgress });
   } catch (error) {
     await base44.entities.ReelGenerationJob.update(job.id, {
       save_state: "failed",
@@ -301,8 +336,8 @@ export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
     throw new Error("The finished video could not be stored.");
   }
 
-  const clips = finishedClips(job);
-  const monthLabel = job.source_month_label || monthLabelFromKey(job.source_month_key);
+  const clips = finishedClips(comprehended);
+  const monthLabel = comprehended.source_month_label || monthLabelFromKey(comprehended.source_month_key);
   const assembledAt = new Date().toISOString();
 
   const record = await base44.entities.PersonalVideo.create({
@@ -321,7 +356,7 @@ export async function saveCompletedMontage({ job, ownerEmail, onProgress }) {
       ? `A personal memory montage of ${monthLabel}: moments recorded in the account holder's world, put together on ${readableDate(assembledAt)} and watched together later.`
       : "A personal memory montage of moments recorded in the account holder's world, put together and watched together later.",
     characters: charactersFromJob(job),
-    analysis: buildMontageAnalysis(job, timing),
+    analysis: buildMontageAnalysis(comprehended, timing),
     assembled_at: assembledAt,
   });
 
@@ -350,14 +385,20 @@ export async function renamePersonalVideo(record, title) {
  */
 export async function deletePersonalVideo(record) {
   if (!record?.id) return;
-  await base44.entities.PersonalVideo.delete(record.id);
+
+  // The generation job is marked deleted FIRST, so the montage can never be assembled and stored
+  // again once its record is gone — not on reopening, not after a refresh, not on another device.
+  // Nothing is suppressed: if the job cannot be marked, the record is left in place and the
+  // deletion is reported as failed, because a failed deletion must never look like a success.
   if (record.job_id) {
     await base44.entities.ReelGenerationJob.update(record.job_id, {
       personal_video_id: null,
       save_state: "deleted",
       save_error: null,
-    }).catch(() => {});
+    });
   }
+
+  await base44.entities.PersonalVideo.delete(record.id);
 }
 
 export async function playbackUrlFor(record) {
