@@ -39,6 +39,7 @@ import { useStableLocationReferences } from "@/hooks/useStableLocationReferences
 import useSharedResidencyOccupancies from "@/hooks/useSharedResidencyOccupancies";
 import ApartmentSwitcher from "@/components/scene/ApartmentSwitcher";
 import ResidentPresenceList from "@/components/travel/ResidentPresenceList";
+import { resolveInstitutionalStatus } from "@/lib/institutionalStatus";
 import { getAssignableUnits, getResidentialUnits, getActiveUnitOccupantIds, getUnitZoneName, isStudentHousingSpace } from "@/lib/residentialUnits";
 import { getWorkplaceSpaces, getWorkplaceById, getWorkplaceZoneName } from "@/lib/locationWorkspaces";
 import { communalSpaces, getCommunalSpaceZoneName, isCommunalSpaceId } from "@/lib/communalSpaces";
@@ -1102,6 +1103,9 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                   const presentHere = getPresenceAtLocation(selectedLocation, allPresenceEntities);
                   const lines = [];
                   const seenNames = new Set();
+                  // The character records, by id, so a person's own authoritative status is read
+                  // rather than a display copy of it.
+                  const characterById = new Map(allCharactersForFamilyScan.map(c => [c.id, c]));
 
                   // Build resident ID set from all resident fields on the location
                   const residentIdSet = new Set([
@@ -1134,6 +1138,15 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     // Resident physically here — never label as "visiting"
                     if (isResidentHere && status === 'visiting') status = 'home';
 
+                    // What this person authoritatively IS here — a patient under care, or someone
+                    // in custody. Read from their own status, never from the fact that they are
+                    // standing in a facility, so staff and visitors are never labelled.
+                    const institutional = resolveInstitutionalStatus(
+                      characterById.get(entity.id) || null,
+                      selectedLocation,
+                      entity.authoritative_presence_status || entity.resolved_presence_status
+                    );
+
                     let color = (isHome || isResidentHere) ? 'text-green-400' : 'text-blue-400';
                     if (status === 'visiting') { color = 'text-amber-400'; }
                     if (status === 'home' || status === 'sleeping' || status === 'napping') {
@@ -1153,6 +1166,12 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     // vacationing, not "home", wherever they are staying.
                     if (entity.resolved_circumstance?.kind === 'vacationing') { status = 'vacationing'; color = 'text-sky-400'; }
                     else if (entity.resolved_circumstance?.kind === 'staying' && !guestUnitId) { status = 'staying'; color = 'text-cyan-400'; }
+                    // An active institutional status outranks every accommodation wording: the
+                    // room or cell someone occupies never turns a patient or an inmate into a guest.
+                    if (institutional) {
+                      status = institutional;
+                      color = institutional === 'incarcerated' ? 'text-orange-400' : 'text-rose-400';
+                    }
                     // The specific space they occupy — their suite, room or residence — so
                     // they are listed under it rather than under the property in general.
                     const spaceUnitId = entity.resolved_space_unit_id && !String(entity.resolved_space_unit_id).startsWith('workspace:')
@@ -1228,10 +1247,16 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     const name = occ.display_name || occ.name;
                     if (!name || seenNames.has(name.toLowerCase())) return;
                     seenNames.add(name.toLowerCase());
-                    const status = occ.resolved_presence_status === 'hospitalized'
-                      ? 'hospitalized'
-                      : (occ.is_jailed === true ? 'confined' : (occ.resolved_presence_status || 'present'));
-                    lines.push({ name, status, color: 'text-muted-foreground', id: occ.id });
+                    const institutional = resolveInstitutionalStatus(occ, selectedLocation);
+                    const status = institutional || occ.resolved_presence_status || 'present';
+                    lines.push({
+                      name,
+                      status,
+                      color: institutional
+                        ? (institutional === 'incarcerated' ? 'text-orange-400' : 'text-rose-400')
+                        : 'text-muted-foreground',
+                      id: occ.id,
+                    });
                   }));
 
                   console.log(`[Travel Popup] ${selectedLocation.name}: ${lines.length} residents shown`, lines.map(l => l.name));

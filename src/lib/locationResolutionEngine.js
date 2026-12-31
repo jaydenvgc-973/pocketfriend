@@ -1649,6 +1649,12 @@ export function presencePlaceName(character, locationMap, locationId, status = n
  */
 export function resolvePresenceCircumstance(character, locationMap = {}, locationId = null) {
   if (!character) return null;
+  // AN INSTITUTIONAL STAY IS NOT A STAY OF CONVENIENCE. A patient in a hospital room and an
+  // inmate in a cell occupy a space away from home, but what they are there for is their own
+  // authoritative status — never "staying". Reporting it here would let a generic
+  // accommodation wording overwrite hospitalization or incarceration wherever it is read.
+  if (character.is_jailed === true || character.house_arrest_active === true) return null;
+  if (character.resolved_presence_status === 'hospitalized') return null;
   const resolvedId = locationId || character.resolved_current_location_id || null;
   if (character.vacation_mode === true && character.vacation_home_location_id &&
       resolvedId === character.vacation_home_location_id) {
