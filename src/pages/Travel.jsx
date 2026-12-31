@@ -1105,7 +1105,8 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                   const seenNames = new Set();
                   // The character records, by id, so a person's own authoritative status is read
                   // rather than a display copy of it.
-                  const characterById = new Map(allCharactersForFamilyScan.map(c => [c.id, c]));
+                  const characterById = {};
+                  allCharactersForFamilyScan.forEach((c) => { if (c?.id) characterById[c.id] = c; });
 
                   // Build resident ID set from all resident fields on the location
                   const residentIdSet = new Set([
@@ -1142,7 +1143,7 @@ Respond naturally in 1-2 sentences. Either agree reluctantly ("okay fine, let me
                     // in custody. Read from their own status, never from the fact that they are
                     // standing in a facility, so staff and visitors are never labelled.
                     const institutional = resolveInstitutionalStatus(
-                      characterById.get(entity.id) || null,
+                      characterById[entity.id] || null,
                       selectedLocation,
                       entity.authoritative_presence_status || entity.resolved_presence_status
                     );
