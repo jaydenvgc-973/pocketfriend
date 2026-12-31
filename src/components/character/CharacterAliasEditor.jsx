@@ -21,6 +21,16 @@ export default function CharacterAliasEditor({ character }) {
       .catch(() => {});
   });
 
+  // An alias lives in two existing places: the CharacterAlias record and the Character.aliases
+  // list the identity system reads. Both are written here, so the two never fall out of step,
+  // and an alias removed here is removed from both — a later sync can never bring it back.
+  const aliasText = (entry) =>
+    (typeof entry === "string" ? entry : entry?.text || entry?.alias || entry?.name || "").trim();
+  const normalizeAlias = (value) => String(value || "").trim().toLowerCase();
+
+  const writeCharacterAliases = (next) =>
+    base44.entities.Character.update(character.id, { aliases: next }).catch(() => {});
+
   const addMutation = useMutation({
     mutationFn: (alias_name) =>
       base44.entities.CharacterAlias.create({
@@ -29,16 +39,24 @@ export default function CharacterAliasEditor({ character }) {
         source_type: "manual",
         prior_primary: false,
       }),
-    onSuccess: (created) => {
+    onSuccess: async (created) => {
       setLocalAliases(prev => [...prev, created]);
       setNewAlias("");
+      const existing = Array.isArray(character.aliases) ? character.aliases : [];
+      const already = existing.some(a => normalizeAlias(aliasText(a)) === normalizeAlias(created.alias_name));
+      if (!already) {
+        await writeCharacterAliases([...existing, { text: created.alias_name, source: "character_alias" }]);
+      }
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => base44.entities.CharacterAlias.delete(id),
-    onSuccess: (_, id) => {
-      setLocalAliases(prev => prev.filter(a => a.id !== id));
+    mutationFn: (alias) => base44.entities.CharacterAlias.delete(alias.id),
+    onSuccess: async (_, alias) => {
+      setLocalAliases(prev => prev.filter(a => a.id !== alias.id));
+      const existing = Array.isArray(character.aliases) ? character.aliases : [];
+      const next = existing.filter(a => normalizeAlias(aliasText(a)) !== normalizeAlias(alias.alias_name));
+      if (next.length !== existing.length) await writeCharacterAliases(next);
     },
   });
 
@@ -62,7 +80,7 @@ export default function CharacterAliasEditor({ character }) {
             >
               {alias.alias_name}
               <button
-                onClick={() => deleteMutation.mutate(alias.id)}
+                onClick={() => deleteMutation.mutate(alias)}
                 className="text-muted-foreground hover:text-destructive transition-colors ml-0.5"
               >
                 <X className="w-3 h-3" />

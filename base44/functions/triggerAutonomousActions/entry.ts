@@ -1039,10 +1039,15 @@ async function generateLifeEvolutionUpdate(base44, character, worldConditions, n
   const timeOfDay = nowET.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   const fullDate = nowET.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
-  const gender = character.gender?.toLowerCase();
+  // Pronouns come from the character's own established gender only. Gender is never read from a
+  // name, and an unestablished or nonconforming gender is given no pronoun set.
+  const gender = String(character.gender || '').trim().toLowerCase();
   const pronouns = gender === 'female' ? { subject: 'she', object: 'her', possessive: 'her' }
     : gender === 'male' ? { subject: 'he', object: 'him', possessive: 'his' }
-    : { subject: 'they', object: 'them', possessive: 'their' };
+    : null;
+  const pronounList = pronouns
+    ? `${pronouns.subject}/${pronouns.object}/${pronouns.possessive}`
+    : 'none established — write the name and phrase each sentence so no pronoun is needed';
 
   const prompt = `You are writing realistic life updates for a fictional character named ${name}. This character is fully alive in their world — they have flaws, habits, vulnerabilities, good days, and bad days.
 
@@ -1084,7 +1089,7 @@ Rules:
 - character_evolution_note: 1-2 sentences describing any emerging behavioral/priority shift based on recent experiences, or null if nothing significant. Behavior-based only — no declarations.
 
 MICRO-NARRATION:
-Generate daily_micro_narration: 1-3 short third-person sentences describing what ${name} is doing right now. STRICT third person — use "${name}" or pronouns (${pronouns.subject}/${pronouns.object}/${pronouns.possessive}). NEVER use "I", "me", "my". Must be compatible with the protected-state guardrail above.
+Generate daily_micro_narration: 1-3 short third-person sentences describing what ${name} is doing right now. STRICT third person — use "${name}" or the pronouns established for them (${pronounList}). NEVER use "I", "me", "my". Never infer gender or pronouns from a name, nickname, alias, appearance or occupation. Must be compatible with the protected-state guardrail above.
 
 Return JSON:
 {

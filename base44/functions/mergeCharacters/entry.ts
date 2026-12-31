@@ -277,6 +277,7 @@ Deno.serve(async (req) => {
     }
 
     // ── CREATE ALIASES FOR MERGED NAMES ──────────────────────────────────
+    const _mergedAliasNames = [];
     for (const char of secondaryChars) {
       if (char.name !== finalName) {
         await base44.asServiceRole.entities.CharacterAlias.create({
@@ -284,6 +285,28 @@ Deno.serve(async (req) => {
           alias_name: char.name,
           source_type: 'merge',
           prior_primary: true,
+        }).catch(() => {});
+        _mergedAliasNames.push(char.name);
+      }
+    }
+
+    // The merged names are also written to the character's own aliases list, which is what the
+    // identity system reads. Both places stay in step, and no name is ever added twice.
+    if (_mergedAliasNames.length > 0) {
+      const _aliasText = (entry) => (typeof entry === 'string' ? entry : entry?.text || entry?.alias || entry?.name || '').trim().toLowerCase();
+      const _existing = Array.isArray(primary.aliases) ? primary.aliases : [];
+      const _known = new Set(_existing.map((entry) => _aliasText(entry)).filter(Boolean));
+      const _additions = _mergedAliasNames
+        .filter((name) => {
+          const key = String(name || '').trim().toLowerCase();
+          if (!key || _known.has(key)) return false;
+          _known.add(key);
+          return true;
+        })
+        .map((name) => ({ text: name, source: 'merge' }));
+      if (_additions.length > 0) {
+        await base44.asServiceRole.entities.Character.update(primary.id, {
+          aliases: [..._existing, ..._additions],
         }).catch(() => {});
       }
     }

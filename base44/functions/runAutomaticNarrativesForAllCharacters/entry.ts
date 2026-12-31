@@ -242,10 +242,16 @@ Category: ${locationCategory}${locationDescription ? `\nEnvironment: ${locationD
         if (needsSnapshot.mental < 30) needsHints.push('mentally stressed');
         const needsLine = needsHints.length > 0 ? `\nCurrent state: ${needsHints.join(', ')}.` : '';
 
-        const charGender = character.gender || '';
-        const charPronouns = charGender === 'male' ? 'he/him' : charGender === 'female' ? 'she/her' : 'they/them';
-        const subPronoun = charGender === 'male' ? 'he' : charGender === 'female' ? 'she' : 'they';
-        const posPronoun = charGender === 'male' ? 'his' : charGender === 'female' ? 'her' : 'their';
+        // Pronouns come from the character's own established gender only. Gender is never read
+        // from a name, and an unestablished or nonconforming gender is given no pronoun set.
+        const charGender = String(character.gender || '').trim().toLowerCase();
+        const pronounsEstablished = charGender === 'male' || charGender === 'female';
+        const charPronouns = charGender === 'male' ? 'he/him' : charGender === 'female' ? 'she/her' : null;
+        const subPronoun = charGender === 'male' ? 'he' : charGender === 'female' ? 'she' : null;
+        const posPronoun = charGender === 'male' ? 'his' : charGender === 'female' ? 'her' : null;
+        const pronounLine = pronounsEstablished
+          ? `Pronouns: ${charPronouns} (${subPronoun}/${posPronoun}) — use ONLY these, never switch.`
+          : `No pronouns are established for ${character.name}. Do NOT assign any pronoun set (not he, not she, not they) — write by name and phrase each sentence so no pronoun is needed.`;
 
         const narrativePrompt = `Generate a vivid, present-moment narrative (2-4 sentences) for ${character.name} RIGHT NOW.
 
@@ -254,7 +260,7 @@ TIME: ${timeStr} on ${dayName} (${timeOfDay.replace(/_/g, ' ')})
 ${situationBlock}
 ${needsLine}
 
-Pronouns: ${charPronouns} (${subPronoun}/${posPronoun}) — use ONLY these, never switch.
+${pronounLine}
 Personality: ${character.personality_summary || 'not defined'}
 Emotional state: ${character.emotional_state || 'calm'}
 

@@ -46,6 +46,16 @@ Deno.serve(async (req) => {
       prior_primary: true,
     });
 
+    // 2b. The same alias is written to the character's own aliases list, which is what the
+    // identity system reads. Both places stay in step, and the name is never added twice.
+    const _existingAliases = Array.isArray(char.aliases) ? char.aliases : [];
+    const _aliasText = (entry) => (typeof entry === 'string' ? entry : entry?.text || entry?.alias || entry?.name || '').trim().toLowerCase();
+    if (!_existingAliases.some((entry) => _aliasText(entry) === oldName.trim().toLowerCase())) {
+      await base44.entities.Character.update(characterId, {
+        aliases: [..._existingAliases, { text: oldName, source: 'rename' }],
+      });
+    }
+
     // 3. Create audit record
     await base44.entities.CharacterRenameAudit.create({
       character_id: characterId,

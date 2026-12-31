@@ -436,13 +436,18 @@ If substance trends are present → relevant characters may feel the pull or res
       } catch (_) {}
       // ─────────────────────────────────────────────────────────────────────────
 
-      // Gender pronoun resolution for third-person narration
-      const gender = character.gender?.toLowerCase();
-      const pronouns = (() => {
-        if (gender === 'female') return { subject: 'she', object: 'her', possessive: 'her' };
-        if (gender === 'male') return { subject: 'he', object: 'him', possessive: 'his' };
-        return { subject: 'they', object: 'them', possessive: 'their' };
-      })();
+      // Pronouns come from the character's own established gender only. Gender is never read
+      // from a name, and an unestablished or nonconforming gender is given no pronoun set:
+      // the narration then refers to the person by name.
+      const gender = String(character.gender || '').trim().toLowerCase();
+      const pronouns = gender === 'female' ? { subject: 'she', object: 'her', possessive: 'her' }
+        : gender === 'male' ? { subject: 'he', object: 'him', possessive: 'his' }
+        : null;
+      const pronounList = pronouns
+        ? `${pronouns.subject}/${pronouns.object}/${pronouns.possessive}`
+        : 'none established — write the name and phrase each sentence so no pronoun is needed';
+      const exampleSubject = pronouns ? pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1) : name;
+      const examplePossessive = pronouns ? pronouns.possessive : `${name}'s`;
 
       const prompt = `You are writing realistic life updates for a fictional character named ${name}. This character is fully alive in their world — they have flaws, habits, vulnerabilities, good days, and bad days.
 
@@ -600,7 +605,7 @@ MICRO-NARRATION SYSTEM (EXTENSION — DO NOT SKIP):
 Generate a daily_micro_narration field: 1–3 short third-person sentences describing what ${name} is doing RIGHT NOW or in this general time window.
 
 Rules for daily_micro_narration:
-- STRICTLY third-person only. Use "${name}" or pronouns (${pronouns.subject}/${pronouns.object}/${pronouns.possessive}) — NEVER "I", "me", "my"
+- STRICTLY third-person only. Use "${name}" or the pronouns established for them (${pronounList}) — NEVER "I", "me", "my". Never infer gender or pronouns from a name, nickname, alias, appearance or occupation.
 - Short and grounded. Like a quiet observer watching a real person's day
 - Match the current time of day: ${timeOfDay} on a ${dayOfWeek}
 - Reflect the character's personality (disciplined = structured tone, anxious = overthinking, tired = slow/minimal)
@@ -609,10 +614,10 @@ Rules for daily_micro_narration:
 - DO NOT override or replace current_life_event — this is separate, smaller, more mundane
 - Examples of the right tone:
   * "${name} wakes up to the alarm and hits snooze before finally getting out of bed."
-  * "${pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1)} settles at ${pronouns.possessive} desk, already going through emails."
-  * "Lunch comes quick. ${pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1)} steps outside for a few minutes."
-  * "${name} stops at the store on the way home. ${pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1)} keeps it simple."
-  * "The dishes are done. ${pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1)} finally sits down."
+  * "${exampleSubject} settles at ${examplePossessive} desk, already going through emails."
+  * "Lunch comes quick. ${exampleSubject} steps outside for a few minutes."
+  * "${name} stops at the store on the way home. ${exampleSubject} keeps it simple."
+  * "The dishes are done. ${exampleSubject} finally sits down."
 
 MORNING NARRATIVE ENGINE (5:00 AM – 11:00 AM — ACTIVE CREATED CHARACTERS ONLY):
 If the current time falls between 5:00 AM and 11:00 AM, apply these rules for daily_micro_narration:
@@ -682,7 +687,7 @@ Return JSON:
     }
   ],
   "current_life_event": string (ONE sentence about what's active right now — real, specific, shaped by their history),
-  "daily_micro_narration": string (1–3 short third-person sentences describing what ${name} is doing right now. STRICT third person — use ${name} or ${pronouns.subject}/${pronouns.object}/${pronouns.possessive}. NEVER use "I", "me", "my"),
+  "daily_micro_narration": string (1–3 short third-person sentences describing what ${name} is doing right now. STRICT third person — use ${name} or the pronouns established for them (${pronounList}). NEVER use "I", "me", "my"),
   "character_evolution_note": string or null (1–2 sentences describing any emerging behavioral or priority shift for ${name} based on recent experiences. Behavior-based only — no declarations. Null if nothing significant.),
   "emotional_state": string (from: calm, irritated, defensive, reflective, closed-off, flirtatious, bored, burnt out, joyful, anxious, sad, excited, overwhelmed, content, frustrated, hopelessness, grief, resentment, shame, longing, apathy, detachment, nostalgia),
   "health_status": string,

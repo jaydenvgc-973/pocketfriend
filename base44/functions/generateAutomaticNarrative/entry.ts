@@ -906,12 +906,15 @@ ${needsHints.length > 0 ? `CURRENT PHYSICAL/EMOTIONAL STATE: ${needsHints.join('
       ? `\nPERSONAL TENDENCIES: ${quirkHints.join('; ')}. Let these naturally color what they are doing without forcing a specific activity.`
       : '';
 
-    // Resolve pronouns from character profile — never infer from name or appearance
-    const charGender = character.gender || '';
-    const charPronouns = charGender === 'male' ? 'he/him' : charGender === 'female' ? 'she/her' : 'they/them';
-    const subjectPronoun = charGender === 'male' ? 'he' : charGender === 'female' ? 'she' : 'they';
-    const objectPronoun = charGender === 'male' ? 'him' : charGender === 'female' ? 'her' : 'them';
-    const possessivePronoun = charGender === 'male' ? 'his' : charGender === 'female' ? 'her' : 'their';
+    // Pronouns come from the character's own established gender only — never from a name,
+    // nickname, alias, appearance or occupation. A nonconforming, other or unrecorded gender is
+    // given no pronoun set: the narrative then refers to the person by name.
+    const charGender = String(character.gender || '').trim().toLowerCase();
+    const pronounsEstablished = charGender === 'male' || charGender === 'female';
+    const charPronouns = charGender === 'male' ? 'he/him' : charGender === 'female' ? 'she/her' : null;
+    const subjectPronoun = charGender === 'male' ? 'he' : charGender === 'female' ? 'she' : null;
+    const objectPronoun = charGender === 'male' ? 'him' : charGender === 'female' ? 'her' : null;
+    const possessivePronoun = charGender === 'male' ? 'his' : charGender === 'female' ? 'her' : null;
 
     // ── HEALTH-ACTIVITY INSPIRATION (location + facilities) ───────────────────
     // Supplemental: makes health-improving activities ELIGIBLE narrative
@@ -1099,11 +1102,14 @@ ENVIRONMENT AUTHORITY — every room, surface, object and surrounding written in
 ${needsLine}${quirkLine}${householdActivityBlock}${healthActivityBlock}
 
 IDENTITY AND PRONOUN LOCK — ABSOLUTE:
-Gender: ${charGender || 'unknown — use they/them'}
-Pronouns: ${charPronouns} | Subject: ${subjectPronoun} | Object: ${objectPronoun} | Possessive: ${possessivePronoun}
-• Use ONLY the pronouns above — no switching mid-narrative
+Gender: ${charGender || 'not established'}
+${pronounsEstablished
+  ? `Pronouns: ${charPronouns} | Subject: ${subjectPronoun} | Object: ${objectPronoun} | Possessive: ${possessivePronoun}
+• Use ONLY the pronouns above — no switching mid-narrative`
+  : `No pronouns are established for ${narrativeName}. Do NOT assign any pronoun set (not he, not she, not they). Write every sentence about them by name and phrase it so no pronoun is needed.`}
 • No heteronormative defaults — do NOT assume opposite-gender attraction
-• No pronoun inference from name or appearance
+• No pronoun inference from name, nickname, alias, appearance, occupation or stereotype — Sydney, Cheyenne, Kim, Jamie, Jay, Jordan, Taylor, Morgan, Ashley and MJ belong to people of any gender
+• Missing identity information is never filled in by guessing, and never appears in the narrative as a warning
 
 ════════════════════════════════════
 SCENE DESCRIPTION AND SEMANTIC INTERPRETATION — MANDATORY
@@ -1306,7 +1312,7 @@ CORE RULE — Continue what is actually happening. Preserve what already happene
 
 CRITICAL RULES:
 1. NEVER contradict the situation block above — it is the ground truth.
-2. Write in present tense, third-person using the LOCKED pronouns above.
+2. Write in present tense, third-person using the LOCKED identity above — pronouns only where they are established, the name everywhere else.
 3. Make it immersive and specific to the confirmed location and time — no invented details.
 4. Let the LIFE THREADS above color tone and behavior naturally — not every thread needs to surface, but they should shape the moment.
 5. No dialogue. No speculation about the future. Just this exact moment.

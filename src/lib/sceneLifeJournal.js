@@ -23,6 +23,7 @@
 import { base44 } from "@/api/base44Client";
 import { queryClientInstance } from "@/lib/query-client";
 import { resolveOrCreateConversation } from "@/lib/conversationResolver";
+import { describeCharacterIdentity } from "@/lib/characterIdentity";
 
 /**
  * The same entry is carried into the character's Chat as a narrative message, so the moment
@@ -173,6 +174,20 @@ export async function writeSceneLifeEvents({
   const writing = parts.filter((p) => p.mine.length > 0);
   if (writing.length === 0) return { written: 0, writtenIds: [], upTo: 0 };
 
+  // Identity is read from each person's own record at the moment the entry is written, so a
+  // change to a character's gender, birthday or age is respected immediately instead of relying
+  // on a copy taken earlier. A record that cannot be read leaves that person's identity
+  // unestablished — it is never filled in from their name.
+  const identityById = {};
+  try {
+    const ids = writing.map((p) => p.char.id).filter(Boolean);
+    if (ids.length > 0) {
+      const rows = await base44.entities.Character.filter({ id: { $in: ids } }).catch(() => []);
+      (Array.isArray(rows) ? rows : []).forEach((row) => { if (row?.id) identityById[row.id] = row; });
+    }
+  } catch (_) {}
+  const identityFor = (char) => describeCharacterIdentity({ ...char, ...(identityById[char.id] || {}) });
+
   const shared = writing.every((p) => p.sig === writing[0].sig);
   const blockFor = (lines) => {
     // Every established event carries the moment it actually happened, so the memory that
@@ -205,8 +220,14 @@ ${b.talk}`;
 
   const prompt = `A scene has just ended in Pocketfriend. These people lived it, and each keeps a memory of it — the same kind of memory Pocketfriend already writes when a Story Event ends: a short, personal account of what stood out, never a record of everything that happened.
 
-PEOPLE TO WRITE FOR
-${writing.map((p) => `- ${p.char.name} (id: ${p.char.id})`).join("\n")}
+PEOPLE TO WRITE FOR — ESTABLISHED IDENTITY (authoritative)
+${writing.map((p) => identityFor(p.char).line).join("\n")}
+
+IDENTITY LOCK — ABSOLUTE:
+- Use only the gender and pronouns listed above for each person. A pronoun belongs to the person it is listed for, and to nobody else in the entry.
+- Never infer gender or pronouns from a name, nickname, alias, stage name, initials, appearance, occupation or stereotype. Sydney, Cheyenne, Kim, Jamie, Jay, Jordan, Taylor, Morgan, Ashley and MJ belong to people of any gender.
+- Where a person's pronouns are not established above, write that person's name and phrase the sentence so no pronoun is needed. Never assign a pronoun set, and never substitute "they" as an assumed preference.
+- Missing identity information never interrupts the entry, never appears as a warning in it, and is never filled in by guessing.
 
 WHERE
 ${location.name}

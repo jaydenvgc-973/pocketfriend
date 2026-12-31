@@ -1,5 +1,17 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 
+// The established identity of a person in this world, read from their own record. Gender is
+// never inferred: it comes from Character.gender alone, and only an established male or female
+// record carries a pronoun set. A nonconforming, other or unrecorded gender has no pronouns
+// assigned, so the writing refers to that person by name instead.
+function identityReference(character) {
+  const gender = String(character?.gender || '').trim().toLowerCase();
+  const pronouns = gender === 'male' ? 'he/him/his' : gender === 'female' ? 'she/her/her' : null;
+  const recordedAge = Number(character?.age);
+  const age = Number.isFinite(recordedAge) && recordedAge > 0 ? recordedAge : null;
+  return `${character?.name || 'This person'} — gender: ${gender || 'not established'}; age: ${age != null ? age : 'not established'}; pronouns: ${pronouns || 'not established — refer to them by name only'}`;
+}
+
 
 Deno.serve(async (req) => {
   try {
@@ -227,6 +239,11 @@ Your output will be stored permanently as memory, journal entries, and emotional
    A supportive, loving, or celebratory interaction should not produce anxious, sad, or stressed states unless the character's specific response clearly supports it.
 
 
+
+ESTABLISHED IDENTITY (authoritative — use this and nothing else):
+- ${identityReference(playingAsChar)}
+- ${identityReference(targetChar)}
+Only an established male or female record carries pronouns. Where pronouns are not established, write that person's name and phrase the sentence so no pronoun is needed. Never assign a pronoun set, and never substitute "they" as an assumed preference. Never infer gender or pronouns from a name, nickname, alias, appearance or occupation.
 
 ${playingAsChar.name}'s personality: ${playingAsChar.personality_summary || 'unknown'}
 ${playingAsChar.name}'s emotional state going in: ${playingAsChar.emotional_state || 'calm'}

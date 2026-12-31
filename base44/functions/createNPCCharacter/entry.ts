@@ -284,7 +284,7 @@ This place decides the circumstances, not the whole person: at a school there ma
 Rules:
 - Full name: a believable everyday American first and last name.${presentNames.length ? ' Do not reuse the name of someone already in this scene.' : ''}
 - Age: an adult whose age fits this place and this moment.
-- gender: "male", "female", or "non-binary".
+- gender: "male", "female", "non-binary" or "other" — decide this person's gender as part of who they are, on its own terms. It is never derived from the name you chose: a name like Sydney, Cheyenne, Kim, Jamie, Jay, Jordan, Taylor, Morgan or Ashley belongs to a person of any gender.
 - occupation: the job this person actually has in their life (e.g. "line cook", "pharmacy technician", "art teacher"), or "unemployed", "retired" or "student" when that is their situation. It does not have to relate to where they are standing.
 - archetype: two or three words (e.g. "quietly observant local").
 - personality_summary: 2-3 sentences about who this person actually is.
