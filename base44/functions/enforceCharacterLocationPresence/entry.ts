@@ -20,7 +20,7 @@ import { hasVerifiedSchoolEnrollment, isCharacterOnSchoolSchedule } from './scho
 import { restoreHospitalizationAfterStoryEvent } from './storyEventHospitalization.ts';
 // Sleep eligibility and the sleep/return-home target (Vacation Home, temporary housing, home,
 // Unhoused Living Space) live in sleepResolution.ts — the same rules, unchanged.
-import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveValidSleepLocationId } from './sleepResolution.ts';
+import { isInOwnLivingSpace, isUnhousedLivingSpace, isValidSleepLocation, isValidSleepLocationForCharacter, occupiesLivingSpaceAt, ownLivingSpaceOf, resolveDischargeResidenceId, resolveValidSleepLocationId } from './sleepResolution.ts';
 // THE SHIFT RULE and the rabbit-hole job running right now live in rabbitHoleShift.ts.
 import { isOnShiftNow, findActiveRabbitHoleWorkShift as _findActiveRabbitHoleWorkShift } from './rabbitHoleShift.ts';
 // MANDATORY COURT APPEARANCE — THE SUMMONS IS THE AUTHORIZATION. Lives in ./courtAttendance.ts.
@@ -454,7 +454,11 @@ function evaluateRequestedTransition(character, locationMap, requested, etTime, 
     // resolved residence there is nowhere to be discharged to, and accepting it committed
     // "home" while the character still stood in the hospital. The stay, the patient room and
     // the care continue until a real residence resolves.
-    const _dischargeHomeId = resolveValidSleepLocationId(character, locationMap);
+    // The destination is resolved as an ARRIVAL (resolveDischargeResidenceId), not as a
+    // presence: the patient is in a bed, and requiring them to already be standing inside
+    // their own room refused every discharge into a property holding residences — the
+    // resolution then fell back to the hospital itself and the stay could never end.
+    const _dischargeHomeId = resolveDischargeResidenceId(character, locationMap);
     const _dischargeHome = _dischargeHomeId ? locationMap[_dischargeHomeId] : null;
     if (!_dischargeHome || String(_dischargeHome.category || '').toLowerCase() === 'medical' || _dischargeHomeId === currentLocId) {
       return { disposition: 'rejected', reason: 'hospitalized_discharge_no_valid_residence', canonicalFields: {} };
@@ -2484,7 +2488,7 @@ Deno.serve(async (req) => {
       owner_email: effectiveOwnerEmail,
       committed_result,
       must_resubmit_sleep: must_resubmit_sleep || false,
-      timestamp: etTime.toISOString(),
+      timestamp: new Date().toISOString(),
     });
 
   } catch (error) {

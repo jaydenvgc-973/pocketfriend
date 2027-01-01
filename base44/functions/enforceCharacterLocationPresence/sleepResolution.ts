@@ -273,3 +273,54 @@ export function resolveValidSleepLocationId(character, locationMap) {
   if (assignedResidence) return assignedResidence.id;
   return null;
 }
+
+/**
+ * WHERE A RECOVERED PATIENT IS RELEASED TO.
+ *
+ * A discharge is an ARRIVAL, not a presence. The patient is lying in a hospital bed, so the
+ * only question is whether the destination is theirs to live in — never whether they are
+ * already standing inside their own room there. Resolving the destination through the
+ * presence rule (isInOwnLivingSpace, which requires a recorded presence space) refused every
+ * discharge into a property that holds residences: the person's own unit inside the Vacation
+ * Home was judged invalid because they were not in it, the resolution then fell through to
+ * "the place they already are" — the hospital — and the discharge gate correctly refused a
+ * destination that was the facility itself. The stay could never end, no reason was ever
+ * shown to anyone, and the same refusal repeated on every tick.
+ *
+ * Nothing is invented here: only an accommodation the person's own record already
+ * establishes inside the destination counts, exactly as the discharge commit reads it.
+ */
+export function resolveDischargeResidenceId(character, locationMap) {
+  if (!character) return null;
+  const currentId = character.resolved_current_location_id || null;
+
+  const eligible = (id) => {
+    if (!id || id === currentId) return false;
+    const loc = locationMap?.[id];
+    if (!loc) return false;
+    const category = String(loc.category || '').toLowerCase();
+    if (category === 'medical' || category === 'jail_prison' || loc.is_confinement_facility === true) return false;
+    // Their own living space inside the property is what makes it theirs to arrive in.
+    if (ownLivingSpaceOf(loc, character)?.space_id) return true;
+    // A property holding residences is not available to someone with no accommodation in it.
+    const units = Array.isArray(loc.residential_units) ? loc.residential_units : [];
+    const envs = Array.isArray(loc.environments) ? loc.environments : [];
+    if (units.length > 0 || envs.some((e) => e?.type === 'residential')) return false;
+    return isValidSleepLocationForCharacter(loc, character);
+  };
+
+  // The Vacation designation is the user's authority, exactly as it is for sleep and
+  // return-home: a person on vacation is released into the vacation, never to their
+  // permanent residence.
+  if (character.vacation_mode === true) {
+    if (eligible(character.vacation_home_location_id)) return character.vacation_home_location_id;
+    const vacIds = Array.isArray(character.vacation_location_ids) ? character.vacation_location_ids : [];
+    const inVacation = vacIds.find((id) => eligible(id));
+    if (inVacation) return inVacation;
+  }
+
+  for (const id of [character.temporary_housing_location_id, character.current_home_location_id, character.home_location_id]) {
+    if (eligible(id)) return id;
+  }
+  return null;
+}

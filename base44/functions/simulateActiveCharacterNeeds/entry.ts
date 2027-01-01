@@ -1738,7 +1738,10 @@ Deno.serve(async (req) => {
           // The residence is read from the same sources the authority reads: the person's own
           // recorded home, then the property that already assigns them a living space.
           const _isMed = (id) => String((locationMap[id]?.category) || '').toLowerCase() === 'medical';
-          const _ownHomeId = char.temporary_housing_location_id || char.current_home_location_id || char.home_location_id || null;
+          // The Vacation Home is the user's designation and the place a recovered patient is
+          // released to while it is on — the same authority sleep and return-home obey.
+          const _vacationHomeId = char.vacation_mode === true ? (char.vacation_home_location_id || null) : null;
+          const _ownHomeId = _vacationHomeId || char.temporary_housing_location_id || char.current_home_location_id || char.home_location_id || null;
           let _dischargeResidenceId = (_ownHomeId && !_isMed(_ownHomeId) && _ownHomeId !== char.resolved_current_location_id)
             ? _ownHomeId
             : null;
