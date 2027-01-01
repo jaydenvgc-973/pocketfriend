@@ -13,6 +13,7 @@ import GoalsSection from "@/components/moments/GoalsSection";
 import ChallengesSection from "@/components/moments/ChallengesSection";
 import TroubleshootingPanelMoments from "@/components/moments/TroubleshootingPanelMoments";
 import MomentsCalendar from "@/components/moments/MomentsCalendar";
+import { resolveAdminCrossAccountStoryCharacters } from "@/lib/adminCrossAccountStoryCharacters";
 import MomentsWelcomeModal from "@/components/moments/MomentsWelcomeModal";
 import { ACHIEVEMENTS, CATEGORY_LABELS } from "@/lib/achievements";
 import { syncMomentsProgress } from "@/lib/momentActivity";
@@ -62,6 +63,17 @@ export default function Moments() {
     queryFn: () => currentUser?.email
       ? base44.entities.Character.filter({ status: "active", owner_email: currentUser.email })
       : [],
+    enabled: !!currentUser?.email,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: false,
+    placeholderData: (prev) => prev,
+  });
+
+  // The other authorized administrator account's characters, for Story Event participants.
+  // Resolves to an empty list for every other account, so nothing changes for them.
+  const { data: crossAccountCharacters = [] } = useQuery({
+    queryKey: ["storyEventCrossAccountCharacters", currentUser?.email],
+    queryFn: () => resolveAdminCrossAccountStoryCharacters(currentUser),
     enabled: !!currentUser?.email,
     staleTime: 5 * 60 * 1000,
     refetchOnMount: false,
@@ -324,6 +336,7 @@ export default function Moments() {
         {/* Calendar */}
         <MomentsCalendar
           characters={characters}
+          crossAccountCharacters={crossAccountCharacters}
           currentUser={currentUser}
           userSettings={userSettings}
           userBirthday={userSettings?.user_birthday || null}

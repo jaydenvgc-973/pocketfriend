@@ -267,7 +267,7 @@ function parseBirthday(bdStr) {
 }
 
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────────
-export default function MomentsCalendar({ characters = [], currentUser = null, userSettings = null, userBirthday = null, communityEvents = [], appLocations = [], openStoryEvent = null, onEventCreated }) {
+export default function MomentsCalendar({ characters = [], crossAccountCharacters = [], currentUser = null, userSettings = null, userBirthday = null, communityEvents = [], appLocations = [], openStoryEvent = null, onEventCreated }) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [userEvents, setUserEvents] = useState([]); // mirrors persisted CommunityEvent records owned by user
   const [selectedDay, setSelectedDay] = useState(null);
@@ -745,6 +745,7 @@ export default function MomentsCalendar({ characters = [], currentUser = null, u
             <StoryEventCreator
               date={selectedDay}
               characters={characters}
+              crossAccountCharacters={crossAccountCharacters}
               currentUser={currentUser}
               userSettings={userSettings}
               appLocations={appLocations}

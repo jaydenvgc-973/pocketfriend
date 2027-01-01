@@ -6,7 +6,7 @@ import { Loader2, BookOpen, Users, MapPin, Star, Globe, Lock } from 'lucide-reac
 // Stable synthetic ID for the user participant (not a Character entity ObjectId)
 const USER_STORY_ID = '__user__';
 
-export default function StoryEventCreator({ date, characters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '' }) {
+export default function StoryEventCreator({ date, characters = [], crossAccountCharacters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '' }) {
   const [title, setTitle] = useState(initialTitle || '');
   const [plot, setPlot] = useState(initialPlot || '');
   const [notes, setNotes] = useState('');
@@ -42,12 +42,18 @@ export default function StoryEventCreator({ date, characters = [], currentUser =
   // Grouped by existing character_type with alphabetical sorting within each group.
   // Test characters (is_test_character === true) get their own group regardless of type.
   // Untyped (no character_type) or moved_away characters get their own group.
-  const allChars = characters.filter(c => c.status !== 'deleted');
+  // The account's own characters first. For the two authorized administrator accounts the
+  // other administrator account's characters follow, listed below them — each one read as it
+  // already exists and selected by its own character ID, so it takes part through the same
+  // Story Event pipeline. Nothing here transfers or shares ownership.
   const sortByName = (arr) => [...arr].sort((a, b) =>
     (a.name || a.display_name || '').localeCompare(b.name || b.display_name || '')
   );
-  const testChars = sortByName(allChars.filter(c => c.is_test_character === true));
-  const nonTest = allChars.filter(c => c.is_test_character !== true);
+  const ownChars = characters.filter(c => c.status !== 'deleted');
+  const crossChars = sortByName((crossAccountCharacters || []).filter(c => c?.id && c.status !== 'deleted'));
+  const allChars = [...ownChars, ...crossChars];
+  const testChars = sortByName(ownChars.filter(c => c.is_test_character === true));
+  const nonTest = ownChars.filter(c => c.is_test_character !== true);
   const activeChars = sortByName(nonTest.filter(c => c.character_type === 'active_created_character'));
   const fictitiousChars = sortByName(nonTest.filter(c =>
     ['npc_fictitious', 'npc_world_service', 'npc_regular'].includes(c.character_type)
@@ -129,11 +135,11 @@ export default function StoryEventCreator({ date, characters = [], currentUser =
           focus_character_ids: focusIds,
           participant_character_ids: participantIds,
           focus_character_names: focusIds.map(id => {
-            const c = characters.find(ch => ch.id === id);
+            const c = allChars.find(ch => ch.id === id);
             return c?.name || id;
           }),
           participant_character_names: participantIds.map(id => {
-            const c = characters.find(ch => ch.id === id);
+            const c = allChars.find(ch => ch.id === id);
             return c?.name || id;
           }),
           all_day: allDay,
@@ -336,6 +342,7 @@ export default function StoryEventCreator({ date, characters = [], currentUser =
               { group: '👪 NPC Family', chars: familyChars },
               { group: '🧪 Test Characters', chars: testChars },
               { group: '❓ Untyped / Moved Away', chars: untypedChars },
+              { group: '🌐 Other Admin Account', chars: crossChars },
             ].filter(g => g.chars.length > 0).map(({ group, chars }) => (
               <div key={group}>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1.5 px-1">{group}</p>
