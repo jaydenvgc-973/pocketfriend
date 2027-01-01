@@ -71,6 +71,13 @@ export const VENUE_ZONE_OPTIONS = {
   courthouse: COURTROOM,
   jail: Z.jail_prison,
   prison: Z.jail_prison,
+  // Media and entertainment businesses. Each one brings the spaces it actually has, beside
+  // the ordinary office rooms a business already offers. Options only — a zone exists once
+  // the user adds it, and nothing here creates, renames or reassigns anything.
+  entertainment_studio: [...Z.business, "Rehearsal Room", "Live Room", "Recording Booth", "Control Room", "Studio A", "Studio B", "Green Room", "Hair and Makeup", "Interview Room", "Photo Studio"],
+  radio_broadcasting: [...Z.business, "On-Air Studio", "Broadcast Booth", "Recording Booth", "Control Room", "Interview Room", "Production Office"],
+  television_broadcasting: [...Z.business, "Soundstage", "Main Stage", "Control Room", "Broadcast Booth", "Hair and Makeup", "Interview Room", "Green Room", "Rehearsal Room"],
+  printed_media: [...Z.business, "Newsroom", "Editorial Office", "Writing Room", "Layout Desk", "Interview Room", "Photo Studio"],
 };
 
 function normalizeTypes(types) {
@@ -88,6 +95,19 @@ export function zoneOptionsForVenueTypes(types) {
   const push = (list) => (list || []).forEach((z) => { if (!options.includes(z)) options.push(z); });
   normalizeTypes(types).forEach((t) => push(VENUE_ZONE_OPTIONS[t]));
   if (options.length === 0) push(Z.generic);
+  return options;
+}
+
+/**
+ * Only the zone options the given venue types themselves bring, with no fallback. Used where
+ * a category already has its own rooms and a venue type should ADD to them, never replace
+ * them or fall back to another category's spaces.
+ */
+export function venueZoneOptionsOnly(types) {
+  const options = [];
+  normalizeTypes(types).forEach((t) => {
+    (VENUE_ZONE_OPTIONS[t] || []).forEach((z) => { if (!options.includes(z)) options.push(z); });
+  });
   return options;
 }
 

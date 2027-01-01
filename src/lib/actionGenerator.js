@@ -619,6 +619,61 @@ const RETAIL_STORE_ACTIONS = classifyAll([
   { id: "ask_help", label: "Ask for help", emoji: "🙋", cost: 0, type: "social", requires_staff: true },
 ]);
 
+// ── ENTERTAINMENT STUDIO ─────────────────────────────────────────────────────
+// A working studio: the room where material is rehearsed, recorded and performed, the
+// control room where it is reviewed, and the shoot that promotes it. Every activity asks
+// WHO does it through the existing actor selector, so one person or several take part.
+const ENTERTAINMENT_STUDIO_ACTIONS = classifyAll([
+  { id: "studio_rehearse", label: "Rehearse", emoji: "🎭", cost: 0, type: "functional", requires_actor: true, zone_hints: ["rehearsal", "live room", "stage", "studio"] },
+  { id: "studio_record_music", label: "Record Music", emoji: "🎙️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["recording booth", "live room", "studio"] },
+  { id: "studio_perform", label: "Perform", emoji: "🎤", cost: 0, type: "functional", requires_actor: true, zone_hints: ["stage", "live room", "studio"] },
+  { id: "studio_prepare_production", label: "Prepare for Production", emoji: "📋", cost: 0, type: "functional", requires_actor: true, zone_hints: ["production", "control room", "office"] },
+  { id: "studio_review_recordings", label: "Review Recordings", emoji: "🎧", cost: 0, type: "functional", requires_actor: true, zone_hints: ["control room", "production", "office"] },
+  { id: "studio_conduct_interview", label: "Conduct Interview", emoji: "🗣️", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "studio"] },
+  { id: "studio_participate_interview", label: "Participate in Interview", emoji: "🙋", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "studio"] },
+  // Set Up Photo Shoot is not performed here: it opens the Scenes page's own Photo loadout.
+  { id: "studio_photo_shoot", label: "Set Up Photo Shoot", emoji: "📸", cost: 0, type: "functional", photo_shoot: true, zone_hints: ["photo studio", "studio"] },
+]);
+
+// ── RADIO BROADCASTING ───────────────────────────────────────────────────────
+const RADIO_BROADCASTING_ACTIONS = classifyAll([
+  { id: "radio_go_on_air", label: "Go On Air", emoji: "🔴", cost: 0, type: "functional", requires_actor: true, zone_hints: ["on-air", "broadcast booth", "studio"] },
+  { id: "radio_host_show", label: "Host Radio Show", emoji: "🎙️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["on-air", "broadcast booth", "studio"] },
+  { id: "radio_conduct_interview", label: "Conduct Interview", emoji: "🗣️", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "studio"] },
+  { id: "radio_participate_interview", label: "Participate in Interview", emoji: "🙋", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "studio"] },
+  { id: "radio_record_music", label: "Record Music", emoji: "🎵", cost: 0, type: "functional", requires_actor: true, zone_hints: ["recording booth", "studio"] },
+  { id: "radio_sing_booth", label: "Sing in Recording Booth", emoji: "🎤", cost: 0, type: "functional", requires_actor: true, zone_hints: ["recording booth", "studio"] },
+  { id: "radio_prepare_broadcast", label: "Prepare Broadcast", emoji: "📋", cost: 0, type: "functional", requires_actor: true, zone_hints: ["production", "control room", "office"] },
+  { id: "radio_check_audio", label: "Check Audio Equipment", emoji: "🎚️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["control room", "production", "on-air", "studio"] },
+]);
+
+// ── TELEVISION BROADCASTING ──────────────────────────────────────────────────
+const TELEVISION_BROADCASTING_ACTIONS = classifyAll([
+  { id: "tv_hair_makeup", label: "Hair and Makeup", emoji: "💄", cost: 0, type: "functional", requires_actor: true, zone_hints: ["hair and makeup", "makeup", "green room"] },
+  { id: "tv_conduct_interview", label: "Conduct Interview", emoji: "🗣️", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "stage", "soundstage"] },
+  { id: "tv_participate_interview", label: "Participate in Interview", emoji: "🙋", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "stage", "soundstage"] },
+  { id: "tv_host_show", label: "Host Television Show", emoji: "🎙️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["stage", "soundstage", "main stage"] },
+  { id: "tv_broadcast_live", label: "Broadcast Live", emoji: "🔴", cost: 0, type: "functional", requires_actor: true, zone_hints: ["stage", "soundstage", "main stage"] },
+  { id: "tv_rehearse", label: "Rehearse", emoji: "🎭", cost: 0, type: "functional", requires_actor: true, zone_hints: ["rehearsal", "stage", "soundstage"] },
+  { id: "tv_record_show", label: "Record Show", emoji: "🎬", cost: 0, type: "functional", requires_actor: true, zone_hints: ["stage", "soundstage", "main stage"] },
+  { id: "tv_check_cameras", label: "Check Cameras", emoji: "🎥", cost: 0, type: "functional", requires_actor: true, zone_hints: ["control room", "production", "stage"] },
+  { id: "tv_check_production_equipment", label: "Check Production Equipment", emoji: "🎚️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["control room", "production"] },
+]);
+
+// ── PRINTED MEDIA ────────────────────────────────────────────────────────────
+// A newsroom and its editorial rooms: writing, editing, reviewing, laying out and the shoot
+// that runs with a story.
+const PRINTED_MEDIA_ACTIONS = classifyAll([
+  { id: "press_conduct_interview", label: "Conduct Interview", emoji: "🗣️", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "newsroom", "editorial"] },
+  { id: "press_participate_interview", label: "Participate in Interview", emoji: "🙋", cost: 0, type: "social", requires_actor: true, zone_hints: ["interview", "newsroom", "editorial"] },
+  { id: "press_write_article", label: "Write Article", emoji: "✍️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["newsroom", "writing", "editorial", "office"] },
+  { id: "press_edit_article", label: "Edit Article", emoji: "📝", cost: 0, type: "functional", requires_actor: true, zone_hints: ["editorial", "newsroom", "writing"] },
+  { id: "press_review_editorial", label: "Review Editorial Content", emoji: "📖", cost: 0, type: "functional", requires_actor: true, zone_hints: ["editorial", "conference", "newsroom"] },
+  { id: "press_prepare_layout", label: "Prepare Publication Layout", emoji: "🗞️", cost: 0, type: "functional", requires_actor: true, zone_hints: ["layout", "editorial", "newsroom"] },
+  { id: "press_review_publication", label: "Review Publication", emoji: "📰", cost: 0, type: "functional", requires_actor: true, zone_hints: ["layout", "editorial", "newsroom"] },
+  { id: "press_photo_shoot", label: "Set Up Photo Shoot", emoji: "📸", cost: 0, type: "functional", photo_shoot: true, zone_hints: ["photo studio", "newsroom"] },
+]);
+
 // ── SCENE-WIDE ACTIVITIES ─────────────────────────────────────────────────────
 // Activities that belong to the moment rather than to one venue type. They are added
 // to whatever the venue already offers — never a replacement, never a re-price.
@@ -741,6 +796,12 @@ const ACTION_LIBRARY_BY_SUBTYPE = {
   real_estate_agency:    REAL_ESTATE_ACTIONS,
   realty:                REAL_ESTATE_ACTIONS,
   property_management:   REAL_ESTATE_ACTIONS,
+  // Media and entertainment businesses. Each venue type is its own kind of workplace, so it
+  // carries its own activities: a radio station is not a shop, and a newsroom is not a stage.
+  entertainment_studio:    ENTERTAINMENT_STUDIO_ACTIONS,
+  radio_broadcasting:      RADIO_BROADCASTING_ACTIONS,
+  television_broadcasting: TELEVISION_BROADCASTING_ACTIONS,
+  printed_media:           PRINTED_MEDIA_ACTIONS,
   // Clothing
   clothing:              CLOTHING_STORE_ACTIONS,
   boutique:              CLOTHING_STORE_ACTIONS,

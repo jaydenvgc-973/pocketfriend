@@ -188,6 +188,46 @@ export const ACTION_IMAGE_PROMPTS = {
   jail_bring_holding:  (loc, who) => `A correctional officer in uniform leading an inmate in a plain facility uniform into a prison holding area with concrete benches and a steel door, photorealistic.`,
   jail_take_medical:   (loc, who) => `A correctional officer in uniform escorting an inmate in a plain facility uniform into a prison medical unit, a nurse in a plain nurse uniform waiting by the examination table, photorealistic.`,
   jail_take_visiting:  (loc, who) => `A correctional officer in uniform escorting an inmate in a plain facility uniform into a prison visiting area with fixed tables, a visitor waiting at one of them, photorealistic.`,
+
+  // ── ENTERTAINMENT STUDIO ──
+  // The activity is what they are DOING, shown in progress; the room comes from the zone.
+  studio_rehearse:       (loc, who) => `${who} rehearsing at ${loc} — working through the material, mid-run-through with scripts, notes or choreography in hand, focused and repeating a passage, photorealistic. No other people.`,
+  studio_record_music:   (loc, who) => `${who} recording music at ${loc} — performing into a studio microphone with headphones on, a music stand and lyric sheet nearby, the room's own recording setup around them, photorealistic. No other people.`,
+  studio_perform:        (loc, who) => `${who} performing at ${loc} — mid-performance with full commitment, the studio's own stage, lights and sound equipment around them, photorealistic. No other people.`,
+  studio_prepare_production: (loc, who) => `${who} preparing a production at ${loc} — plans, running orders and schedules spread out, marking up a document and checking the setup, photorealistic. No other people.`,
+  studio_review_recordings:  (loc, who) => `${who} reviewing recordings at ${loc} — seated at the console with headphones on, listening back to a take, monitors and faders in front of them, photorealistic. No other people.`,
+  studio_conduct_interview:  (loc, who) => `${who} conducting an interview at ${loc} — asking the question, a microphone between them and the person being interviewed seated opposite, attentive and engaged, photorealistic.`,
+  studio_participate_interview: (loc, who) => `${who} taking part in an interview at ${loc} — seated and answering, speaking into the microphone with the interviewer opposite, photorealistic.`,
+
+  // ── RADIO BROADCASTING ──
+  radio_go_on_air:       (loc, who) => `${who} going on air at ${loc} — the ON AIR light lit, speaking into a broadcast microphone with the board and monitors in front of them, headphones on, photorealistic. No other people.`,
+  radio_host_show:       (loc, who) => `${who} hosting a radio show at ${loc} — talking into the studio microphone, headset on, running the board and cueing a segment, the studio's own acoustically treated room around them, photorealistic. No other people.`,
+  radio_conduct_interview: (loc, who) => `${who} conducting a radio interview at ${loc} — a microphone in front of each of them, the host asking and the guest seated opposite, on-air light lit, photorealistic.`,
+  radio_participate_interview: (loc, who) => `${who} taking part in a radio interview at ${loc} — answering into the microphone, the host opposite with their own mic, on-air light lit, photorealistic.`,
+  radio_record_music:    (loc, who) => `${who} recording music at ${loc} — performing into the booth's microphone with headphones on, the recording setup around them, photorealistic. No other people.`,
+  radio_sing_booth:      (loc, who) => `${who} singing in the recording booth at ${loc} — headphones on and singing into the studio microphone, the booth's own acoustic panelling behind them, photorealistic. No other people.`,
+  radio_prepare_broadcast: (loc, who) => `${who} preparing a broadcast at ${loc} — script and running order in hand, checking the segment list beside the console, photorealistic. No other people.`,
+  radio_check_audio:     (loc, who) => `${who} checking the audio equipment at ${loc} — levels up on the mixing board, headphones half on, adjusting a fader and listening, photorealistic. No other people.`,
+
+  // ── TELEVISION BROADCASTING ──
+  tv_hair_makeup:        (loc, who) => `${who} in hair and makeup at ${loc} — seated in the chair with a cape on, being worked on for the show, brushes and palettes laid out, mirror and lights in front of them, photorealistic.`,
+  tv_conduct_interview:  (loc, who) => `${who} conducting a television interview at ${loc} — asking the question on camera, the guest seated opposite, a studio camera in frame and the set's own lighting, photorealistic.`,
+  tv_participate_interview: (loc, who) => `${who} taking part in a television interview at ${loc} — seated opposite the host and answering, studio camera in frame, the set lit for broadcast, photorealistic.`,
+  tv_host_show:          (loc, who) => `${who} hosting a television show at ${loc} — on camera addressing the audience, holding the floor with the set and studio lighting around them, photorealistic. No other people.`,
+  tv_broadcast_live:     (loc, who) => `${who} broadcasting live at ${loc} — on camera mid-sentence, a live studio camera trained on them, the ON AIR light and the set's own lights on, photorealistic. No other people.`,
+  tv_rehearse:           (loc, who) => `${who} rehearsing at ${loc} — running the segment on the set with script in hand, blocking their marks, studio lights on, photorealistic. No other people.`,
+  tv_record_show:        (loc, who) => `${who} recording a show at ${loc} — performing the segment for the cameras, a studio camera in frame, the set lit for recording, photorealistic. No other people.`,
+  tv_check_cameras:      (loc, who) => `${who} checking the cameras at ${loc} — hands on a studio camera, framing a shot and checking the monitor, photorealistic. No other people.`,
+  tv_check_production_equipment: (loc, who) => `${who} checking the production equipment at ${loc} — working the control room desk, monitors and a vision mixer in front of them, checking the feeds, photorealistic. No other people.`,
+
+  // ── PRINTED MEDIA ──
+  press_conduct_interview: (loc, who) => `${who} conducting an interview at ${loc} — notebook or recorder in hand and asking the question, the person being interviewed seated opposite, photorealistic.`,
+  press_participate_interview: (loc, who) => `${who} taking part in an interview at ${loc} — seated and answering, the reporter opposite with a recorder and notebook, photorealistic.`,
+  press_write_article:   (loc, who) => `${who} writing an article at ${loc} — at a desk typing with notes and a notebook beside them, focused on the draft, photorealistic. No other people.`,
+  press_edit_article:    (loc, who) => `${who} editing an article at ${loc} — a marked-up draft in front of them, pen in hand working through the copy, screen or pages beside them, photorealistic. No other people.`,
+  press_review_editorial: (loc, who) => `${who} reviewing editorial content at ${loc} — reading through pages with a pen, notes in the margin, the newsroom's own desks and screens around them, photorealistic. No other people.`,
+  press_prepare_layout:  (loc, who) => `${who} preparing a publication layout at ${loc} — arranging pages on a layout desk or screen, proof sheets and spreads laid out in front of them, photorealistic. No other people.`,
+  press_review_publication: (loc, who) => `${who} reviewing the finished publication at ${loc} — holding the printed pages and reading them over, proofs on the desk beside them, photorealistic. No other people.`,
 };
 
 /**

@@ -12,6 +12,7 @@ import ApartmentManager from "@/components/location/ApartmentManager";
 import { isResidenceLocked, withResidenceLock } from "@/lib/residenceAssignmentLock";
 import { livingSpacesOfWorkplace, readWorkplaceRef, writeWorkplaceRef, releaseWorkplaceLivingSpaces } from "@/lib/workplaceLivingSpaces";
 import { ZONE_PRESETS } from "@/lib/locationFormConfig";
+import { venueZoneOptionsOnly } from "@/lib/venueZoneOptions";
 import PhysicalSettingToggle from "@/components/location/PhysicalSettingToggle";
 import WorkerWorkZoneSelect from "@/components/location/WorkerWorkZoneSelect";
 import { workZoneKey, readZoneAssignment, writeZoneAssignment } from "@/lib/zoneAssignments";
@@ -149,7 +150,10 @@ export default function WorkplaceManager({
   const presetZonesFor = (types) => {
     const categories = types.map(t => t.category).filter(Boolean);
     const source = categories.length > 0 ? categories : ["other"];
-    const names = Array.from(new Set(source.flatMap(cat => ZONE_PRESETS[cat] || ZONE_PRESETS.other || [])));
+    // The business's own venue types add the rooms they actually have — a studio's control
+    // room, a newsroom's layout desk — beside its category's rooms. Options only.
+    const venueZones = types.flatMap(t => venueZoneOptionsOnly([t.type]));
+    const names = Array.from(new Set([...source.flatMap(cat => ZONE_PRESETS[cat] || ZONE_PRESETS.other || []), ...venueZones]));
     return names.filter(name => !zoneNames.some(z => z.toLowerCase() === name.toLowerCase()));
   };
 

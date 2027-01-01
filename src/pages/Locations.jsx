@@ -67,7 +67,7 @@ import { usePageContext } from "@/hooks/usePageContext";
 import { getActiveUnitOccupantIds, sortUnits, isEligibleSchoolHousingResident } from "@/lib/residentialUnits";
 import { groupLocationReferences } from "@/lib/locationReferenceGroups";
 import { ZONE_PRESETS, ALLOWED_ASSIGNABLE_CHARACTER_TYPES, CATEGORIES, SUBTYPE_OPTIONS, SUBTYPE_LABELS, WORK_CATEGORIES, DAY_LABELS } from "@/lib/locationFormConfig";
-import { zoneOptionsForVenueTypes } from "@/lib/venueZoneOptions";
+import { zoneOptionsForVenueTypes, venueZoneOptionsOnly } from "@/lib/venueZoneOptions";
 import { isUnhousedLivingSpace, hasHousedVenueType, UNHOUSED_ZONE_PRESETS } from "@/lib/unhousedLivingSpace";
 import { getLeadershipConfig } from "@/lib/locationLeadership";
 
@@ -679,7 +679,12 @@ function LocationForm({ editingLocation, characters, onSave, onCancel, onDuplica
   // user adds it, and every already-configured zone is untouched.
   const categoryPresets = form.category === 'generic'
     ? zoneOptionsForVenueTypes(form.subtype)
-    : (ZONE_PRESETS[form.category] || ZONE_PRESETS.other);
+    // A business carries venue types of its own — a recording studio, a newsroom — and each
+    // one adds the spaces it actually has to the same Rooms / Zones options. Options only:
+    // no zone is created, and every zone already configured stays exactly as it is.
+    : form.category === 'business'
+      ? [...new Set([...(ZONE_PRESETS.business || []), ...venueZoneOptionsOnly(form.subtype)])]
+      : (ZONE_PRESETS[form.category] || ZONE_PRESETS.other);
   // An Unhoused Living Space offers its own spaces — a tent, a bridge, a sidewalk, a fire
   // barrel — alongside whatever its category already offers. Still options, never created.
   const presets = isUnhoused

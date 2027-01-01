@@ -139,6 +139,7 @@ import SceneMoneyModal from "@/components/scene/SceneMoneyModal";
 import OpenPhoneModal from "@/components/scene/OpenPhoneModal";
 import useSpawnNpc from "@/hooks/useSpawnNpc";
 import { TRAIT_GATED_CRIME_ACTIONS, REAL_ESTATE_ACTIVITY_IDS } from "@/lib/actionGenerator";
+import { isPhotoShootAction, buildPhotoShootSeed } from "@/lib/photoShootAction";
 import { resolveCrimeOutcome, CRIME_ACTIVITY_IDS, buildRespondingOfficer, officerAlreadyHere, pickCustodyFacility, castHasCrimeTrait } from "@/lib/sceneCrimeOutcome";
 
 import { CATEGORY_EMOJIS, isUserPresenceEntity, isOvernightEligibleLocation } from "@/lib/sceneStripConfig";
@@ -1805,8 +1806,13 @@ export default function Scene() {
   // listing, tour or move-in interface for the homes this account may actually use.
   const realtyModeFor = (id) => (id === "move_in_property" ? "move" : id === "tour_property" ? "tour" : id === "talk_to_realtor" ? "realtor" : "browse");
 
+  // Set Up Photo Shoot opens the Scenes page's own Photo loadout — the same modal, seeded with
+  // the people taking part, the room on screen and the shoot's own context.
+  // The room itself is carried by the Photo modal, which receives the live active zone.
+  const openPhotoShoot = (people) => { setPhotoModalSeed(buildPhotoShootSeed({ people: (people && people.length > 0 ? people : selectedPeopleHere), locationName: location?.name })); setShowPhotoModal(true); };
   const handleObserveAction = (action) => {
     if (actionCooldown) return;
+    if (isPhotoShootAction(action)) { openPhotoShoot(observeCast); return; }
     // Watching changes nothing about these: they are the real listing, tour and move-in.
     if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(realtyModeFor(action.id)); return; }
     // Only an established adult may take part in an adults-only activity.
@@ -2152,6 +2158,7 @@ export default function Scene() {
   // `actors` is the person or people chosen through the existing selector for an activity
   // that asks who performs it (Work). Without a choice, the selected scene cast takes part.
   const handleAction = async (action, actors = null) => { if (REAL_ESTATE_ACTIVITY_IDS.includes(action?.id)) { setRealtyMode(realtyModeFor(action.id)); return; }
+    if (isPhotoShootAction(action)) { openPhotoShoot(actors); return; }
     // A sporting activity happens where it is actually possible: where the characters already
     // are, or — through the existing movement — in the one approved space the property holds.
     const sportGate = await prepareSportActivity(action, { base44, location, participants: selectedPeopleHere, setActiveZone, changeSpace: handleUnitChange, setPicker: setSportSpacePicker, setMessages });
