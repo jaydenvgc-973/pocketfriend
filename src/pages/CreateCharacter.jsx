@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
 import { calculateBirthdateFromZodiac } from "@/lib/zodiacUtils";
 import { chronologicalProfileFields } from "@/lib/characterAgeSystem";
+import { characterAvatarFields } from "@/lib/characterAvatarSync";
 import { generateRandomName } from "@/lib/namePoolUtils";
 import { issueStarterOutfits } from "@/lib/starterOutfits";
 import ReferencePhotoUploader from "@/components/character/ReferencePhotoUploader";
@@ -448,7 +449,7 @@ Return ONLY a JSON object with a "memories" array. Each memory: { title, descrip
         // written with it instead of being worked out again on each screen.
         ...chronologicalProfileFields(birthday),
         zodiac_sign: randomZodiac,
-        avatar_url: avatarResult?.url,
+        ...characterAvatarFields(avatarResult?.url),
         memories: generatedMemories?.memories?.length > 0 ? generatedMemories.memories : undefined,
         work_details: { job_title: "", workplace_type: randomJob, work_environment: "" },
         // The established starting relationship is applied by the creation function: the
@@ -729,7 +730,7 @@ Return ONLY a JSON object with sleep_start_time and wake_up_time in HH:MM 24-hou
         reference_image_urls: referenceUrls.length > 0 ? referenceUrls : undefined,
         birthday: data.birthday || undefined,
         ...chronologicalProfileFields(data.birthday),
-        avatar_url: finalAvatarUrl,
+        ...characterAvatarFields(finalAvatarUrl),
         memories: finalMemories,
         criminal_record: data.criminal_record || undefined,
         zodiac_sign: data.zodiac_sign || undefined,

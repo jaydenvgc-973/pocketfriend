@@ -5,6 +5,7 @@ import { MessageCircle, Phone, Trash2, Pencil, X, MapPin, MoreVertical, Sparkles
 // Note: Sparkles is reused for prayer icon
 import { getCharacterLivePresence } from "@/lib/locationResolutionEngine";
 import { getCharacterSleepState } from "@/lib/characterSleepState";
+import { characterAvatarFields } from "@/lib/characterAvatarSync";
 import { useActiveCharacter } from "@/lib/ActiveCharacterContext";
 import CharacterAvatar from "@/components/chat/CharacterAvatar";
 import EditCharacterNameDialog from "@/components/home/EditCharacterNameDialog";
@@ -129,7 +130,7 @@ export default function CharacterCard({ character, onDelete, onMoveAway, locatio
     "";
     const prompt = `Portrait photo of a real person. ${character.age_range || "adult"}${ethnicityPart ? ", " + ethnicityPart : ""}. Gender: ${character.gender || "person"}. ${character.personality_traits?.join(", ") || ""} energy. ${character.archetype ? character.archetype + " personality." : ""} Natural lighting, realistic, photographic, candid feel. Not a model, a real everyday person.`;
     const result = await base44.integrations.Core.GenerateImage({ prompt });
-    await base44.entities.Character.update(character.id, { avatar_url: result.url });
+    await base44.entities.Character.update(character.id, characterAvatarFields(result.url));
     queryClient.invalidateQueries({ queryKey: ["characters", character.owner_email] });
     setIsGeneratingAvatar(false);
     setShowAvatarModal(false);

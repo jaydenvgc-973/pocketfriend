@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Star, MapPin, Users, Heart, Image, ChevronDown, Loader2, Send, RefreshCw, X, Check, Shield, CheckCircle2, AlertCircle, XCircle, Pencil, Trash2, Globe, Eye } from 'lucide-react';
 import { format } from 'date-fns';
@@ -59,6 +59,8 @@ export default function StoryEventViewer({ eventId }) {
   const [currentUser, setCurrentUser] = useState(null);
   // Set of event participant IDs for badge display only
   const [eventParticipantIds, setEventParticipantIds] = useState(new Set());
+  // Participant IDs already looked up for this event, so nothing is retrieved twice
+  const resolvedParticipantIdsRef = useRef(new Set());
 
   // Edit / Regenerate / Delete event state (separate from image regen)
   const [showEditModal, setShowEditModal] = useState(false);
@@ -118,8 +120,50 @@ export default function StoryEventViewer({ eventId }) {
     return () => { cancelled = true; };
   }, []);
 
+  // ── STORY EVENT PARTICIPANTS NOT IN THIS ACCOUNT'S LIST ─────────────────────
+  // The event already carries its participants' character IDs. The account's own list
+  // above is kept exactly as it is; only the participants it does not already contain are
+  // read here, each by its own character ID — another account's whole roster is never
+  // retrieved. They are shown with their current authoritative avatar and selected through
+  // the same mechanism, so the existing regeneration pipeline receives their ID, avatar and
+  // appearance data exactly as it does for anyone else. Works when reopening a completed
+  // event; nothing depends on the Scenes page.
+  useEffect(() => {
+    const participantIds = [...new Set([
+      ...(event?.participant_character_ids || []),
+      ...(event?.focus_character_ids || []),
+    ])].filter((id) => typeof id === 'string' && id && !id.startsWith('user_'));
+
+    if (participantIds.length === 0 || identityRoster.length === 0) return;
+
+    const known = new Set(identityRoster.map((r) => r.id));
+    const missing = participantIds.filter((id) => !known.has(id) && !resolvedParticipantIdsRef.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach((id) => resolvedParticipantIdsRef.current.add(id));
+
+    let cancelled = false;
+    (async () => {
+      const res = await base44.entities.Character.filter({ id: { $in: missing } }).catch(() => []);
+      const items = (Array.isArray(res) ? res : (res?.items || []))
+        .filter((c) => c?.id && !['deleted', 'soft_deleted', 'merged'].includes(c.status));
+      if (cancelled || items.length === 0) return;
+      setIdentityRoster((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        const added = items
+          .filter((c) => !seen.has(c.id))
+          .map((c) => ({ ...c, _isUser: false, _isEventParticipant: true }));
+        return added.length > 0 ? [...prev, ...added] : prev;
+      });
+    })();
+
+    return () => { cancelled = true; };
+  }, [event?.participant_character_ids, event?.focus_character_ids, identityRoster]);
+
   useEffect(() => {
     if (!eventId) return;
+
+    // A different event carries a different participant set: look its participants up fresh.
+    resolvedParticipantIdsRef.current = new Set();
 
     const load = async () => {
       setLoading(true);

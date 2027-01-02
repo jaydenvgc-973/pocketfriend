@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import BottomNav from "@/components/BottomNav";
 import VoiceSettings from "@/components/character/VoiceSettings";
 import { buildSystemPrompt } from "@/lib/defaultCharacter";
+import { characterAvatarFields } from "@/lib/characterAvatarSync";
 import ReferencePhotoUploader from "@/components/character/ReferencePhotoUploader";
 
 export default function EditDefaultCharacter() {
@@ -63,7 +64,7 @@ export default function EditDefaultCharacter() {
     setIsSaving(true);
     const updated = {
       ...defaultChar,
-      avatar_url: avatarUrl || defaultChar.avatar_url,
+      ...characterAvatarFields(avatarUrl || defaultChar.avatar_url),
       reference_image_urls: referenceUrls.length > 0 ? referenceUrls : defaultChar.reference_image_urls,
       voice_enabled: form.voice_enabled,
       voice_name: form.voice_name,

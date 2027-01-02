@@ -50,7 +50,14 @@ Deno.serve(async (req) => {
 
     // Build update payload
     const updateData = {};
-    if (avatarUrl) updateData.avatar_url = avatarUrl;
+    // BOTH existing avatar fields carry the avatar set on the character profile.
+    // The Character entity keeps avatar_url and image_avatar_url, and the image-generation
+    // pipelines read both — a stale copy in either one becomes the likeness the generator
+    // follows. One save writes them together, so the two can never drift apart.
+    if (avatarUrl) {
+      updateData.avatar_url = avatarUrl;
+      updateData.image_avatar_url = avatarUrl;
+    }
     if (referenceImageUrls) updateData.reference_image_urls = referenceImageUrls;
     if (avatarGenerationPrompt) updateData.avatar_generation_prompt = avatarGenerationPrompt;
     if (avatarDescriptionText !== undefined) updateData.avatar_description_text = avatarDescriptionText;

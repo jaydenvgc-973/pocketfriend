@@ -8,6 +8,7 @@ import BottomNav from "@/components/BottomNav";
 import VoiceSettings from "@/components/character/VoiceSettings";
 import ReferencePhotoUploader from "@/components/character/ReferencePhotoUploader";
 import { useSettingsCharacters } from "@/hooks/useSettingsCharacters";
+import { characterAvatarFields } from "@/lib/characterAvatarSync";
 import SettingsCharacterList from "@/components/settings/SettingsCharacterList";
 
 export default function EditCharacterPhotos() {
@@ -69,13 +70,14 @@ export default function EditCharacterPhotos() {
       console.log(`[AVATAR] Generated avatar saving for character ${selectedChar.id} — url: ${newAvatarUrl?.substring(0, 60)}`);
       const updated = {
         ...selectedChar,
-        avatar_url: newAvatarUrl,
+        ...characterAvatarFields(newAvatarUrl),
         reference_image_urls: newRefUrls,
         avatar_generation_prompt: newGenerationPrompt || selectedChar.avatar_generation_prompt,
         avatar_description_text: newDescriptionText !== undefined ? newDescriptionText : selectedChar.avatar_description_text,
       };
       await base44.entities.Character.update(selectedChar.id, {
-        avatar_url: newAvatarUrl,
+        // Both existing avatar fields carry the avatar set on the profile.
+        ...characterAvatarFields(newAvatarUrl),
         reference_image_urls: newRefUrls,
         ...(newGenerationPrompt ? { avatar_generation_prompt: newGenerationPrompt } : {}),
         ...(newDescriptionText !== undefined ? { avatar_description_text: newDescriptionText } : {}),
@@ -197,10 +199,10 @@ export default function EditCharacterPhotos() {
                         setAvatarSaveStatus('saving');
                         try {
                           await base44.entities.Character.update(selectedChar.id, {
-                            avatar_url: pendingAvatarUrl,
+                            ...characterAvatarFields(pendingAvatarUrl),
                             reference_image_urls: [pendingAvatarUrl],
                           });
-                          const updated = { ...selectedChar, avatar_url: pendingAvatarUrl, image_avatar_url: pendingAvatarUrl, reference_image_urls: [pendingAvatarUrl] };
+                          const updated = { ...selectedChar, ...characterAvatarFields(pendingAvatarUrl), reference_image_urls: [pendingAvatarUrl] };
                           setSelectedChar(updated);
                           setPendingAvatarUrl(null);
                           setAvatarSaveStatus('saved');
