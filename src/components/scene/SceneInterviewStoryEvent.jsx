@@ -5,7 +5,11 @@ import { base44 } from "@/api/base44Client";
 import StoryEventCreator from "@/components/moments/StoryEventCreator";
 import { useToast } from "@/components/ui/use-toast";
 import { resolveAdminCrossAccountStoryCharacters } from "@/lib/adminCrossAccountStoryCharacters";
-import { resolveInterviewParticipantIds } from "@/lib/interviewStoryEvent";
+import {
+  isInterviewAdmin,
+  resolveAdditionalSceneCharacterIds,
+  resolveInterviewParticipantIds,
+} from "@/lib/interviewStoryEvent";
 
 /**
  * SceneInterviewStoryEvent
@@ -16,9 +20,11 @@ import { resolveInterviewParticipantIds } from "@/lib/interviewStoryEvent";
  * distribution, memories, emotional outcomes and relationship changes are unchanged.
  *
  * The scene is never left: this is an overlay on the Scenes page.
- * The people active in the scene are preselected: an administrator account may take part
- * with characters of either designated administrator account, a regular account with its own
- * characters only. Nobody's ownership is touched.
+ * The people active in the scene are preselected. The two designated administrator accounts
+ * take part with every character actually in the scene, whichever account owns them: their
+ * normal selection list is kept in full, and any other account's character who is here is
+ * added to it and preselected. A regular account still takes part with its own characters
+ * only. Nobody's ownership is touched.
  */
 export default function SceneInterviewStoryEvent({ open, onClose, people = [], location = null }) {
   const queryClient = useQueryClient();
@@ -52,10 +58,39 @@ export default function SceneInterviewStoryEvent({ open, onClose, people = [], l
     refetchOnMount: false,
   });
 
-  const { data: crossAccountCharacters = [] } = useQuery({
+  const { data: crossAccountCharacters = [], isSuccess: crossReady, isError: crossFailed } = useQuery({
     queryKey: ["storyEventCrossAccountCharacters", currentUser?.email],
     queryFn: () => resolveAdminCrossAccountStoryCharacters(currentUser),
     enabled: open && !!currentUser?.email,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: false,
+  });
+
+  // An administrator takes part with EVERY character actually in this scene, whichever
+  // account owns them. Only the people missing from the account's own selection list are
+  // read here, each by their own character ID — an owner's other characters are never
+  // retrieved. It waits for both lists so nobody is missed by loading order, and the
+  // creator is not opened until this has been read, so nobody is omitted from preselection.
+  const isAdmin = isInterviewAdmin(currentUser);
+  const scenePeopleKey = (people || []).map((p) => p?.id || "").filter(Boolean).join(",");
+
+  const { data: sceneCharacters = [], isFetched: sceneCharactersFetched, isError: sceneCharactersFailed } = useQuery({
+    queryKey: ["interviewSceneCharacters", currentUser?.email, scenePeopleKey],
+    queryFn: async () => {
+      const ids = resolveAdditionalSceneCharacterIds({
+        people,
+        characters: Array.isArray(characters) ? characters : (characters?.items || []),
+        crossAccountCharacters: Array.isArray(crossAccountCharacters) ? crossAccountCharacters : [],
+        currentUser,
+      });
+      if (ids.length === 0) return [];
+      const res = await base44.entities.Character.filter({ id: { $in: ids } });
+      const items = Array.isArray(res) ? res : (res?.items || []);
+      return items
+        .filter((c) => c?.id && !["deleted", "soft_deleted", "merged"].includes(c.status))
+        .map((c) => ({ ...c, is_scene_participant: true }));
+    },
+    enabled: open && !!currentUser?.email && isAdmin && charactersReady && (crossReady || crossFailed),
     staleTime: 5 * 60 * 1000,
     refetchOnMount: false,
   });
@@ -75,12 +110,14 @@ export default function SceneInterviewStoryEvent({ open, onClose, people = [], l
 
   const ownCharacters = Array.isArray(characters) ? characters : (characters?.items || []);
   const crossCharacters = Array.isArray(crossAccountCharacters) ? crossAccountCharacters : [];
+  const sceneParticipantCharacters = isAdmin && Array.isArray(sceneCharacters) ? sceneCharacters : [];
 
-  // Read once, when the selector first mounts: everyone in this scene the selector can offer.
+  // Read once, when the selector first mounts: everyone in this scene who takes part.
   const initialParticipantIds = resolveInterviewParticipantIds({
     people,
     characters: ownCharacters,
     crossAccountCharacters: crossCharacters,
+    sceneCharacters: sceneParticipantCharacters,
     currentUser,
   });
 
@@ -90,11 +127,12 @@ export default function SceneInterviewStoryEvent({ open, onClose, people = [], l
       onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
     >
       <div className="bg-card border border-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5">
-        {charactersReady && locationsReady ? (
+        {charactersReady && locationsReady && (!isAdmin || sceneCharactersFetched || sceneCharactersFailed) ? (
           <StoryEventCreator
             date={new Date()}
             characters={ownCharacters}
             crossAccountCharacters={crossCharacters}
+            sceneCharacters={sceneParticipantCharacters}
             currentUser={currentUser}
             userSettings={userSettings}
             appLocations={appLocations}

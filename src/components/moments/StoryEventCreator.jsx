@@ -6,7 +6,7 @@ import { Loader2, BookOpen, Users, MapPin, Star, Globe, Lock } from 'lucide-reac
 // Stable synthetic ID for the user participant (not a Character entity ObjectId)
 const USER_STORY_ID = '__user__';
 
-export default function StoryEventCreator({ date, characters = [], crossAccountCharacters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '' }) {
+export default function StoryEventCreator({ date, characters = [], crossAccountCharacters = [], sceneCharacters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '' }) {
   const [title, setTitle] = useState(initialTitle || '');
   const [plot, setPlot] = useState(initialPlot || '');
   const [notes, setNotes] = useState('');
@@ -51,7 +51,12 @@ export default function StoryEventCreator({ date, characters = [], crossAccountC
   );
   const ownChars = characters.filter(c => c.status !== 'deleted');
   const crossChars = sortByName((crossAccountCharacters || []).filter(c => c?.id && c.status !== 'deleted'));
-  const allChars = [...ownChars, ...crossChars];
+  // People actually in the scene this creator was opened from who are not already in either
+  // list above — read as their own existing records, never a second copy. The lists above are
+  // kept exactly as they are; these are added beside them.
+  const listedIds = new Set([...ownChars, ...crossChars].map(c => c.id));
+  const sceneChars = sortByName((sceneCharacters || []).filter(c => c?.id && c.status !== 'deleted' && !listedIds.has(c.id)));
+  const allChars = [...ownChars, ...crossChars, ...sceneChars];
   const testChars = sortByName(ownChars.filter(c => c.is_test_character === true));
   const nonTest = ownChars.filter(c => c.is_test_character !== true);
   const activeChars = sortByName(nonTest.filter(c => c.character_type === 'active_created_character'));
@@ -337,6 +342,7 @@ export default function StoryEventCreator({ date, characters = [], crossAccountC
           ) : (
             <>
             {[
+              { group: '🎬 In This Scene', chars: sceneChars },
               { group: '★ Active Created', chars: activeChars },
               { group: '🎭 NPC Fictitious', chars: fictitiousChars },
               { group: '👪 NPC Family', chars: familyChars },

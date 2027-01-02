@@ -27,26 +27,69 @@ export function isInterviewParticipation(action) {
   return action.interview_participation === true || INTERVIEW_PARTICIPATION_ACTION_IDS.includes(action.id);
 }
 
+export function isInterviewAdmin(user) {
+  const email = (user?.email || "").toLowerCase();
+  return !!email && STORY_EVENT_CROSS_ACCOUNT_ADMINS.includes(email);
+}
+
 /**
- * The scene's people, limited to the characters the existing Story Event participant selector
- * can actually offer this account:
- *   - a regular account: its own characters only (the existing restriction is unchanged);
- *   - the two designated administrator accounts: their own characters and the other
- *     administrator account's characters, which is what the selector already lists.
- * Anyone in the scene outside that set is simply not preselected.
+ * The people in this scene who are NOT already in the account's own Story Event selection
+ * list — the account's own characters plus the other administrator account's characters.
+ *
+ * An administrator takes part with EVERY character actually in the scene, whatever account
+ * owns them, so those people are read individually by their own character ID. Only the people
+ * who are in this scene are ever requested: an owner's other characters are never retrieved.
+ *
+ * A regular account gets nothing here: its selection is its own characters, unchanged.
  */
-export function resolveInterviewParticipantIds({
+export function resolveAdditionalSceneCharacterIds({
   people = [],
   characters = [],
   crossAccountCharacters = [],
   currentUser = null,
 }) {
-  const email = (currentUser?.email || "").toLowerCase();
-  const isCrossAccountAdmin = STORY_EVENT_CROSS_ACCOUNT_ADMINS.includes(email);
+  if (!isInterviewAdmin(currentUser)) return [];
+
+  const alreadyListed = new Set(
+    [...(characters || []), ...(crossAccountCharacters || [])]
+      .filter((c) => c?.id)
+      .map((c) => c.id)
+  );
+
+  const seen = new Set();
+  return (people || [])
+    .filter((p) => p?.id && !alreadyListed.has(p.id))
+    .filter((p) => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    })
+    .map((p) => p.id);
+}
+
+/**
+ * The scene's people who are preselected in the existing Story Event creator:
+ *   - a regular account: its own characters in the scene (the existing restriction stands);
+ *   - the two designated administrator accounts: every character in the scene — their own,
+ *     the other administrator account's, and any other account's character who is actually
+ *     here, which is added to the list and preselected rather than merely made selectable.
+ */
+export function resolveInterviewParticipantIds({
+  people = [],
+  characters = [],
+  crossAccountCharacters = [],
+  sceneCharacters = [],
+  currentUser = null,
+}) {
+  const isAdmin = isInterviewAdmin(currentUser);
 
   const ownIds = new Set((characters || []).filter((c) => c?.id).map((c) => c.id));
-  const selectableIds = isCrossAccountAdmin
-    ? new Set([...(characters || []), ...(crossAccountCharacters || [])].filter((c) => c?.id).map((c) => c.id))
+  const selectableIds = isAdmin
+    ? new Set(
+        [...(characters || []), ...(crossAccountCharacters || []), ...(sceneCharacters || [])]
+          .filter((c) => c?.id)
+          .map((c) => c.id)
+      )
     : ownIds;
 
   const seen = new Set();
