@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
-import { Loader2, BookOpen, Users, MapPin, Star, Globe, Lock } from 'lucide-react';
+import { Loader2, BookOpen, Users, MapPin, Star, Globe, Lock, Music2 } from 'lucide-react';
 
 // Stable synthetic ID for the user participant (not a Character entity ObjectId)
 const USER_STORY_ID = '__user__';
 
-export default function StoryEventCreator({ date, characters = [], crossAccountCharacters = [], sceneCharacters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '' }) {
+export default function StoryEventCreator({ date, characters = [], crossAccountCharacters = [], sceneCharacters = [], currentUser = null, userSettings = null, appLocations = [], onCreated, onCancel, initialTitle = '', initialPlot = '', initialVenueId = '', initialParticipantIds = [], initialFocusIds = [], initialStartTime = '', initialEndTime = '', initialIsRabbitHole = false, initialRabbitHoleName = '', sourceActivity = '', initialPerformanceIds = [] }) {
   const [title, setTitle] = useState(initialTitle || '');
   const [plot, setPlot] = useState(initialPlot || '');
   const [notes, setNotes] = useState('');
@@ -20,6 +20,9 @@ export default function StoryEventCreator({ date, characters = [], crossAccountC
   const [rabbitHoleName, setRabbitHoleName] = useState(initialRabbitHoleName || '');
   const [focusIds, setFocusIds] = useState(initialFocusIds && initialFocusIds.length > 0 ? initialFocusIds : []);
   const [participantIds, setParticipantIds] = useState(initialParticipantIds && initialParticipantIds.length > 0 ? initialParticipantIds : []);
+  // Who in this event is performing on stage. Their clothing for the performance is chosen
+  // automatically from their own closet's On Stage Appearance outfits — never here.
+  const [performanceIds, setPerformanceIds] = useState(initialPerformanceIds || []);
   const [userIsParticipant, setUserIsParticipant] = useState(false);
   const [userIsFocus, setUserIsFocus] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -126,6 +129,8 @@ export default function StoryEventCreator({ date, characters = [], crossAccountC
         focus_character_ids: focusIds,
         participant_character_ids: participantIds,
         user_participant: userParticipantPayload,
+        source_activity: sourceActivity || undefined,
+        performance_character_ids: performanceIds.filter(id => participantIds.includes(id)),
       });
 
       if (res?.data?.storyEventId) {
@@ -409,6 +414,37 @@ export default function StoryEventCreator({ date, characters = [], crossAccountC
           ★ Focus = greater narrative attention, richer memories. Selected: {focusIds.length + (userIsFocus ? 1 : 0)}. Participants: {participantIds.length + (userIsParticipant ? 1 : 0)}.
         </p>
       </div>
+
+      {/* Who in this event is performing on stage. Their performance clothing is chosen
+          automatically from their own closet's On Stage Appearance outfits — never here. */}
+      {participantIds.length > 0 && (
+        <div>
+          <div className="flex items-center gap-1 mb-1">
+            <Music2 className="w-3 h-3 text-muted-foreground" />
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Performing on stage</span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {participantIds.map(id => {
+              const c = allChars.find(ch => ch.id === id);
+              if (!c) return null;
+              const onStage = performanceIds.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPerformanceIds(prev => onStage ? prev.filter(x => x !== id) : [...prev, id])}
+                  className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+                    onStage ? 'bg-primary/20 text-primary border border-primary/40' : 'bg-secondary/60 text-muted-foreground border border-border hover:border-primary/30'
+                  }`}
+                >
+                  {c.name || c.display_name}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[9px] text-muted-foreground mt-1">Anyone selected here wears their own On Stage Appearance outfit in the pictures.</p>
+        </div>
+      )}
 
       {error && <p className="text-xs text-destructive">{error}</p>}
 

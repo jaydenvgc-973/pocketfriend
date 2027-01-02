@@ -631,6 +631,13 @@ Deno.serve(async (req) => {
 
     const participantBundles = []; // { participant_type, character_id, user_id, display_name, matched_prompt_name, ref_images, appearance_notes }
 
+    // The participants this event depicts performing on stage, and the clothing their own
+    // closet establishes for that performance. Resolved once, here, and kept on the event so
+    // every picture of the same performance — including a publication reporting it — uses
+    // the clothing that was actually established instead of selecting another.
+    const performanceIds = Array.isArray(event.performance_character_ids) ? event.performance_character_ids : [];
+    const performanceOutfits = {};
+
     for (const cid of allIds) {
       const c = charById[cid];
       if (!c) continue;
@@ -667,14 +674,20 @@ Deno.serve(async (req) => {
       let outfitText = null;
       let outfitSource = 'no_closet';
       try {
+        // A performer on stage wears their own closet's On Stage Appearance outfit. The
+        // circumstance decides the category; the closet still chooses the outfit, and a
+        // manual Change Clothes selection or a required uniform still outranks it.
+        const isPerformer = performanceIds.includes(c.id);
         const outfitRes = await base44.asServiceRole.functions.invoke('resolveCharacterOutfitContext', {
           characterId: c.id,
           locationId: event.venue_id || null,
           locationCategory: null,
           ownerEmail: ownerEmail,
+          ...(isPerformer ? { categoryOverride: 'on_stage' } : {}),
         });
         outfitText = outfitRes?.text || null;
         outfitSource = outfitRes?.source || 'not_called';
+        if (isPerformer && outfitText) performanceOutfits[c.id] = outfitText;
       } catch (outfitErr) {
         console.warn(`[generateStoryEvent] Outfit resolve failed for ${c.id}: ${outfitErr?.message}`);
       }
@@ -2123,6 +2136,34 @@ Deno.serve(async (req) => {
         generation_error: null,
       });
       console.log(`[generateStoryEvent] ✅ COMMIT GATE PASSED: event ${eventId} set to 'complete' — all required effects verified`);
+
+      // ── THE PERFORMANCE'S CLOTHING BELONGS TO THE EVENT ──────────────────
+      // Kept on the event itself, so every picture of this performance — now or in a later
+      // publication reporting it — shows the clothing that was actually established instead
+      // of selecting another.
+      if (Object.keys(performanceOutfits).length > 0) {
+        await base44.asServiceRole.entities.StoryEvent
+          .update(eventId, { performance_outfits: performanceOutfits })
+          .catch((err) => console.warn('[generateStoryEvent] performance outfit record:', err?.message));
+      }
+
+      // ── AN INTERVIEW REACHES THE OUTLET THAT CONDUCTED IT ────────────────
+      // Television and radio broadcasting (and the entertainment studio) supply Digi TV's
+      // existing Interview section; printed media is read by The Weekly's own publication
+      // process. The event is not touched — no narrative, image, memory or consequence is
+      // regenerated — and the call is idempotent, so a re-entry publishes nothing twice.
+      const INTERVIEW_ACTIVITIES = [
+        'studio_participate_interview',
+        'tv_participate_interview',
+        'radio_participate_interview',
+        'press_participate_interview',
+      ];
+      if (INTERVIEW_ACTIVITIES.includes(event.source_activity || '')) {
+        const publish = base44.asServiceRole.functions
+          .invoke('publishStoryEventInterview', { event_id: eventId })
+          .catch((err) => console.warn('[generateStoryEvent] interview publication:', err?.message));
+        if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(publish);
+      }
     } else {
       // Required effects incomplete — preserve narrative, surface exact failures.
       // Stay 'generating' so idempotent re-entry can resume missing work.

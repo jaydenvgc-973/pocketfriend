@@ -28,6 +28,7 @@ const OUTFIT_CATEGORIES = [
   { value: "special",       label: "Special / Statement", emoji: "✨" },
   { value: "gym",           label: "Gym / Workout",       emoji: "🏋️" },
   { value: "swimwear",      label: "Swimwear",            emoji: "🏊" },
+  { value: "on_stage",      label: "On Stage Appearance", emoji: "🎤" },
 ];
 
 function generateId() {

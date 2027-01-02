@@ -42,6 +42,10 @@ const OUTFIT_CATEGORIES = [
   // ── Activity ──────────────────────────────────────────────────────────────
   { value: "gym",           label: "Gym / Workout",       emoji: "🏋️", group: "Activity" },
   { value: "swimwear",      label: "Swimwear",            emoji: "🏊", group: "Activity" },
+  // On Stage Appearance — an outfit label for performing on stage. It is not a rotation
+  // group: it is never chosen by ordinary daily rotation, only for a performance and for a
+  // manual Change Clothes selection.
+  { value: "on_stage",      label: "On Stage Appearance", emoji: "🎤", group: "Activity" },
 ];
 
 export const PIECE_TYPES = [

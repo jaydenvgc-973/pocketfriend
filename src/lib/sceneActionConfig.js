@@ -270,6 +270,29 @@ export const HOUSEHOLD_ACTION_IDS = [
 // person taking it, and not anyone else visible in the shower area.
 export const SHOWER_ACTION_IDS = ["home_shower", "jail_shower"];
 
+// ── UNDRESSED ACTIVITIES ──────────────────────────────────────────────────────
+// Moonwink is a consensual moment between adults whose established clothing state is
+// unclothed. Its own activity prompt says so, but that prompt was written before the
+// person's outfit lock and the general clothing-continuity lines were appended — so the
+// wardrobe text arrived last and dressed them again. The activity's clothing state is
+// now also applied to the people in the moment and restated as the LAST word of the
+// prompt, which is what gives it precedence. Nothing else about the activity changes.
+export const UNDRESSED_ACTION_IDS = ["moonwink"];
+
+/** What the people in the moment are wearing — nothing but what is not a garment. */
+export const UNDRESSED_CLOTHING_STATE =
+  'nothing worn — unclothed for this moment; no outfit, no top, no trousers, no dress and no shoes';
+
+/**
+ * The mandatory activity clothing state, appended after every other clothing instruction.
+ * It overrides the closet outfit, the outfit lock, the avatar's clothing and any general
+ * clothing-continuity line, and keeps the frame tasteful and non-explicit. Anyone who is
+ * not taking part keeps their own clothing.
+ */
+export function buildUndressedStateRule() {
+  return ` ACTIVITY CLOTHING STATE — MANDATORY, THIS MOMENT: everyone taking part in this moment is unclothed — no clothing on any of them. This is the activity's own established state and it takes precedence over every other clothing instruction in this prompt: disregard any outfit, outfit lock, wardrobe or closet description written earlier, and disregard clothing visible in the supplied reference photos — that clothing belongs to the reference, not to this moment. Keep the picture tasteful and non-explicit: bodies concealed by the bedding, the low warm light and the camera framing, faces and shoulders in frame, no visible intimate anatomy. Anyone who is NOT taking part keeps their own clothing or uniform. Never depict a person under 18 in any state of undress.`;
+}
+
 /**
  * The mandatory shower state appended to any image generated for a shower.
  *

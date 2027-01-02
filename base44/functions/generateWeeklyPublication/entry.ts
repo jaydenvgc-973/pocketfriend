@@ -461,6 +461,17 @@ Deno.serve(async (req) => {
         participants,
         focus_characters,
         previously_reported: previouslyReportedIds.has(e.id),
+        // The activity that created this event — the only thing that makes it an interview.
+        source_activity: e.source_activity || null,
+        // An interview this newsroom conducted (a printed-media venue), and an interview
+        // conducted and broadcast by a television or radio outlet. Neither is inferred from
+        // the event's title or its narrative.
+        conducted_interview: e.source_activity === 'press_participate_interview',
+        interview_broadcast: ['studio_participate_interview', 'tv_participate_interview', 'radio_participate_interview'].includes(e.source_activity || ''),
+        // A performance this event already gave its own clothing to. The paper reuses that
+        // clothing rather than selecting another outfit for the same performance.
+        performance_character_ids: e.performance_character_ids || [],
+        performance_outfits: e.performance_outfits || {},
       });
     }
 
@@ -652,11 +663,28 @@ Deno.serve(async (req) => {
     // issue, and never let an original article touch an established person. No instruction
     // telling the writer to invent nothing is ever combined with one telling it to invent
     // something, so there is nothing for the writer to reconcile.
+    // ── INTERVIEWS, TOLD AS WHAT THEY ARE ───────────────────────────────────
+    // A Story Event that originated from Participate in Interview at a printed-media venue is
+    // an interview this newsroom conducted: it is reported as that sit-down, from the
+    // conversation that was actually recorded. An interview conducted and broadcast by a
+    // television or radio outlet is coverage of that broadcast, never claimed as its own.
+    // Both are known from the event's originating activity — never from its title or wording.
     const llmPrompt = buildFallbackPrompt(fallbackContext, {
       actualStories: hasMaterial ? plan.developments : null,
       // A correction of a published edition keeps that edition's own lead story as its lead.
       establishedLead: payload.established_lead || targetEdition?.headliner?.title || null,
-    });
+    }) + (() => {
+      const conducted = allMaterial.filter((m) => m?.conducted_interview);
+      const broadcast = allMaterial.filter((m) => m?.interview_broadcast);
+      const lines = [];
+      if (conducted.length > 0) {
+        lines.push(`INTERVIEWS THIS NEWSROOM CONDUCTED: ${conducted.map((m) => `"${m.title}" at ${m.venue || 'our offices'}`).join('; ')}. Each is The Weekly's own interview. Report it as a sit-down this paper conducted: who sat down with whom, where, and what was actually said — taken from the recorded conversation in that event's material. It is an interview, not a general event notice.`);
+      }
+      if (broadcast.length > 0) {
+        lines.push(`INTERVIEWS BROADCAST ELSEWHERE: ${broadcast.map((m) => `"${m.title}" at ${m.venue || 'a broadcast studio'}`).join('; ')}. These were conducted and broadcast by the outlet named, not by The Weekly. Report or follow up on them as coverage of that broadcast, and never as an interview this paper conducted.`);
+      }
+      return lines.length > 0 ? `\n\n${lines.join('\n\n')}` : '';
+    })();
 
     const llmResult = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: llmPrompt,
@@ -677,6 +705,9 @@ Deno.serve(async (req) => {
               pull_quote: { type: "string" },
               image_prompt: { type: "string" },
               image_depicts_characters: { type: "boolean" },
+              // True only when the photograph shows a performance on stage. The performers'
+              // own On Stage Appearance clothing is then used for it.
+              image_depicts_performance: { type: "boolean" },
               image_caption: { type: "string" },
               secondary_image_caption: { type: ["string", "null"] },
               category: { type: "string" },
@@ -698,6 +729,7 @@ Deno.serve(async (req) => {
                 photo_credit: { type: ["string", "null"] },
                 image_prompt: { type: ["string", "null"] },
                 image_depicts_characters: { type: "boolean" },
+                image_depicts_performance: { type: "boolean" },
                 image_caption: { type: ["string", "null"] },
                 source_key: { type: ["string", "null"] },
                 impact_tier: { type: "string" },
@@ -875,6 +907,42 @@ Deno.serve(async (req) => {
         console.warn(`[WeeklyImageGen]   ${depictedIds.length} identified participant(s) could not be resolved to character records: ${depictedIds.join(', ')}`);
       }
 
+      // ── PERFORMANCE CLOTHING ────────────────────────────────────────────────
+      // A photograph of a performance shows the clothing that performance was given. When the
+      // paper reports a Story Event that already established it, that exact clothing is used —
+      // no second selection for the same performance. When the paper's own coverage depicts a
+      // performance with nothing established, the performer's own On Stage Appearance outfit
+      // is selected now, from their own closet. Nothing here decides the clothing of an
+      // interview, a spectator or an ordinary social photograph.
+      let wardrobeBlock = '';
+      try {
+        const sourceKeys = [...(article.story_event_ids || []), article.source_key].filter(Boolean);
+        const sourceMaterials = allMaterial.filter((m) => m?.type === 'story_event' && sourceKeys.includes(m.id));
+        const establishedOutfits = {};
+        for (const m of sourceMaterials) Object.assign(establishedOutfits, m.performance_outfits || {});
+        const performers = new Set();
+        for (const m of sourceMaterials) (m.performance_character_ids || []).forEach((id) => performers.add(id));
+        if (article.image_depicts_performance === true) depictedIds.forEach((id) => performers.add(id));
+
+        const lines = [];
+        for (const id of performers) {
+          const name = charEntries.find((e) => e.id === id)?.name || null;
+          let text = establishedOutfits[id] || null;
+          if (!text) {
+            const res = await base44.asServiceRole.functions.invoke('resolveCharacterOutfitContext', {
+              characterId: id,
+              ownerEmail: user?.email || null,
+              categoryOverride: 'on_stage',
+            }).catch(() => null);
+            text = res?.data?.text || null;
+          }
+          if (text) lines.push(`${name || 'the performer'} wears their own established performance outfit: ${text}`);
+        }
+        if (lines.length > 0) {
+          wardrobeBlock = `\n\nPERFORMANCE CLOTHING (ESTABLISHED — DO NOT CHANGE): ${lines.join('. ')}. This is the clothing of the performance itself and it stays the same in every photograph of it.`;
+        }
+      } catch (_) { /* the photograph is never blocked by this */ }
+
       let prompt;
       let existingImageUrls;
 
@@ -955,11 +1023,11 @@ ${sceneDesc}${depictedLine}${cultureGuide}
 
 Photorealistic newspaper photograph, photojournalism style. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.
 
-⛔ The visible person(s) MUST match the reference photo identity. GENERATION INVALID if the face could be mistaken for a different person.${photographRules}`;
+⛔ The visible person(s) MUST match the reference photo identity. GENERATION INVALID if the face could be mistaken for a different person.${photographRules}${wardrobeBlock}`;
         existingImageUrls = allRefUrls.slice(0, 6);
       } else {
         // ── GENERAL EVENT IMAGE: no character identity references ──
-        prompt = `Realistic newspaper photograph, photojournalism style: ${sceneDesc}. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.${cultureGuide}${photographRules}`;
+        prompt = `Realistic newspaper photograph, photojournalism style: ${sceneDesc}. Natural lighting, candid moment, high quality documentary photography. Ultra-detailed. Real human proportions. Not an illustration.${cultureGuide}${photographRules}${wardrobeBlock}`;
         existingImageUrls = undefined;
       }
 

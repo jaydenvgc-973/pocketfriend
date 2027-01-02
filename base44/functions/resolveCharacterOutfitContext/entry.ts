@@ -411,11 +411,52 @@ const FALLBACK_CHAINS = {
   special:      ['special', 'nightlife', 'date_night', 'daily_casual'],
   cold_weather: ['cold_weather', 'outdoor', 'daily_casual'],
   hot_weather:  ['hot_weather', 'outdoor', 'daily_casual'],
+  // Performing on stage — the performance outfit, then Daily Casual. Never reached by
+  // ordinary daily rotation: on_stage belongs to no rotation group.
+  on_stage:     ['on_stage', 'daily_casual'],
   daily_casual: ['daily_casual', 'outdoor', 'lounge'],
   // Legacy values — if an existing outfit has one of these categories saved in DB,
   // fall through to the nearest approved category. Never surface as selection options.
   medical:      ['lounge', 'daily_casual'],
 };
+
+/**
+ * The clothing this person actually owns, chosen for the circumstance when the chain has
+ * nothing in it.
+ *
+ * Reached ONLY when the intended outfit and its fallback genuinely do not exist — never
+ * because a retrieval failed (a failed read is retried, above). What they own is still
+ * theirs to wear: at a bar a workout outfit is a better answer than pyjamas, at work
+ * pyjamas are not an answer at all, and someone who owns one outfit wears that one.
+ * On Stage Appearance is never picked here: it is worn for a performance, not for a day.
+ * The pick is day-stable, so a room change or a new picture never dresses them differently.
+ */
+function pickOwnedOutfitForContext(outfits: any[], targetCategory: string, stableIndex: number) {
+  const pool = (outfits || []).filter((o) => o?.outfit_id && o.category !== 'on_stage');
+  if (!pool.length) return null;
+
+  // What is least appropriate, by circumstance. Sleepwear and bath wear are what someone
+  // wears when nothing else fits the occasion.
+  const leastAppropriate = ['sleepwear', 'bath', 'swimwear'];
+  const homeContext = targetCategory === 'lounge' || targetCategory === 'sleepwear' || targetCategory === 'bath';
+  const workContext = targetCategory === 'work' || targetCategory === 'school';
+
+  let candidates = homeContext ? pool : pool.filter((o) => !leastAppropriate.includes(o.category));
+  // At work or school, sleepwear is never the answer while anything else is owned.
+  if (workContext) candidates = candidates.filter((o) => !['sleepwear', 'bath'].includes(o.category));
+  if (!candidates.length) candidates = pool;
+  if (candidates.length === 1) return candidates[0];
+
+  // Prefer ordinary day wear over specialised pieces, then take a day-stable pick.
+  const preference = workContext
+    ? ['daily_casual', 'outdoor', 'work', 'school', 'lounge', 'gym', 'nightlife', 'date_night', 'special', 'formal', 'church']
+    : ['daily_casual', 'outdoor', 'lounge', 'nightlife', 'date_night', 'special', 'work', 'school', 'formal', 'church', 'gym', 'travel'];
+  for (const cat of preference) {
+    const inCat = candidates.filter((o) => o.category === cat);
+    if (inCat.length > 0) return inCat[stableIndex % inCat.length];
+  }
+  return candidates[stableIndex % candidates.length];
+}
 
 // ── CATEGORY RESOLVER ─────────────────────────────────────────────────────────
 // Mirrors lib/outfitRotationEngine.js resolveTargetCategory().
@@ -469,7 +510,11 @@ function resolveTargetCategory(character, locationCategory) {
       character.education_location_id === (character.current_work_location_id || character.occupation_location_id)
     ) return 'work';
     if (/\b(working|at work|work shift|on the clock)\b/.test(activity)) return 'work';
-    if (locationCategory === 'workplace' || locationCategory === 'business') return 'work';
+    // A workplace building where someone actually works is employment. Standing in a business
+    // is not: visiting a shop, a bank or a studio never establishes that this person works
+    // there, so it never dresses them for a shift. Their own employment presence (at_work)
+    // and their workplace's uniform already decided that, above.
+    if (locationCategory === 'workplace') return 'work';
   }
 
   if (/\b(church|worship|mass|prayer|service)\b/.test(activity)) return 'church';
@@ -650,7 +695,11 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me().catch(() => null);
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { characterId, locationCategory, locationId, ownerEmail, conversationId } = await req.json();
+    // categoryOverride — the circumstance itself has established what is worn (a performance
+    // on stage asks for the closet's On Stage Appearance outfit). It sits BELOW a manual
+    // Change Clothes selection and BELOW a required uniform, and it replaces only the
+    // contextual category, so the closet's own selection rules still choose the outfit.
+    const { characterId, locationCategory, locationId, ownerEmail, conversationId, categoryOverride } = await req.json();
 
     if (!characterId) {
       return Response.json({ error: 'characterId is required' }, { status: 400 });
@@ -880,7 +929,21 @@ Deno.serve(async (req) => {
     }
 
     // ── CLOSET FILTER ─────────────────────────────────────────────────────────
-    const outfits = (character.character_closet || []).filter(item => item.outfit_id);
+    // A closet that was not part of the record that was read is a FAILED RETRIEVAL, not an
+    // empty closet. The character is read again in full before any conclusion is drawn, so a
+    // partial record can never make an existing wardrobe look absent.
+    let closetItems: any[] | null = Array.isArray(character.character_closet) ? character.character_closet : null;
+    if (closetItems === null) {
+      const fullRecord = (await base44.asServiceRole.entities.Character.filter({ id: characterId }, null, 1).catch(() => []))?.[0] || null;
+      if (fullRecord) {
+        character = fullRecord;
+        closetItems = Array.isArray(fullRecord.character_closet) ? fullRecord.character_closet : [];
+        console.log(`[resolveCharacterOutfitContext] closet missing from first read for "${character.name}" — re-read in full (${closetItems.length} items)`);
+      } else {
+        closetItems = [];
+      }
+    }
+    const outfits = closetItems.filter((item: any) => item.outfit_id);
 
     // No closet — absolute last resort: current_outfit stub only
     if (!outfits.length) {
@@ -920,7 +983,9 @@ Deno.serve(async (req) => {
     } catch (e) { /* non-blocking */ }
 
     // ── RESOLVE TARGET CATEGORY ───────────────────────────────────────────────
-    const targetCategory = specialOccasionCategory || resolveTargetCategory(character, locationCategory || null);
+    // A circumstance that has established its own clothing (a performance on stage) decides
+    // the category; otherwise today's special occasion, then the context.
+    const targetCategory = categoryOverride || specialOccasionCategory || resolveTargetCategory(character, locationCategory || null);
     const chain = FALLBACK_CHAINS[targetCategory] || ['daily_casual', 'lounge'];
 
     // ── DAY-STABLE INDEX ──────────────────────────────────────────────────────
@@ -1050,7 +1115,19 @@ Deno.serve(async (req) => {
         }
       }
 
-      console.warn(`[resolveCharacterOutfitContext] ROTATION_ON chain miss for "${targetCategory}" — no outfits in any chain category`);
+      // The chain missed: the intended outfit and its fallbacks genuinely do not exist.
+      // That is not the same as owning nothing — clothing this person does own is still
+      // theirs to wear, and the picture must never fall back to an avatar's clothing while
+      // a closet exists. What they own is chosen for the circumstance, once and stably.
+      const owned = pickOwnedOutfitForContext(outfits, targetCategory, stableIndex);
+      if (owned) {
+        const ownedText = buildOutfitText(owned) || owned.label?.trim() || null;
+        if (ownedText) {
+          console.log(`[resolveCharacterOutfitContext] ✅ CONTEXTUAL_OWNED cat="${owned.category}" (chain miss for "${targetCategory}") → "${ownedText.substring(0,80)}"`);
+          return finish({ text: ownedText, source: 'closet_contextual_owned', category: owned.category });
+        }
+      }
+      console.warn(`[resolveCharacterOutfitContext] ROTATION_ON chain miss for "${targetCategory}" — no owned outfit to wear`);
       return Response.json({ text: null, source: 'closet_chain_miss', category: targetCategory });
     }
 

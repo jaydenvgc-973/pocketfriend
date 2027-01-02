@@ -28,6 +28,24 @@
       "default": true,
       "description": "True = Public Story Event: eligible for Public Relations and the weekly newsletter. False = Private: excluded from Public Relations and the weekly newsletter, and only its participants are affected. Absent on legacy records = public."
     },
+    "source_activity": {
+      "type": "string",
+      "description": "The activity that created this event, exactly as the activity identifies itself (for example press_participate_interview). This is how an interview is recognised: by its originating activity, never by its title, its narrative or a keyword. Empty on events created without an activity."
+    },
+    "performance_character_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The participants this event depicts performing on stage. Their clothing for the performance is resolved once from their own closet's On Stage Appearance outfits and stays the same for every picture of that performance."
+    },
+    "performance_outfits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The clothing actually established for each performing participant, keyed by canonical character ID. Written once when the event's pictures are produced, and read afterwards by any publication reporting the same performance so it is never selected a second time."
+    },
     "venue_id": {
       "type": "string",
       "description": "ID of the LocationReference venue"

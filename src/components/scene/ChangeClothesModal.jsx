@@ -23,6 +23,7 @@ const CATEGORY_META = {
   special: { label: "Special / Statement", emoji: "✨" },
   gym: { label: "Gym / Workout", emoji: "🏋️" },
   swimwear: { label: "Swimwear", emoji: "🏊" },
+  on_stage: { label: "On Stage Appearance", emoji: "🎤" },
 };
 
 const TARGET_USER = { type: "user", id: "me" };

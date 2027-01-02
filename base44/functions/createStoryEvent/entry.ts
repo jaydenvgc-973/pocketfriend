@@ -25,6 +25,14 @@ Deno.serve(async (req) => {
     // Public/Private selection — private events never participate in Public
     // Relations or the weekly newsletter. Absent = public (legacy default).
     const isPublic = body.is_public !== false;
+    // The activity this event came from, exactly as the activity identifies itself. This is
+    // how an interview is recognised later — by its originating activity, never by its title
+    // or a keyword in its narrative.
+    const sourceActivity = body.source_activity || null;
+    // The participants this event depicts performing on stage, by their own character IDs.
+    const performanceIds = Array.isArray(body.performance_character_ids)
+      ? [...new Set(body.performance_character_ids.filter((id: string) => participantIds.includes(id)))]
+      : [];
 
     const hasAnyParticipant = participantIds.length > 0 || !!userParticipant;
     if (!title || !eventDate || !plot || !hasAnyParticipant) {
@@ -75,6 +83,8 @@ Deno.serve(async (req) => {
       owner_email: user.email,
       status: 'generating',
       is_public: isPublic,
+      ...(sourceActivity ? { source_activity: sourceActivity } : {}),
+      ...(performanceIds.length > 0 ? { performance_character_ids: performanceIds } : {}),
     });
 
     // ── GENERATION BEGINS NOW, ON THE SERVER ────────────────────────────────

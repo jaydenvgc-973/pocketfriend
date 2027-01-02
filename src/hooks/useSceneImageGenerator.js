@@ -26,7 +26,7 @@ import { resolveEstablishedAccommodations, buildSleepAccommodationRule } from "@
 import { isCharacterAsleep } from "@/lib/sleepUtils";
 import { dedupeSceneCast } from "@/lib/sceneCastUniqueness";
 import { buildJailAttireBlock } from "@/lib/jailSceneRules";
-import { buildShowerStateRule } from "@/lib/sceneActionConfig";
+import { buildShowerStateRule, buildUndressedStateRule, UNDRESSED_CLOTHING_STATE } from "@/lib/sceneActionConfig";
 import { isPrivateResidentialZone } from "@/lib/sceneBackgroundPopulation";
 import { resolveSceneZone } from "@/lib/sceneSpaceZone";
 import { hasPet } from "@/lib/ownerBelongings";
@@ -152,6 +152,10 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       // The action being depicted is a shower: everyone under the water is unclothed,
       // and no uniform or clothing is drawn onto them.
       showerState = false,
+      // The activity's own clothing state is unclothed (Moonwink). Everyone taking part is
+      // drawn in that state — the closet outfit and the avatar's clothing never dress them —
+      // and the state is restated as the last word of the prompt so nothing overrides it.
+      undressedState = false,
       // Extra reference images for this one picture — the merchandise being tried on.
       // They are supplied alongside the people's own references; the prompt says what
       // they are, and no identity is ever taken from them.
@@ -318,7 +322,9 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       // a piece the scene has already recorded as removed still stays off.
       const base = showerState
         ? [BATHING_CLOTHING_STATE, jewelryFromOutfitText(p.resolvedOutfit)].filter(Boolean).join(', ')
-        : p.resolvedOutfit;
+        : undressedState
+          ? [UNDRESSED_CLOTHING_STATE, jewelryFromOutfitText(p.resolvedOutfit)].filter(Boolean).join(', ')
+          : p.resolvedOutfit;
       if (!base) return p;
       const adjusted = applyEstablishedRemovals(base, physicalState[p.id]?.removed || []);
       return adjusted === p.resolvedOutfit ? p : { ...p, resolvedOutfit: adjusted };
@@ -517,6 +523,9 @@ export function useSceneImageGenerator({ transcript = [], getActiveSpace = null 
       finalPrompt += sealedBundles;
       // The last word: what must not change between pictures of the same moment or ride.
       if (postPromptLock) finalPrompt += postPromptLock;
+      // An activity whose own clothing state is unclothed states it LAST, after the outfit
+      // locks, the continuity lines and any ride lock — so no wardrobe text can dress them.
+      if (undressedState) finalPrompt += buildUndressedStateRule();
       try {
         const result = await base44.integrations.Core.GenerateImage({
           prompt: `${identityPrefix}${finalPrompt} Photorealistic, high quality, authentic.`,

@@ -44,6 +44,11 @@ export const OUTFIT_CATEGORIES = [
   // Formal
   { value: "formal",        label: "Formal",                 emoji: "🎩", group: "Formal" },
   { value: "church",        label: "Church / Religious",     emoji: "🛐", group: "Formal" },
+  // On Stage Appearance — an outfit LABEL for performing on stage (a gig, a set, a broadcast
+  // performance). It is not an eighth rotation group: it belongs to no rotation section and is
+  // never chosen by ordinary daily rotation. It is selected for a performance and for a manual
+  // Change Clothes selection only.
+  { value: "on_stage",      label: "On Stage Appearance",    emoji: "🎤", group: null },
 ];
 
 // ── ROTATION SECTIONS ──────────────────────────────────────────────────────────
@@ -606,6 +611,9 @@ export function resolveOutfitForDate(character, date, activityText = '', locatio
 // scheduled / no_numbered / conflict / rotation_off / no_outfits outcomes.
 // No new favorites/unnumbered fallback, no new indexing.
 export const OUTFIT_GROUP_CATEGORIES = OUTFIT_CATEGORIES.reduce((acc, c) => {
+  // A label with no rotation group (On Stage Appearance) belongs to no section and is
+  // never part of a group's pool.
+  if (!c.group) return acc;
   if (!acc[c.group]) acc[c.group] = [];
   acc[c.group].push(c.value);
   return acc;

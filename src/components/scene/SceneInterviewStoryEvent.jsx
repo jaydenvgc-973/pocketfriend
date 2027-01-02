@@ -26,7 +26,7 @@ import {
  * added to it and preselected. A regular account still takes part with its own characters
  * only. Nobody's ownership is touched.
  */
-export default function SceneInterviewStoryEvent({ open, onClose, people = [], location = null }) {
+export default function SceneInterviewStoryEvent({ open, onClose, people = [], location = null, activityId = null }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -138,6 +138,7 @@ export default function SceneInterviewStoryEvent({ open, onClose, people = [], l
             appLocations={appLocations}
             initialVenueId={appLocations.some((l) => l?.id === location?.id) ? location.id : ""}
             initialParticipantIds={initialParticipantIds}
+            sourceActivity={activityId}
             onCreated={() => {
               queryClient.invalidateQueries({ queryKey: ["storyEvents"] });
               toast({
